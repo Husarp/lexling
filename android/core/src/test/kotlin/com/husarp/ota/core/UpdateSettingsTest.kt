@@ -17,16 +17,16 @@ class UpdateSettingsTest {
     @Test fun everyWifiLimitBoundary() {
         for(limit in listOf(5,20,50,100)) {
             val s=defaults.copy(majorUpdates=true,wifiLimitMb=limit)
-            assertTrue(automaticDownload(s,"feature",limit*MIB,true))
-            assertFalse(automaticDownload(s,"feature",limit*MIB+1,true))
+            assertTrue(automaticDownload(s,"feature",limit*1_000_000L,true))
+            assertFalse(automaticDownload(s,"feature",limit*1_000_000L+1,true))
         }
         assertTrue(automaticDownload(defaults.copy(majorUpdates=true,wifiLimitMb=-1),"feature",1000*MIB,true))
     }
     @Test fun everyMobileLimitBoundary() {
         for(limit in listOf(5,20,50)) {
             val s=defaults.copy(majorUpdates=true,mobileLimitMb=limit)
-            assertTrue(automaticDownload(s,"feature",limit*MIB,false))
-            assertFalse(automaticDownload(s,"feature",limit*MIB+1,false))
+            assertTrue(automaticDownload(s,"feature",limit*1_000_000L,false))
+            assertFalse(automaticDownload(s,"feature",limit*1_000_000L+1,false))
         }
         assertFalse(automaticDownload(defaults.copy(mobileLimitMb=0),"fix",0,false))
         assertTrue(automaticDownload(defaults.copy(majorUpdates=true,mobileLimitMb=-1),"feature",1000*MIB,false))

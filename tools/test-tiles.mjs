@@ -99,23 +99,19 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
       settings: { tilesBonusMarks: 'letters' },
       S: { ...start, ...T.replayBoard(start, moves, 1), moves },
       placedOf: () => placed,
-      playerIcon: (S, p) => S.players[p].cpu ? botLevelIcon(S.players[p].cpu) : '<svg></svg>',
       openDialog: (title, body) => { dlg.setAttribute('aria-label', title); dlg.innerHTML = body; return { dlg }; },
     };
     runInNewContext(section('export const LABEL', 'export { playerIcon').replace('export ', '') +
-      section('function scoreIcon', 'const ICON =') +
+      section('function pointsHtml', 'const ICON =') +
       section('const LETTER_PREMIUM', 'export const boardStyleSeg') +
-      section("  app.addEventListener('click', e => {\n    const b = e.target.closest('[data-points]');", '  // Online: the mover') +
-      '\nthis.scoreIcon = scoreIcon;', context);
-    const icon = (cpu, me) => context.scoreIcon({ players: [{ cpu }] }, 0, me);
+      section("  app.addEventListener('click', e => {\n    const b = e.target.closest('[data-points]');", '  // Online: the mover'), context);
     for (const level of T.LEVEL_ORDER) {
-      dlg.innerHTML = icon(level, 0);
+      dlg.innerHTML = botLevelIcon(level);
       const img = dlg.querySelector('img.bot-level-icon'), path = `img/bots/owl-${level}.webp`;
-      check(`score icon: ${level} uses its decorative owl`, [img.getAttribute('src'), img.alt, img.parentElement.hasAttribute('style')], [path, '', false]);
+      check(`${level} uses its decorative owl`, [img.getAttribute('src'), img.alt], [path, '']);
       check(`owl asset: ${level} is present as WebP`, readFileSync(new URL(path, ROOT)).toString('ascii', 8, 12), 'WEBP');
     }
     check('unknown level falls back to the Normal owl', botLevelIcon('constructor', 'player-icon'), botLevelIcon('normal', 'player-icon'));
-    check('score icon: only the local human uses the accent', [icon(null, 0).includes('--face:var(--accent)'), icon(null, 1).includes('--face')], [true, false]);
     setLang('pl');
     app.children[0].click();
     check('points popup: dialog title and styling', [dlg.getAttribute('aria-label'), dlg.className], ['Wyjaśnienie punktów', 'tl-points-dialog']);
@@ -246,10 +242,10 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
   const ratings = source.slice(source.indexOf('const BANDS ='), source.indexOf('// The bonus squares')).replace(/^export /gm, '');
   const gates = source.slice(source.indexOf('  const rateOn ='), source.indexOf('  // Whose turn now:'));
   const meaningWord = source.slice(source.indexOf('  const meaningWord ='), source.indexOf('  let meaningBusy ='));
-  const cards = source.slice(source.indexOf('  const cardWords ='), source.indexOf('  function paintSay()'));
+  const cards = source.slice(source.indexOf('  const cardWords ='), source.indexOf('  function paintSay('));
   const history = source.slice(source.indexOf('const historyAction ='), source.indexOf('// Replay stays'))
     + source.slice(source.indexOf('  function histHtml('), source.indexOf('  function unseenHtml()'));
-  const context = { playerIcon: () => '<svg></svg>', t, esc, cleanTiers, moveRarity, ICON: { hint: '' }, nameOf: (_, p) => ['You', 'Computer'][p],
+  const context = { iconOf: () => '<svg></svg>', t, esc, cleanTiers, moveRarity, ICON: { hint: '' }, nameOf: (_, p) => ['You', 'Computer'][p],
     lang: 'en', histOf: null, wordLink: w => esc(w), settings: {}, lex: { count: 100 },
     rankOf: w => ({ common: 0, half: 50, blue: 80, gold: 95, purple: 99 })[w] ?? Infinity,
     S: { rules: {}, moves: [{ kind: 'play', p: 0, score: 10, words: [{ w: 'gold', score: 10 }] }] },
@@ -1079,18 +1075,18 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
 {
   const source = readFileSync(new URL('../app/js/tiles-game.js', import.meta.url), 'utf8');
   const { t, esc, clock, setLang } = await import('../app/js/i18n.js');
-  const playerIcon = () => '<svg></svg>';
+  const iconOf = () => '<svg></svg>';
   const part = (a, b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)));
   const code = part('  function seeVote()', '  // The move as it stands:')
     + part('  const waitingMove =', '  // several phones: every seat')
     + part('  const mmss =', '  // ── painting')
-    + part('  function paintClock()', '  function paintBoard()')
+    + part('  function paintClock()', '  function paintBoard(')
     + part('  function paintRack()', '  // the panel: history')
     + part('  function resetTurn(', '  // the game\'s statistics record:');
   const nextCode = part('  function next(', '  // The computer\'s turn:');
   const ratings = part('const BANDS =', '// The bonus squares').replace(/^export /gm, '');
   const linkCode = part('  function linkNotice()', '  function paintRack()');
-  const cards = part('  const meaningWord =', '  let meaningBusy =') + part('  const cardWords =', '  function paintSay()');
+  const cards = part('  const meaningWord =', '  let meaningBusy =') + part('  const cardWords =', '  function paintSay(');
   const history = part('  function histHtml(', '  function unseenHtml()');
   const marks = part('const svg =', 'const ICON =') + part('const LETTER_PREMIUM', 'export const boardStyleSeg');
   const board = part('export function boardInner(', 'export async function tilesGameScreen(').replace('export ', '');
@@ -1112,11 +1108,13 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       shown: 0, thinking: false, toast: false, handOver: false, linkUp: true, ended: '', party: { ready: true, seated: true },
       tilesMoveCue, turnCuePending: false, cues: [], playCue: cue => ctx.cues.push(cue),
       draft: [], stashedDraft: null, sel: -1, mode: 'play', picks: new Set(), levels: null, cursor: null, blankFor: -1, turnHints: ['remember hint'], redoStack: [],
-      press: null, rackGap: -1, fresh: null, msg: null, landing: null, n: 15, lang: 'en', settings: {}, dict: {}, histOf: null,
+      press: null, rackGap: -1, fresh: null, msg: null, tb: {}, n: 15, lang: 'en', settings: {}, dict: {}, histOf: null,
       motionOn: () => false, motion: { offsetWidth: 390, querySelectorAll: () => [] }, scoreFlights: [],
-      scoreFlight: move => ctx.scoreFlights.push(move.score),
+      finishScoreFlight() {},
+      scoreFlight: (move, before, waitForTiles) => ctx.scoreFlights.push({ p: move.p, score: move.score, waitForTiles }),
+      landings: [],
       BLANK, STANDARD, wordsMade, LABEL: { d: 'l2', t: 'l3', D: 'w2', T: 'w3' }, sizeOf, premiums, centre: T.centre, valueOf: T.valueOf,
-      playerIcon, nameOf: (s, p) => s.players[p].name, cpu: p => !!ctx.S.players[p].cpu, remote: p => ctx.linked && p !== ctx.linkMe,
+      iconOf, nameOf: (s, p) => s.players[p].name, cpu: p => !!ctx.S.players[p].cpu, remote: p => ctx.linked && p !== ctx.linkMe,
       netOk: () => !ctx.linked || ctx.host || ctx.linkUp && ctx.party?.ready,
       rackOf: p => [...ctx.S.racks[p]], inDraft: i => ctx.draft.some(d => d.slot === i),
       rackEl: { innerHTML: '' }, dock: { innerHTML: '' }, voteEl: { hidden: true, innerHTML: '', querySelectorAll: () => [], addEventListener: (_, fn) => { ctx.voteClick = fn; } },
@@ -1132,20 +1130,22 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     const clean = part('export function guestAction', 'export const exchangeLetters').replace('export ', '');
     runInNewContext(clean + ratings + code + nextCode + linkCode + cards + history + marks + board + topics + tickCode
       + '\nthis.turnTime = turnMs; this.totalTime = timeOf; this.canMove = myTurn; this.card = () => moveCard(S.moves.length - 1, "me"); this.latest = lastMove;', ctx);
+    ctx.landTiles = (board, placed) => ctx.landings.push(placed.map(x => x.ch).join(''));
     ctx.advance = ms => { now += ms; };
     ctx.number = number; ctx.chip = chip; ctx.linkLineEl = linkLine;
     return ctx;
   }
-  for (const replaying of [false, true]) {
+  for (const [replaying, motion] of [[false, true], [true, true], [false, false]]) {
     const c = screen(2, { veto: false });
     c.linked = true; c.linkMe = c.solo = c.shown = 0;
     c.S.turn = 1;
-    c.motionOn = () => true;
+    c.motionOn = () => motion;
     const placed = [...'cat'].map((ch, i) => ({ r: 7, c: 7 + i, ch }));
     c.act({ type: 'place', placed }, true, undefined, replaying);
-    check(`screen: ${replaying ? 'catch-up skips' : 'live remote play queues'} opponent motion`,
-      [c.S.turn, c.landing?.words[0].w ?? null, c.scoreFlights.length, c.drawn.length],
-      [0, replaying ? null : 'cat', 0, 0]);
+    const animated = !replaying && motion;
+    check(`screen: remote play with catch-up=${replaying}, motion=${motion} uses the mover's seat`,
+      [c.S.turn, c.landings, plain(c.scoreFlights), c.drawn.length],
+      [0, animated ? ['cat'] : [], animated ? [{ p: 1, score: c.S.moves.at(-1).score, waitForTiles: true }] : [], 0]);
   }
   for (const lang of ['en','pl']) {
     setLang(lang);
@@ -1242,6 +1242,16 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     [{ id: 'game', n: 0, placing: true }, { id: 'game', n: 0, placing: false }]);
   const placed = row(7, 7, 'cat');
   {
+    const c = screen(), before = c.S;
+    let replays = 0;
+    c.undo = state => { replays++; return state === before ? null : before; };
+    check('Undo availability replays a given Tiles state once, including when unavailable',
+      [c.undoAvailable(), c.undoAvailable(), replays], [false, false, 1]);
+    c.S = { ...before };
+    check('Undo availability recomputes after a Tiles state change',
+      [c.undoAvailable(), c.undoAvailable(), replays], [true, true, 2]);
+  }
+  {
     const c = screen(2, { veto: false });
     c.linked = true;
     c.party = { seated: true, ready: false, paused: true, move(n, a) { this.pending = true; this.sent = a; return n === 0; } };
@@ -1310,7 +1320,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     check(`${lang} screen: a re-move starts its own twenty-second window`, c.voteEl.innerHTML.includes('aria-valuenow="20"'), true);
     c.motionOn = () => true;
     c.advance(800); c.castVote(1, false);
-    check(`${lang} screen: acceptance scores, draws, records and animates the played move`, [c.S.moves.at(-1).kind, c.S.vote, c.S.turn, c.recorded, c.drawn.length, plain(c.drawn[0][2]), c.scoreFlights[0], plain(c.game.evals.at(-1)), c.voteEl.hidden], ['play', null, 1, 1, 1, [...'cat'], c.S.moves.at(-1).score, { best: 20, word: 'cat' }, false]);
+    check(`${lang} screen: acceptance scores, draws, records and animates the played move`, [c.S.moves.at(-1).kind, c.S.vote, c.S.turn, c.recorded, c.drawn.length, plain(c.drawn[0][2]), c.scoreFlights[0]?.score, plain(c.game.evals.at(-1)), c.voteEl.hidden], ['play', null, 1, 1, 1, [...'cat'], c.S.moves.at(-1).score, { best: 20, word: 'cat' }, false]);
     check(`${lang} screen: acceptance hands over with the next rack hidden`, [c.handOver, c.shown], [true, -1]);
     check(`${lang} screen: accepted result stays visible briefly`, c.voteEl.innerHTML.includes(t('tiles.vote.accepted')), true);
     c.timers.at(-1)();
@@ -1393,7 +1403,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
 // New game's actual rendering, rule clicks, player changes and Start normalisation.
 {
   const source = readFileSync(new URL('../app/js/screens.js', import.meta.url), 'utf8');
-  const { t, esc, setLang, LANG_NAMES } = await import('../app/js/i18n.js');
+  const { t, esc, setLang, languageName } = await import('../app/js/i18n.js');
   const { botLevelIcon } = await import('../app/js/bot-level-icons.js');
   const code = source.slice(source.indexOf('const TL_NEW ='), source.indexOf('// ── Tiles: Play online')).replace('export function tilesNewScreen', 'function tilesNewScreen');
   class Element {
@@ -1409,7 +1419,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     setLang(lang);
     for (const [kind, cpus, expected] of [['alone', [null, 'medium'], false], ['friends', [null, null], true], ['computers', ['easy', 'hard'], false], ['online', [null, 'medium'], true]]) {
       const root = new Element(), ctx = { root, UI_ICONS, setupPractice, STANDARD, BOARDS, LABEL: { d: 'l2', t: 'l3', D: 'w2', T: 'w3' }, LEVEL_ORDER: T.LEVEL_ORDER, PLAYERS_MAX: T.PLAYERS_MAX,
-        t, esc, LANG_NAMES, playerIcon: () => '<svg></svg>', botLevelIcon, TILE_SETUP_ICONS: { dice: '<svg></svg>', addPlayer: '<svg></svg>' }, levelKey: T.levelKey, fullBag, settings: { lang, newGame: {}, tilesRate: false }, on: b => b ? 'on' : '', DOT: ' · ', LIST_OF: { tiles: '' },
+        t, esc, languageName, playerIcon: () => '<svg></svg>', botLevelIcon, TILE_SETUP_ICONS: { dice: '<svg></svg>', addPlayer: '<svg></svg>' }, levelKey: T.levelKey, fullBag, settings: { lang, newGame: {}, tilesRate: false }, on: b => b ? 'on' : '', DOT: ' · ', LIST_OF: { tiles: '' },
         remembered: () => ({ board: kind === 'friends' ? 'bonus' : 'classic', players: cpus.map((cpu, p) => ({ name: kind === 'friends' ? `Player ${p + 1}` : '', cpu })), first: 0, rules: { rating: false, veto: true } }),
         nameOf: (_, p) => `P${p + 1}`, topbar: () => '', modeTag: () => '', screenTitle: () => '', howTo: () => '', nameField: () => '',
         tileSeg: () => '', bonusSeg: () => '', bonusMarksSeg: () => '', boardStyleSeg: () => '', boardFrameSeg: () => '', fitAll() {}, saveSettings() {}, remember() {},

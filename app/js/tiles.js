@@ -188,7 +188,8 @@ const OVERTIME = 10;
 // shown, `log` every action in order, `pending` a move waiting for a challenge, `over` null or how it ended,
 // `words` the tag of the word list (dawg.js), `seed` the game's own random numbers, `start` what it began with.
 // A placement is a list of { r, c, ch, blank }: `blank` true = a blank tile showing `ch`.
-export const PLAYERS_MIN = 2, PLAYERS_MAX = 5;
+const PLAYERS_MIN = 2;
+export const PLAYERS_MAX = 5;
 
 // The owner's plan: an engine with a seed, so the same seed and the same actions always make the same game -
 // for the look-back after a game, and one day for games between devices, which must draw the same tiles. One

@@ -177,6 +177,9 @@ try {
       });
       window.localStorage.setItem('wg.settings', JSON.stringify({ updateCheck: false, lang: 'pl' }));
       document.fonts = { load: async () => [] };
+      let hidden = true;
+      Object.defineProperty(document, 'hidden', { get: () => hidden });
+      Object.defineProperty(document, 'visibilityState', { get: () => hidden ? 'hidden' : 'visible' });
       let themeListener;
       window.MediaQueryList = class {
         get matches() { return false; }
@@ -203,6 +206,13 @@ try {
       assert.equal(document.documentElement.dataset.ready, appVersion());
       assert.equal(document.documentElement.lang, 'pl');
       assert.ok(document.querySelector('[data-screen="menu"]'));
+      assert.equal(document.querySelector('.menu-wallpaper').getAttribute('aria-hidden'), 'true');
+      assert.ok(document.documentElement.classList.contains('page-hidden'), 'wallpaper starts paused in a hidden page');
+      for (const next of [false, true]) {
+        hidden = next;
+        document.dispatchEvent(new window.Event('visibilitychange'));
+        assert.equal(document.documentElement.classList.contains('page-hidden'), next, 'wallpaper follows page visibility');
+      }
       assert.equal(typeof themeListener, 'function');
       assert.deepEqual(diagnostics, ['LXStartup: Loading app scripts', 'LXStartup: Fonts loaded', 'LXStartup: First screen drawn']);
     } finally { window.close(); }

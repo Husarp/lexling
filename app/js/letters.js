@@ -34,7 +34,14 @@ function prepare(m) {
     // never a slur or a vulgar word either - the data's stoplist missed some (mineta): offensive.js
     if (KINDS.has(m.posNames[m.pos[i]]) && !skip.has(i) && !drop.has(m.words[i]) && !offensiveWord(m.lang === 'pl' ? 'pl' : 'en', m.words[i])) words.push(i);
   }
+  const out = { words, hard: null };
+  prepared.set(m, out);
+  return out;
+}
 
+function difficultyOf(m) {
+  const data = prepare(m), { words } = data;
+  if (data.hard) return data.hard;
   // Difficulty here is not the main mode's. That one measures how isolated a word is in MEANING,
   // and meaning plays no part in this game. What makes a word hard to find by its letters is:
   //  - how well known it is: its place in the frequency list;
@@ -58,14 +65,13 @@ function prepare(m) {
   // specialist words that look commoner than they are (sedan - English text counts too): Hard only (pool.json)
   for (const i of words) if (m.poolFix?.hard?.has(m.words[i])) hard.set(i, 100);
 
-  const out = { words, hard };
-  prepared.set(m, out);
-  return out;
+  data.hard = hard;
+  return hard;
 }
 
 // How hard a word is to find by its letters, 0 (easiest) to 100 - or undefined for a word this mode
 // would never hide.
-export const difficulty = (m, i) => prepare(m).hard.get(i);
+export const difficulty = (m, i) => difficultyOf(m).get(i);
 
 export const LEN_MIN = 3, LEN_MAX = 13;         // measured in PLAN.md M12: ~100+ common words at each
 
@@ -74,13 +80,14 @@ export const LEN_MIN = 3, LEN_MAX = 13;         // measured in PLAN.md M12: ~100
 // words inside it, the 20 closest to it are offered rather than nothing. No `len` = any length:
 // every word 3-13 letters long in one pool, so a length turns up as often as words of it exist.
 export function pool(m, { len, cat = 'all', diff = 'normal', marks = true }) {
-  const { words, hard } = prepare(m);
+  const { words } = prepare(m);
   const inCat = cat === 'all' ? null : new Set(m.cats[cat] || []);
   const size = n => len ? n === len : n >= LEN_MIN && n <= LEN_MAX;
   const fits = words.filter(i => size([...m.words[i]].length) && (!inCat || inCat.has(i)) && (marks || !MARKED.test(m.words[i])));
   // "random" (owner, 2026-09-25): the game draws one of the four levels when it starts; before that, the
   // words it could hide are those of every level together
   if (diff === 'random') return fits;
+  const hard = difficultyOf(m);
   const cap = DIFFS[diff] ?? DIFFS.normal;
   const within = fits.filter(i => diff === 'hard' ? hard.get(i) > DIFFS.normal : hard.get(i) <= cap);
   if (within.length >= MIN_POOL) return within;

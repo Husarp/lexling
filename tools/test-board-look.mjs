@@ -44,7 +44,7 @@ for (const z of [1, 1.5, 2, 2.5]) {
 
 check('old preferences receive the classic board and shapes off', [settings.tilesBoardStyle, settings.tilesCb], ['classic', false]);
 
-check('new look defaults', [settings.tilesFrame, settings.tilesLast, settings.tilesTile, settings.tilesColours], ['plain', true, 'cream', false]);
+check('new look defaults', [settings.tilesFrame, settings.tilesLast, settings.tilesTile], ['plain', true, 'cream']);
 for (const frame of ['graphite', 'frameless', 'orange', 'wood']) {
   const previous = stored.get('wg.settings');
   stored.set('wg.settings', JSON.stringify({ ...JSON.parse(previous), tilesFrame: frame }));
@@ -101,7 +101,7 @@ for (const board of ['classic', 'bonus', 'quick']) {
     setLang(lang);
     Object.assign(settings, { tilesBoardStyle: style, tilesBonus: bonus, tilesCb: cb });
     const html = boardInner(initial, { cursor: { r: mid, c: mid, down: true }, drop: 0, draft: placed });
-    const squares = [...html.matchAll(/<span class="q ([^"]*)" style="[^"]*">(.*?)<\/span>/g)];
+    const squares = [...html.matchAll(/<span class="q ([^"]*)"[^>]*>(.*?)<\/span>/g)];
     const bonuses = squares.filter(m => /\b(l2|l3|w2|w3)\b/.test(m[1]));
     const expected = [...premiums(board)].filter(k => LABEL[k]).length;
     const name = `${board}/${lang}/${style}/${bonus}/${cb}`;
@@ -158,6 +158,7 @@ for (const lang of ['en', 'pl']) {
   tilesNewScreen(root, null, () => {});
   const players = root.querySelector('.tl-players');
   const person = playerIcon({ players: [{}] }, 0), computer = playerIcon({ players: [{ cpu: 'medium' }] }, 0);
+  const neutral = playerIcon({ players: [{}, {}] }, 1);
   const seatIcons = () => [...players.innerHTML.matchAll(/<i class="tl-player-icon" aria-hidden="true">(.*?)<\/i>/g)].map(m => m[1]);
   check(`${lang}: setup rows and starting chips share person/computer symbols`, seatIcons(), [person, computer, person, computer]);
   check(`${lang}: random start has a die and no question badge`, players.innerHTML.includes(TILE_SETUP_ICONS.dice) && !players.innerHTML.includes('?</span>'), true);
@@ -169,7 +170,7 @@ for (const lang of ['en', 'pl']) {
   }
   for (const kind of ['person', 'cpu']) {
     players.fire({ closest: () => ({ dataset: { kind, p: '1' } }) });
-    check(`${lang}: changing seat type updates row and starting chip to ${kind}`, seatIcons(), [person, kind === 'cpu' ? computer : person, person, kind === 'cpu' ? computer : person]);
+    check(`${lang}: changing seat type updates row and starting chip to ${kind}`, seatIcons(), [person, kind === 'cpu' ? computer : neutral, person, kind === 'cpu' ? computer : neutral]);
   }
   check(`${lang}: New game offers translated board and shapes controls`, ['tiles.boardStyle', 'tiles.boardStyleHelp', 'tiles.cb', 'tiles.cbHelp'].every(k => root.innerHTML.includes(t(k))), true);
   check(`${lang}: New game offers translated bonus marks`, ['tiles.bonusMarks', 'tiles.bonusMarks.letters', 'tiles.bonusMarks.symbols'].every(k => root.innerHTML.includes(t(k))), true);
@@ -225,7 +226,7 @@ settings.tilesBonusMarks = 'letters';
 // Execute the real closed-over Options function, with a repaint counter and the real shared row wiring.
 let dialog, repaints = 0;
 const options = source.slice(source.indexOf('  function openOptions() {'), source.indexOf('  // ── several phones', source.indexOf('  function openOptions() {')));
-const context = { UI_ICONS, playerIcon, S: { rules: {}, players: [{}, { cpu: true }] }, nameOf: (_, p) => p ? 'Computer' : 'You', esc: s => s, histHtml: () => '<p>History rows</p>', host: false, linked: false, settings, t, BONUS_LOOKS, BONUS_MARKS, FRAME_LOOKS, TILE_LOOKS, RATE_LOOKS, tileSwatch,
+const context = { UI_ICONS, iconOf: p => playerIcon(context.S, p), S: { rules: {}, players: [{}, { cpu: true }] }, nameOf: (_, p) => p ? 'Computer' : 'You', esc: s => s, histHtml: () => '<p>History rows</p>', host: false, linked: false, settings, t, BONUS_LOOKS, BONUS_MARKS, FRAME_LOOKS, TILE_LOOKS, RATE_LOOKS, tileSwatch,
   window: { addEventListener() {}, removeEventListener() {} }, LIST: '', optionsFooter, settingRows, wireSettingRows, applyTileLook, repaint() { repaints++; }, confirmClick() {},
   openDialog(title, html) { dialog = new Element(); dialog.innerHTML = html; return { dlg: dialog, close() {} }; } };
 runInNewContext(options + '\nopenOptions();', context);
@@ -285,8 +286,8 @@ check('Options offers Plain, Wood and Carved', Array.from(dialog.innerHTML.match
 // Both screen paths use the same look classes and renderer; exercise the class expression for all combinations.
 const bonusLook = source.slice(source.indexOf('const bonusLook ='), source.indexOf('// The rounded plus'));
 const looks = bonusLook + source.slice(source.indexOf('  const looks = () =>'), source.indexOf('  const myTurn ='));
-for (const style of [undefined, 'classic', 'muted']) for (const cb of [undefined, false, true]) for (const colours of [true, 'letters', false]) for (const raised of [false, true]) {
-  Object.assign(settings, { tilesBoardStyle: style, tilesCb: cb, tilesColours: colours, tiles3d: raised });
+for (const style of [undefined, 'classic', 'muted']) for (const cb of [undefined, false, true]) for (const raised of [false, true]) {
+  Object.assign(settings, { tilesBoardStyle: style, tilesCb: cb, tiles3d: raised });
   const classes = runInNewContext(looks + '\nlooks();', { settings }).split(' ');
   check('board classes reflect all current preferences, including older saves', [classes.includes('muted'), classes.includes('cb'), classes.includes('own'), classes.includes('inks'), classes.includes('raised')], [style === 'muted', !!cb, false, false, raised]);
 }

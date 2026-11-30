@@ -1,5 +1,18 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
 export const whatsnew = [
+  { version: '0.77.0', date: '2026-11-30', en: [
+    'Tiles: points now fly from the letters into a number for each word, the word bonus multiplies it, and the total flies to whoever made the move.',
+    'Tiles: smoother dragging, move cards that never jump, replays that lay words tile by tile, and the wrong word shown right under the board.',
+    'New looks: your star in your theme colour, bigger computer owls with a level list, a moving menu wallpaper and new menu buttons.',
+    'Clearer windows and settings: one close button style, a Menu label in games, settings split into sections, and sizes in MB.',
+    'Notices slide in from the top, language names follow your language, and many small fixes and speed-ups.',
+  ], pl: [
+    'Kafelki: punkty lecą z liter do liczby nad każdym słowem, premia słowna ją mnoży, a suma leci do tego, kto zagrał.',
+    'Kafelki: płynniejsze przeciąganie, karty ruchów, które już nie skaczą, powtórka układająca słowa płytka po płytce i błędne słowo tuż pod planszą.',
+    'Nowy wygląd: Twoja gwiazdka w kolorze motywu, większe sowy komputera z listą poziomów, ruchoma tapeta menu i nowe przyciski menu.',
+    'Czytelniejsze okna i ustawienia: jeden styl zamykania, napis Menu w grach, ustawienia podzielone na sekcje i rozmiary w MB.',
+    'Powiadomienia wysuwają się z góry, nazwy języków są w Twoim języku, do tego wiele drobnych poprawek i przyspieszeń.',
+  ] },
   { version: '0.76.0', date: '2026-11-30', en: [
     'Tiles: swap a selected letter with one you placed, tiles fly back to your rack, a compact points window, and the wrong word is named.',
     'New looks for Tiles: computer owls by level, wood and carved board frames, and star and plus bonus marks (in Settings).',
@@ -26,11 +39,6 @@ export const whatsnew = [
     'Kafelki: kolorowe ikony graczy, czytelniejsze wyliczenie punktów, a komunikat podaje, którego słowa nie ma.',
     'Czas gry liczy się tylko podczas gry, a przyciski w menu są większe na większych ekranach. Nowe aktualizacje czekają dwie godziny, zanim się pojawią, chyba że sam je sprawdzisz. Możesz to wyłączyć w Ustawieniach.',
   ] },
-  { version: '0.74.2', date: '2026-11-27', en: [
-    'Fixes a crash on the Android start screen. If Lexling ever has trouble starting, it now opens a safe screen with ways to recover.',
-  ], pl: [
-    'Naprawia zamykanie się aplikacji na ekranie startowym Androida. Gdy Lexling ma problem z uruchomieniem, otwiera bezpieczny ekran z opcjami naprawy.',
-  ] },
 ];
 
 export const changesFor = (release, lang) => release[lang]?.length ? release[lang] : release.en;
@@ -43,3 +51,5 @@ export function newer(a, b) {
 
 // No previous version means a fresh install, which quietly remembers this version.
 export const whatsnewShown = (seenVersion, version) => !!seenVersion && newer(version, seenVersion);
+
+export const WHATS_NEW_NOTICE_MS = 15000;

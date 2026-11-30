@@ -1,8 +1,9 @@
+import { CLOSE_ICON } from './close-icon.js';
 import { achievementIcon, achievementLock, tierShape } from './achievement-icons.js';
 import { achievementInk, achievementState, achievementPips, achievementBar, achievementDetail } from './achievement-view.js';
 // Menu, game picker, new game, statistics, settings. Markup is the design handoff's
 // (design/handoff/*.html), with the dummy text replaced by t(...) and live data.
-import { t, plural, esc, num, duration, ago, dateTime, checkTime, setLang, getLang, LANG_NAMES } from './i18n.js';
+import { t, plural, esc, num, duration, ago, dateTime, checkTime, setLang, getLang, LANG_NAMES, languageName } from './i18n.js';
 import { deviceLanguage, settings, saveSettings, stats, listSaves, listKept, listRecentFinished, getSave, putSave, deleteSave, newGame, gameName, collected, totals, setupPractice } from './store.js';
 import { net, netKinds, netReady, nearbyHere, openLocation } from './net.js';
 import { createGuest } from './session.js';
@@ -12,15 +13,16 @@ import { TIERS, TIERED, CHALLENGES, gotAt } from './achievements.js';
 import { load, loadWords, preload, resolve, pickSecret, secretPool, secretWords, lengthStats } from './engine.js';
 import { feedback, pool, pick, LEN_MIN, LEN_MAX, TRIES_MAX } from './letters.js';
 import { makePuzzle, RANGE, RING_MIN, RING_MAX, WORD_MIN, visible, isDone } from './connect.js';
-import { BOARDS, STANDARD, LEVEL_ORDER, levelKey, PLAYERS_MAX, newGame as tilesGame, apply as tilesApply, loadTileWords, valueOf, fullBag } from './tiles.js';
-import { nameOf, topics, LABEL, bonusSeg, bonusOf, BONUS_MARKS, bonusMarksSeg, boardStyleSeg, FRAME_LOOKS, boardFrameSeg, tileSeg, applyTileLook } from './tiles-game.js';
+import { BOARDS, STANDARD, levelKey, PLAYERS_MAX, newGame as tilesGame, apply as tilesApply, loadTileWords, valueOf, fullBag } from './tiles.js';
+import { nameOf, pickComputerLevel, topics, LABEL, bonusSeg, bonusOf, BONUS_MARKS, bonusMarksSeg, boardStyleSeg, FRAME_LOOKS, boardFrameSeg, tileSeg, applyTileLook } from './tiles-game.js';
 import { UI_ICONS, playerIcon, TILE_SETUP_ICONS, topbar, fillColor, confirmClick, applyTheme, applyAccent, applyButtonSize, applyTextSize, applyLettersContrast, ACCENTS, DARK_ACCENTS, PALETTES, GLYPH, modeTag, TILE, squares, remindBt, practiceBadge, openDialog, openRules, KEEP_STAR, keepButton, wireKeep, resultHref } from './ui.js';
+import { animateNotice } from './notice.js';
 import { fitAll, TEXT_SCALES } from './fit.js';
 import { soundVolume, syncSound } from './sound.js';
 import { VERSION, REPO } from './version.js';
 import { cleanCode, isCode } from './net-web.js';
 import { paintClock } from './playtime.js';
-import { checkUpdate, updateWaiting, recentUpdateShown, closeRecentUpdate, updateShown, closeUpdate, updateUrl, openUrl, getUpdate, downloadState, installUpdate, updateReminderShown, closeUpdateReminder } from './update.js';
+import { checkUpdate, updateWaiting, recentUpdateShown, closeRecentUpdate, updateShown, closeUpdate, legacyApkNote, openUrl, getUpdate, downloadState, installUpdate, updateReminderShown, closeUpdateReminder } from './update.js';
 import { whatsnew, changesFor } from './whatsnew.js';
 import { otaActive, renderOtaSettings, otaReleaseNotes } from './ota.js';
 import { botLevelIcon } from './bot-level-icons.js';
@@ -65,6 +67,11 @@ const SCREEN_ICONS = {
 const screenIcon = key => `<span class="menu-badge" data-icon="${key}" aria-hidden="true">${SCREEN_ICONS[key] ?? GLYPH[key]}</span>`;
 const screenTitle = (key, label) => `<h1 class="title">${screenIcon(key)}<span>${t(label)}</span></h1>`;
 
+const apkNoteMarkup = () => {
+  const note = legacyApkNote();
+  return note ? `<span class="upd-note">${esc(note)}</span>` : '';
+};
+
 // the menu's update banner, painted again when a check brings news (update.js)
 let menuUpdate = null;
 window.addEventListener('lexling:update', () => menuUpdate?.());
@@ -80,46 +87,72 @@ export function menu(root, _, refresh) {
       : `<div class="game soon" aria-disabled="true">${inner}</div>`;
   };
   root.innerHTML = `<div class="app" data-screen="menu">
+  <div class="menu-wallpaper" aria-hidden="true"></div>
   ${topbar({})}
   <section class="hero four tight">
     <div class="hero-inner">
       <h1 class="display">${t('menu.h1')}</h1>
       <nav class="games tight" aria-label="${t('menu.modesAria')}">${GAMES.map(row).join('')}</nav>
       <nav class="menu cards" aria-label="${t('menu.nav')}">
-        <a href="#/stats">${screenIcon('stats')}<span>${t('menu.stats')}</span></a>
-        <a href="#/achievements">${screenIcon('achievements')}<span>${t('menu.ach')}</span></a>
-        <a href="#/collection">${screenIcon('collection')}<span>${t('menu.collection')}</span></a>
-        <a href="#/settings">${screenIcon('settings')}<span>${t('menu.settings')}</span></a>
-        <a href="#/last-games">${screenIcon('last-games')}<span>${t('menu.lastGames')}</span></a>
+        <a href="#/stats" data-icon="stats">${screenIcon('stats')}<span>${t('menu.stats')}</span></a>
+        <a href="#/achievements" data-icon="achievements">${screenIcon('achievements')}<span>${t('menu.ach')}</span></a>
+        <a href="#/collection" data-icon="collection">${screenIcon('collection')}<span>${t('menu.collection')}</span></a>
+        <a href="#/settings" data-icon="settings">${screenIcon('settings')}<span>${t('menu.settings')}</span></a>
+        <a href="#/last-games" data-icon="last-games">${screenIcon('last-games')}<span>${t('menu.lastGames')}</span></a>
       </nav>
-      <div class="upd-slot"></div>
     </div>
   </section>
+  <div class="upd-slot"></div>
   <footer class="footer"><span>v${VERSION}</span></footer>
 </div>`;
   if (otaActive()) return;
-  // a newer version (owner, 2026-09-27): at the bottom - Download, or ✕ (hidden until Lexling next starts)
+  // Download, or ✕ (hidden until Lexling next starts).
   const slot = root.querySelector('.upd-slot');
   // on Android the download runs here (update.js): its progress, then Android's installer by itself - after its settings
   // screen, the first time (install apps); Install asks again. On Windows too: its progress, then the installer starts
   // and Lexling closes.
   // A failed download: Try again, and GitHub next to it - the release page (owner, 2026-09-27)
   let handed = false;
+  const notices = new Map();
+  function paintNotice(key, markup) {
+    const current = notices.get(key);
+    if (markup && current && !current.leaving) {
+      if (current.markup !== markup) {
+        current.element.innerHTML = markup;
+        current.markup = markup;
+      }
+    } else if (markup) {
+      const element = document.createElement('div');
+      element.className = key === 'update' ? 'upd upd-release' : 'upd';
+      element.setAttribute('role', 'status');
+      element.innerHTML = markup;
+      slot.append(element);
+      notices.set(key, { element, markup });
+      animateNotice(element, true);
+    } else if (current && !current.leaving) {
+      current.leaving = true;
+      animateNotice(current.element, false, () => {
+        current.element.remove();
+        if (notices.get(key) === current) notices.delete(key);
+      });
+    }
+  }
   menuUpdate = () => {
     if (!slot.isConnected) return;
     const d = downloadState(), v = esc(settings.latest);
-    const x = `<button class="btn btn-ghost upd-x" type="button" aria-label="${t('upd.close')}" title="${t('upd.close')}">✕</button>`;
+    const x = `<button class="close-button upd-x" type="button" aria-label="${t('upd.close')}" title="${t('upd.close')}">${CLOSE_ICON}</button>`;
     const btn = (cls, key) => `<button class="btn btn-primary ${cls}" type="button">${t(key)} <span class="arrow">→</span></button>`;
-    slot.innerHTML = !updateShown() && d.phase === 'idle' ? ''
-      : d.phase === 'running' ? `<div class="upd" role="status"><span class="upd-text">${t('upd.getting', { v, pct: d.pct })}</span><span class="upd-bar"><i style="width:${d.pct}%"></i></span></div>`
-      : d.phase === 'done' ? `<div class="upd" role="status"><span class="upd-text">${t(d.asked === 'allow' ? 'upd.allow' : d.asked === 'notAllowed' ? 'upd.notAllowed' : 'upd.confirm', { v })}</span><div class="upd-acts">${btn('upd-install', 'upd.install')}</div></div>`
-      : d.phase === 'starting' ? `<div class="upd" role="status"><span class="upd-text">${t('upd.starting', { v })}</span></div>`
-      : d.phase === 'failed' ? `<div class="upd" role="status"><span class="upd-text">${t('upd.failed')}</span><div class="upd-acts">${btn('upd-get', 'upd.again')}<span class="upd-pair"><button class="btn btn-outline upd-gh" type="button">GitHub</button>${x}</span></div></div>`
-      : `<div class="upd upd-release" role="status"><span class="upd-text">${t('upd.available', { v })}</span><div class="upd-acts">${btn('upd-get', 'upd.get')}${x}</div>${
-        handed ? `<span class="upd-note">${t('upd.opened')}</span>` : ''}</div>`;
-    if (updateReminderShown()) slot.innerHTML += `<div class="upd" role="status"><span class="upd-text">${t('ota.staleCheck')}</span><button class="btn btn-ghost upd-reminder-close" type="button" aria-label="${t('upd.close')}">✕</button></div>`;
-    if (recentUpdateShown()) slot.innerHTML += `<div class="upd" role="status"><a class="upd-text" href="#/whatsnew">${t('wn.updated', { v: VERSION })}</a><button class="btn btn-ghost wn-close" type="button" aria-label="${t('upd.close')}">✕</button>${settings.lastCheck
-      ? `<time class="upd-note" datetime="${new Date(settings.lastCheck).toISOString()}">${checkTime(settings.lastCheck, 'ota.lastCheck')}</time>` : ''}</div>`;
+    const update = !updateShown() && d.phase === 'idle' ? ''
+      : d.phase === 'running' ? `<span class="upd-text">${t('upd.getting', { v, pct: d.pct })}</span><span class="upd-bar"><i style="width:${d.pct}%"></i></span>`
+      : d.phase === 'done' ? `<span class="upd-text">${t(d.asked === 'allow' ? 'upd.allow' : d.asked === 'notAllowed' ? 'upd.notAllowed' : 'upd.confirm', { v })}</span><div class="upd-acts">${btn('upd-install', 'upd.install')}</div>`
+      : d.phase === 'starting' ? `<span class="upd-text">${t('upd.starting', { v })}</span>`
+      : d.phase === 'failed' ? `<span class="upd-text">${t('upd.failed')}</span><div class="upd-acts">${btn('upd-get', 'upd.again')}<span class="upd-pair"><button class="btn btn-outline upd-gh" type="button">GitHub</button>${x}</span></div>`
+      : `<span class="upd-text">${t('upd.available', { v })}</span>${apkNoteMarkup()}<div class="upd-acts">${btn('upd-get', 'upd.get')}${x}</div>${
+        handed ? `<span class="upd-note">${t('upd.opened')}</span>` : ''}`;
+    paintNotice('update', update);
+    paintNotice('reminder', updateReminderShown() ? `<span class="upd-text">${t('ota.staleCheck')}</span><button class="close-button upd-reminder-close" type="button" aria-label="${t('upd.close')}">${CLOSE_ICON}</button>` : '');
+    paintNotice('news', recentUpdateShown() ? `<a class="upd-text" href="#/whatsnew">${t('wn.updated', { v: VERSION })}</a><button class="close-button wn-close" type="button" aria-label="${t('upd.close')}">${CLOSE_ICON}</button>${settings.lastCheck
+      ? `<time class="upd-note" datetime="${new Date(settings.lastCheck).toISOString()}">${checkTime(settings.lastCheck, 'ota.lastCheck')}</time>` : ''}` : '');
   };
   menuUpdate();
   slot.addEventListener('click', async e => {
@@ -237,7 +270,7 @@ function switchLang(lang, refresh, chosen = true) {
 }
 
 function saveMeta(g) {
-  return [LANG_NAMES[g.lang],
+  return [languageName(g.lang),
     !g.friend && t(g.cat === 'all' ? 'cat.allLong' : 'cat.' + g.cat),
     !g.friend && g.band && g.band !== 'any' && t('band.' + g.band),
     !g.friend && g.diff !== 'normal' && t('diff.' + g.diff),
@@ -246,7 +279,7 @@ function saveMeta(g) {
 }
 
 function lettersMeta(g) {
-  return [LANG_NAMES[g.lang], t(g.cat === 'all' ? 'cat.allLong' : 'cat.' + g.cat),
+  return [languageName(g.lang), t(g.cat === 'all' ? 'cat.allLong' : 'cat.' + g.cat),
     `${g.len} ${plural(g.len, 'lt.letters')}`,
     g.tries ? `${g.tries} ${plural(g.tries, 'lt.triesUnit')}` : t('lt.noLimit'),
     t('diff.' + (g.diffRandom ? 'random' : g.diff)),
@@ -259,14 +292,14 @@ function lettersMeta(g) {
 // A Connect card shows the words found of the board's, the bonus words, and one square per board word:
 // green found, dashed finished by hints, empty still to find (design v4).
 function connectMeta(g) {
-  return [LANG_NAMES[g.lang], `${g.letters} ${plural(g.letters, 'lt.letters')}`, t('diff.' + (g.diffRandom ? 'random' : g.diff)),
+  return [languageName(g.lang), `${g.letters} ${plural(g.letters, 'lt.letters')}`, t('diff.' + (g.diffRandom ? 'random' : g.diff)),
     g.marks && t('lt.marksShort'), ago(g.updated)].filter(Boolean).map(s => `<span>${s}</span>`).join(DOT);
 }
 
 // A Tiles card: language, board, the computers' levels and scores with each player's colour.
 function tilesMeta(g) {
   const s = g.state, levels = s.players.filter(x => x.cpu).map(x => t(levelKey(x.cpu)));
-  return [LANG_NAMES[g.lang], t('tiles.board.' + s.board), g.link ? t('net.tag.' + (g.link.kind ?? 'bt')) : levels.length ? [...new Set(levels)].join(', ') : t('stats.tiles.people'), ago(g.updated)]
+  return [languageName(g.lang), t('tiles.board.' + s.board), g.link ? t('net.tag.' + (g.link.kind ?? 'bt')) : levels.length ? [...new Set(levels)].join(', ') : t('stats.tiles.people'), ago(g.updated)]
     .map(v => `<span>${v}</span>`).join(DOT);
 }
 
@@ -326,12 +359,15 @@ export function games(root, mode, refresh) {
   };
   const tilesCard = g => {
     const s = g.state, np = s.players.length;
-    const icon = p => s.players[p].cpu
-      ? botLevelIcon(s.players[p].cpu, `player-icon pc${p}`)
-      : `<svg class="player-icon pc${p}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>`;
+    const player = (p, reverse = false) => {
+      const face = `<i class="tl-player-icon pc${p}${s.players[p].cpu ? ' has-bot' : ''}" aria-hidden="true">${playerIcon(s, p, g.link?.me)}</i>`;
+      const name = `<span class="vs-name">${esc(nameOf(s, p))}</span>`;
+      const score = `<b class="num">${s.scores[p]}</b>`;
+      return `<span class="vs-player${reverse ? ' vs-away' : ''}">${reverse ? score + name + face : face + name + score}</span>`;
+    };
     const vs = np === 2
-      ? `<span class="vs">${icon(0)}${esc(nameOf(s, 0))} <b class="num">${s.scores[0]}</b> : <b class="num">${s.scores[1]}</b> ${esc(nameOf(s, 1))}${icon(1)}</span>`
-      : `<span class="vs">${s.players.map((_, p) => `${icon(p)}${esc(nameOf(s, p))} <b class="num">${s.scores[p]}</b>`).join(' ')}</span>`;
+      ? `<span class="vs vs-pair">${player(0)}<span>:</span>${player(1, true)}</span>`
+      : `<span class="vs">${s.players.map((_, p) => player(p)).join('')}</span>`;
     return `<article class="card save" data-id="${g.id}">
   <div>
     <h2 class="save-name">${nameHtml(g)}${practiceBadge(g)}</h2>
@@ -426,7 +462,7 @@ export function newGameScreen(root, _, refresh) {
     <form class="form" novalidate>
       <div class="field">
         <span class="eyebrow">${t('new.lang')}</span>
-        <div class="seg" role="radiogroup">${['pl', 'en'].map(l => `<button type="button" data-k="lang" data-v="${l}">${LANG_NAMES[l]}</button>`).join('')}</div>
+        <div class="seg" role="radiogroup">${['pl', 'en'].map(l => `<button type="button" data-k="lang" data-v="${l}">${languageName(l)}</button>`).join('')}</div>
       </div>
       <div class="field">
         <div class="field-head"><span class="eyebrow">${t('new.cat')}</span></div>
@@ -480,7 +516,7 @@ export function newGameScreen(root, _, refresh) {
     $('#forms-help').innerHTML = t('new.formsHelp', { forms: o.lang === 'pl' ? '<em>żyrafie</em>, <em>żyrafy</em>' : '<em>giraffes</em>, <em>mice</em>' });
     // what the chosen category actually covers, so you are not hunting for a word it never hides
     $('#cat-about').textContent = t('about.' + o.cat);
-    $('.summary').innerHTML = [LANG_NAMES[o.lang], t('cat.' + o.cat), t('band.' + o.band), t('diff.' + o.diff), o.friend && t('new.friendShort')]
+    $('.summary').innerHTML = [languageName(o.lang), t('cat.' + o.cat), t('band.' + o.band), t('diff.' + o.diff), o.friend && t('new.friendShort')]
       .filter(Boolean).map(s => `<span>${s}</span>`).join(DOT);
     err.hidden = true;
   };
@@ -557,7 +593,7 @@ export function lettersNewScreen(root, _, refresh) {
     <form class="form" novalidate>
       <div class="field">
         <span class="eyebrow">${t('new.lang')}</span>
-        <div class="seg" role="radiogroup">${['pl', 'en'].map(l => `<button type="button" data-k="lang" data-v="${l}">${LANG_NAMES[l]}</button>`).join('')}</div>
+        <div class="seg" role="radiogroup">${['pl', 'en'].map(l => `<button type="button" data-k="lang" data-v="${l}">${languageName(l)}</button>`).join('')}</div>
       </div>
       <div class="field">
         <div class="field-head"><span class="eyebrow">${t('new.cat')}</span></div>
@@ -637,7 +673,7 @@ export function lettersNewScreen(root, _, refresh) {
     toggle.classList.toggle('on', o.marks);
     toggle.setAttribute('aria-checked', o.marks);
     $('#polish-help').innerHTML = t(o.marks ? 'lt.polishOn' : 'lt.polishOff');
-    $('.summary').innerHTML = [LANG_NAMES[o.lang], t('cat.' + o.cat), o.anyLen ? t('lt.anyLenLong') : `${o.len} ${plural(o.len, 'lt.letters')}`,
+    $('.summary').innerHTML = [languageName(o.lang), t('cat.' + o.cat), o.anyLen ? t('lt.anyLenLong') : `${o.len} ${plural(o.len, 'lt.letters')}`,
       o.unlimited ? `∞ ${plural(0, 'lt.triesUnit')}` : `${o.tries} ${plural(o.tries, 'lt.triesUnit')}`,
       t('diff.' + o.diff), marks() && t('lt.marksShort')].filter(Boolean).map(s => `<span>${s}</span>`).join(DOT);
     counts();
@@ -741,7 +777,7 @@ export function connectNewScreen(root, _, refresh) {
     <form class="form" novalidate>
       <div class="field">
         <span class="eyebrow">${t('new.lang')}</span>
-        <div class="seg" role="radiogroup">${['pl', 'en'].map(l => `<button type="button" data-k="lang" data-v="${l}">${LANG_NAMES[l]}</button>`).join('')}</div>
+        <div class="seg" role="radiogroup">${['pl', 'en'].map(l => `<button type="button" data-k="lang" data-v="${l}">${languageName(l)}</button>`).join('')}</div>
       </div>
       <div class="field" style="gap:var(--space-4)">
         <span class="eyebrow">${t('cn.count')}</span>
@@ -797,7 +833,7 @@ export function connectNewScreen(root, _, refresh) {
     $('#two .toggle').classList.toggle('on', !!o.two);
     $('#two .toggle').setAttribute('aria-checked', !!o.two);
     $('#two-help').textContent = t(o.two ? 'cn.twoOn' : 'cn.twoOff');
-    $('.summary').innerHTML = [LANG_NAMES[o.lang], `${o.letters} ${plural(o.letters, 'lt.letters')}`,
+    $('.summary').innerHTML = [languageName(o.lang), `${o.letters} ${plural(o.letters, 'lt.letters')}`,
       t('diff.' + o.diff), marks() && t('lt.marksShort'), o.two && t('cn.twoShort')].filter(Boolean).map(s => `<span>${s}</span>`).join(DOT);
     err.hidden = true;
     fitAll(root);
@@ -900,7 +936,7 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     <form class="form" novalidate>
       <div class="field">
         <span class="eyebrow">${t('new.lang')}</span>
-        <div class="seg" role="radiogroup">${['pl', 'en'].map(l => `<button type="button" data-lang="${l}">${LANG_NAMES[l]}</button>`).join('')}</div>
+        <div class="seg" role="radiogroup">${['pl', 'en'].map(l => `<button type="button" data-lang="${l}">${languageName(l)}</button>`).join('')}</div>
       </div>
       <div class="field">
         <span class="eyebrow">${t('tiles.new.board')}</span>
@@ -948,6 +984,7 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
   const $ = sel => root.querySelector(sel);
   const form = $('form');
   const list = () => ({ players: o.players.map(x => ({ name: '', cpu: x.cpu })) });   // for the default names
+  let levelPicker = null;
   const nameAt = p => o.players[p].name.trim() || nameOf(list(), p);
   const standard = () => TL_RULE_KEYS.every(k => o.rules[k] === STANDARD[k]);
   // one person against the computer: only then undo (owner, 2026-09-25)
@@ -958,21 +995,24 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
 
   function paintPlayers() {
     const last = o.players.length - 1, first = o.players.indexOf(o.first);
+    const localSeat = o.net ? o.players.findIndex(x => x.here) : -1;
     // The label follows the seat order each time the list is drawn (owner, 2026-11-26).
     $('.tl-players').innerHTML = o.players.map((x, p) => `<div class="tl-seat">
       <span class="tl-seat-label">${t('tiles.playerN', { n: p + 1 })}</span>
       <div class="tl-prow pc${p}">
-        <div class="top"><i class="tl-player-icon" aria-hidden="true">${playerIcon(o, p)}</i>${o.net && !x.here ? `<strong>${esc(nameOf(list(), p))}</strong>` : `<input class="input" type="text" maxlength="16" data-name="${p}" value="${esc(x.name)}" placeholder="${esc(nameOf(list(), p))}" aria-label="${t('tiles.nameAria', { n: p + 1 })}">`}<span class="acts">
+        <div class="top"><i class="tl-player-icon" aria-hidden="true">${playerIcon(o, p, localSeat)}</i>${o.net && !x.here ? `<strong>${esc(nameOf(list(), p))}</strong>` : `<input class="input" type="text" maxlength="16" data-name="${p}" value="${esc(x.name)}" placeholder="${esc(nameOf(list(), p))}" aria-label="${t('tiles.nameAria', { n: p + 1 })}">`}<span class="acts">
           <button type="button" class="btn btn-ghost mv" data-up="${p}" aria-label="${esc(t('tiles.up', { name: nameAt(p) }))}"${p === 0 ? ' disabled' : ''}>↑</button><button type="button" class="btn btn-ghost mv" data-down="${p}" aria-label="${esc(t('tiles.down', { name: nameAt(p) }))}"${p === last ? ' disabled' : ''}>↓</button>${
       o.players.length > 2 && !(o.net && x.here) ? `<button type="button" class="btn btn-ghost rm" data-rm="${p}" aria-label="${esc(t('tiles.remove', { name: nameAt(p) }))}">✕</button>` : ''}</span></div>
         ${o.net ? `<p class="help"><span class="arrow">→</span> ${t(x.here ? 'tiles.bt.you' : 'net.namedOnJoin')}</p>` : `<div class="kind"><div class="seg">${['person', 'cpu'].map(k => `<button type="button" data-kind="${k}" data-p="${p}" class="${on((k === 'cpu') === !!x.cpu)}">${t(k === 'cpu' ? 'tiles.cpu' : 'tiles.person')}</button>`).join('')}</div></div>`}
-        ${x.cpu ? `<div class="lv">${LEVEL_ORDER.map(l => `<button type="button" class="chip ${on(x.cpu === l)}" data-lv="${l}" data-p="${p}">${botLevelIcon(l)}${t(levelKey(l))}</button>`).join('')}</div>
-        <p class="help"><span class="arrow">→</span> ${t('tiles.lvHelp.' + x.cpu)}</p>` : ''}
+        ${x.cpu ? `<button type="button" class="tl-level-trigger" data-pick-level="${p}" data-level-colour="${x.cpu}" aria-haspopup="dialog">
+          ${botLevelIcon(x.cpu)}<span class="tl-level-summary"><span>${t('tiles.computerLevel')}</span>
+          <strong class="tl-level-name">${t(levelKey(x.cpu))}</strong></span><span class="arrow" aria-hidden="true">→</span>
+        </button>` : ''}
       </div>
     </div>`).join('') + (o.players.length < PLAYERS_MAX ? `<button type="button" class="btn btn-outline" data-add><i class="tl-setup-icon" aria-hidden="true">${TILE_SETUP_ICONS.addPlayer}</i>${t('tiles.addPlayer')}</button>` : '')
       + `<div class="tl-first"><span class="eyebrow">${t('tiles.first')}</span><div class="chips" role="radiogroup">
         <button type="button" class="chip ${on(first < 0)}" data-first="-1"><i class="tl-setup-icon" aria-hidden="true">${TILE_SETUP_ICONS.dice}</i>${t('tiles.first.random')}</button>${
-      o.players.map((_, p) => `<button type="button" class="chip pc${p} ${on(first === p)}" data-first="${p}"><i class="tl-player-icon" aria-hidden="true">${playerIcon(o, p)}</i>${esc(nameAt(p))}</button>`).join('')}</div>
+      o.players.map((_, p) => `<button type="button" class="chip pc${p} ${on(first === p)}" data-first="${p}"><i class="tl-player-icon" aria-hidden="true">${playerIcon(o, p, localSeat)}</i>${esc(nameAt(p))}</button>`).join('')}</div>
         <p class="help"><span class="arrow">→</span> ${t('tiles.first.help')}</p></div>`;
   }
   // Hints, a section of its own (owner, 2026-09-26): on or off, and how many of each level every player may take
@@ -1074,9 +1114,21 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
   $('.tl-players').addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.dataset.pickLevel !== undefined) {
+      const seat = b.dataset.pickLevel, player = o.players[+seat];
+      const picker = pickComputerLevel(player.cpu, level => { player.cpu = level; sync(); });
+      levelPicker = picker;
+      picker.dlg.addEventListener('close', () => {
+        if (levelPicker !== picker) return;
+        levelPicker = null;
+        if (!form.isConnected) return;
+        const trigger = $(`[data-pick-level="${seat}"]`);
+        if (trigger) trigger.focus();
+      }, { once: true });
+      return;
+    }
     const p = +b.dataset.p, swap = (i, j) => { [o.players[i], o.players[j]] = [o.players[j], o.players[i]]; };
     if (b.dataset.kind) o.players[p].cpu = b.dataset.kind === 'cpu' ? o.players[p].cpu || 'medium' : null;
-    else if (b.dataset.lv) o.players[p].cpu = b.dataset.lv;
     else if (b.dataset.up) swap(+b.dataset.up, +b.dataset.up - 1);
     else if (b.dataset.down) swap(+b.dataset.down, +b.dataset.down + 1);
     else if (b.dataset.first) o.first = o.players[+b.dataset.first] ?? null;
@@ -1132,6 +1184,11 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     const game = newGame({ name: typedName(), mode: 'tiles', lang: o.lang, state, firstSet: first >= 0, order: [], turnMs: 0, ...link });
     location.replace('#/game/' + game.id);   // Back from the game goes to the list, not to this form
   });
+  return () => {
+    const picker = levelPicker;
+    levelPicker = null;
+    if (picker && picker.dlg.open) picker.close();
+  };
 }
 
 // ── Tiles: Play online (owner, 2026-09-27: "a button that says just play online ... first the type of connection ...
@@ -1420,7 +1477,7 @@ const STAT_ICONS = {
 export function statsScreen(root, _, refresh) {
   if (!STAT_TABS.includes(statsTab)) statsTab = 'general';
   const f = statFilter[statsTab] ??= { lang: 'all' };
-  const values = Object.fromEntries(MODES.map(m => [m, totals(m, statsTab === 'general' ? 'all' : f.lang)]));
+  const values = statsTab === 'general' ? Object.fromEntries(MODES.map(m => [m, totals(m)])) : null;
   const cell = (key, value, icon, sub = '', cls = '') => {
     return `<div class="scell ${cls}"><dt class="lbl">${STAT_ICONS[icon]}<span>${t(key)}</span></dt><dd><span class="num">${value == null ? '—' : typeof value === 'number' ? num(value) : value}</span>${sub ? `<small class="sub">${sub}</small>` : ''}</dd></div>`;
   };
@@ -1431,7 +1488,6 @@ export function statsScreen(root, _, refresh) {
   const decimal = value => value == null ? null : value.toLocaleString(getLang(), { maximumFractionDigits: 1 });
   const times = value => group('stats.g.time', cell('stats.time', duration(value.timeMs), 'time')
     + cell('stats.avgTime', duration(value.avgTime), 'time'));
-  const value = values[statsTab];
   let panel;
   if (statsTab === 'general') {
     const sum = field => MODES.reduce((n, m) => n + values[m][field], 0);
@@ -1439,6 +1495,7 @@ export function statsScreen(root, _, refresh) {
     panel = games(cell('stats.finished', sum('finished'), 'finished') + cell('stats.played', sum('played'), 'played'))
       + times({ timeMs: stats.timeMs, avgTime: timedGames ? timedMs / timedGames : null });
   } else {
+    const value = totals(statsTab, f.lang);
     const played = cell('stats.played', value.played, 'played');
     const finished = cell('stats.finished', value.finished, 'finished');
     const typed = cell('stats.letters', value.letters, 'letters');
@@ -1463,9 +1520,8 @@ export function statsScreen(root, _, refresh) {
           + words(cell('stats.tiles.moves', value.words, 'words') + cell('stats.tilesPlaced', value.tiles, 'count')
             + cell('stats.tiles.wordsFormed', value.wordsFormed, 'words')
             + cell('stats.tiles.avgWordPoints', decimal(value.avgWordPoints), 'star')
-            + cell('stats.tiles.bestWord', best ? esc(best.w) : null, 'star',
-              best ? `${t('stats.wordPoints', { n: num(best.score) })} · ${dateTime(best.at)}` : '', 'word')
-            + cell('stats.longest', longest ? esc(longest.w) : null, 'longest', longest ? dateTime(longest.at) : '', 'word')
+            + cell('stats.tiles.bestWord', best ? esc(best.w) : null, 'star', '', 'word')
+            + cell('stats.longest', longest ? esc(longest.w) : null, 'longest', '', 'word')
             + cell('stats.tiles.seven', value.seven, 'count'))
           + group('stats.tiles.bonuses', ['d', 't', 'D', 'T'].map(k => cell('stats.tiles.bonus.' + k, value.bonuses[k], 'bonus')).join(''));
         break;
@@ -1477,7 +1533,7 @@ export function statsScreen(root, _, refresh) {
     ${topbar({ left: `<a class="btn btn-ghost" href="#/">${t('back.menu')}</a>` })}
     <main class="main">${screenTitle('stats', 'stats.title')}
       ${gameTabs(STAT_TABS, statsTab, 'tab', 'stats.general')}
-      ${statsTab === 'general' ? '' : `<div class="st-filters"><div class="seg" role="radiogroup">${['all', 'pl', 'en'].map(l => `<button type="button" data-f-lang="${l}" class="${on(f.lang === l)}">${l === 'all' ? t('lang.both') : LANG_NAMES[l]}</button>`).join('')}</div></div>`}
+      ${statsTab === 'general' ? '' : `<div class="st-filters"><div class="seg" role="radiogroup">${['all', 'pl', 'en'].map(l => `<button type="button" data-f-lang="${l}" class="${on(f.lang === l)}">${l === 'all' ? t('lang.both') : languageName(l)}</button>`).join('')}</div></div>`}
       <div class="section" role="tabpanel">
         <div class="st-panels">${panel}</div>
         ${statsTab === 'general' ? `<h2 class="eyebrow">${t('stats.byMode')}</h2>
@@ -1495,19 +1551,29 @@ export function statsScreen(root, _, refresh) {
 const COL_TABS = ['all', 'guess', 'letters', 'connect'];
 let colTab = 'all', colLang = null, colCat = null, colLen = 0;   // kept while the app is open
 const colPools = new Map();                                        // 'lang|mode|cat' → word indexes, most common first
+const colCats = mode => mode === 'connect' ? Array.from({ length: RING_MAX - WORD_MIN + 1 }, (_, i) => String(i + WORD_MIN)) : CATS;
 function colPool(m, mode, cat) {
   const k = `${m.lang}|${mode}|${cat}`;
-  if (!colPools.has(k)) colPools.set(k, mode === 'guess' ? secretWords(m, cat)
-    : mode === 'connect' ? pool(m, { diff: 'random', marks: true }).filter(i => [...m.words[i]].length === +cat)
-    : pool(m, { cat, diff: 'random', marks: true }));
+  if (!colPools.has(k)) {
+    if (mode === 'connect') {
+      const byLength = new Map(colCats(mode).map(n => [n, []]));
+      for (const i of colPool(m, 'letters', 'all')) {
+        const bucket = byLength.get(String([...m.words[i]].length));
+        if (bucket) bucket.push(i);
+      }
+      for (const [n, indexes] of byLength) colPools.set(`${m.lang}|connect|${n}`, indexes);
+      colPools.set(`${m.lang}|connect|all`, [...byLength.values()].flat());
+    } else if (mode === 'all') {
+      colPools.set(k, [...new Set([...colPool(m, 'guess', cat), ...colPool(m, 'letters', cat)])]);
+    } else colPools.set(k, mode === 'guess' ? secretWords(m, cat) : pool(m, { cat, diff: 'random', marks: true }));
+  }
   return colPools.get(k);
 }
-const colCats = mode => mode === 'connect' ? Array.from({ length: RING_MAX - WORD_MIN + 1 }, (_, i) => String(i + WORD_MIN)) : CATS;
 
 export async function collectionScreen(root, _, refresh) {
   colLang ??= settings.lang;
   const tabs = `${gameTabs(COL_TABS, colTab, 'ctab', 'col.all')}
-    <div class="seg co-lang" role="radiogroup">${['all', 'pl', 'en'].map(l => `<button type="button" data-clang="${l}" class="${on(colLang === l)}">${l === 'all' ? t('lang.both') : LANG_NAMES[l]}</button>`).join('')}</div>`;
+    <div class="seg co-lang" role="radiogroup">${['all', 'pl', 'en'].map(l => `<button type="button" data-clang="${l}" class="${on(colLang === l)}">${l === 'all' ? t('lang.both') : languageName(l)}</button>`).join('')}</div>`;
   const shell = body => `<div class="app" data-screen="collection">
   ${topbar({ left: `<a class="btn btn-ghost" href="#/">${t('back.menu')}</a>` })}
   <main class="main">
@@ -1542,7 +1608,7 @@ export async function collectionScreen(root, _, refresh) {
     for (const m of lexicons) {
       const list = indexes(m), had = mode === 'all'
         ? new Set(COL_TABS.slice(1).flatMap(md => [...collected(md, m.lang)])) : collected(mode, m.lang);
-      for (const i of list) if (had.has(m.words[i])) found++;
+      if (had.size) for (const i of list) if (had.has(m.words[i])) found++;
       total += list.length;
     }
     return [found, total];
@@ -1551,11 +1617,11 @@ export async function collectionScreen(root, _, refresh) {
   let body, map = null;
   if (colTab === 'all') {
     // every word any game can hide (Letters' pool holds Connect's), and every one typed in any of them
-    const [got, total] = countsIn('all', m => [...new Set([...colPool(m, 'guess', 'all'), ...colPool(m, 'letters', 'all')])]);
+    const [got, total] = countsIn('all', m => colPool(m, 'all', 'all'));
     body = `<div class="card co-hero"><span class="eyebrow">${t('col.everything')}</span><span class="co-pct">${pctOf(got, total)}<small>%</small></span>
       <p class="co-line">${t('col.totalLine', { n: `<b>${num(got)}</b>`, of: num(total) })}</p>${bar(got, total)}</div>
       <ul class="co-rows">${COL_TABS.slice(1).map(md => {
-        const counts = countsIn(md, m => md === 'connect' ? colCats('connect').flatMap(c => colPool(m, 'connect', c)) : colPool(m, md, 'all'));
+        const counts = countsIn(md, m => colPool(m, md, 'all'));
         return row(`data-ctab-go="${md}"`, `${GLYPH[md] ?? ''}${t('mode.' + md)}`, ...counts);
       }).join('')}</ul>`;
   } else if (!colCat) {
@@ -1641,7 +1707,7 @@ export async function settingsScreen(root, _, refresh) {
   <main class="main">
     ${screenTitle('settings', 'set.title')}
     <details class="settings-section" data-section="general"${settingsSections.has('general') ? ' open' : ''}><summary><span class="category-icon" aria-hidden="true">${UI_ICONS.general}</span><span>${t('set.section.general')}</span><span class="category-arrow" aria-hidden="true">⌄</span></summary><div class="section-content">
-<div class="row"><div class="row-text"><strong>${t('set.lang')}</strong><span>${t('set.langDesc')}</span></div>${seg('lang', ['pl', 'en'], l => LANG_NAMES[l])}</div><div class="row"><div class="row-text"><strong>${t('set.fuzzy')}</strong><span>${t('set.fuzzyDesc')}</span></div><button type="button" class="toggle ${on(settings.fuzzy)}" data-toggle="fuzzy" role="switch" aria-checked="${settings.fuzzy}" aria-label="${t('set.fuzzy')}"></button></div>
+<div class="row"><div class="row-text"><strong>${t('set.lang')}</strong><span>${t('set.langDesc')}</span></div>${seg('lang', ['pl', 'en'], l => languageName(l))}</div><div class="row"><div class="row-text"><strong>${t('set.fuzzy')}</strong><span>${t('set.fuzzyDesc')}</span></div><button type="button" class="toggle ${on(settings.fuzzy)}" data-toggle="fuzzy" role="switch" aria-checked="${settings.fuzzy}" aria-label="${t('set.fuzzy')}"></button></div>
     </div></details>
     <details class="settings-section" data-section="games"${settingsSections.has('games') ? ' open' : ''}><summary><span class="category-icon" aria-hidden="true">${GLYPH.tiles}</span><span>${t('set.section.games')}</span><span class="category-arrow" aria-hidden="true">⌄</span></summary><div class="section-content">
 <div class="row"><div class="row-text"><strong>${t('set.remember')}</strong><span>${t('set.rememberDesc')}</span></div><button type="button" class="toggle ${on(settings.rememberSetup)}" data-toggle="rememberSetup" role="switch" aria-checked="${!!settings.rememberSetup}" aria-label="${t('set.remember')}"></button></div>
@@ -1680,20 +1746,24 @@ export async function settingsScreen(root, _, refresh) {
     <details class="settings-section" data-section="online"${settingsSections.has('online') ? ' open' : ''}><summary><span class="category-icon" aria-hidden="true">${UI_ICONS.online}</span><span>${t('set.section.online')}</span><span class="category-arrow" aria-hidden="true">⌄</span></summary><div class="section-content">
 <div class="row"><div class="row-text"><label for="my-name"><strong>${t('set.myName')}</strong></label><span>${t('set.myNameDesc')}</span></div>${myNameInput()}</div>${netKinds().includes('bt') ? `<div class="row"><div class="row-text"><strong>${t('set.btRemind')}</strong><span>${t('set.btRemindDesc')}</span></div><button type="button" class="toggle ${on(settings.btRemind)}" data-toggle="btRemind" role="switch" aria-checked="${!!settings.btRemind}" aria-label="${t('set.btRemind')}"></button></div>` : ''}
     </div></details>
-    <details class="settings-section" data-section="about"${settingsSections.has('about') ? ' open' : ''}><summary><span class="category-icon" aria-hidden="true">${UI_ICONS.about}</span><span>${t('set.section.about')}</span><span class="category-arrow" aria-hidden="true">⌄</span></summary><div class="section-content">
-
-      <h2 class="title">${t('set.updates')}</h2>
+    <details class="settings-section" data-section="updates"${settingsSections.has('updates') ? ' open' : ''}><summary><span class="category-icon" aria-hidden="true">${UI_ICONS.download}</span><span>${t('set.section.updates')}</span><span class="category-arrow" aria-hidden="true">⌄</span></summary><div class="section-content">
       ${ota ? '<div data-ota-settings></div>' : `
       <div class="row"><div class="row-text"><strong>${t('set.autoCheck')}</strong><span>${t('set.autoCheckDesc')}</span></div><button type="button" class="toggle ${on(settings.updateCheck)}" data-toggle="updateCheck" role="switch" aria-checked="${!!settings.updateCheck}" aria-label="${t('set.autoCheck')}"></button></div>
       <div class="row"><strong class="row-text">${t('ota.waitForUpdates')}</strong><button type="button" class="toggle ${on(settings.waitForUpdates)}" data-toggle="waitForUpdates" role="switch" aria-checked="${settings.waitForUpdates}" aria-label="${t('ota.waitForUpdates')}"></button></div>
-      <div class="row"><div class="row-text"><strong>${t('set.version', { v: VERSION })}</strong><span id="update-line">${updateLine}</span></div>
+      <div class="row"><div class="row-text"><span id="update-line">${updateLine}</span>${waiting ? apkNoteMarkup() : ''}</div>
         <div class="row-actions">${waiting ? `<button type="button" class="btn btn-primary" id="get">${t('set.get')} <span class="arrow">→</span></button>` : ''}
         <button type="button" class="btn btn-outline" id="check" ${REPO ? '' : 'disabled'}>${t('set.check')}</button>
         <button type="button" class="btn btn-ghost" id="manual" ${REPO ? '' : 'disabled'}>${t('set.manual')}</button></div></div>
       <div class="row"><a class="btn btn-outline" href="#/whatsnew">${screenIcon('whatsnew')}${t('wn.title')} <span class="arrow">→</span></a></div>
       `}
 
-      <h2 class="title">${t('set.about')}</h2>
+    </div></details>
+    <details class="settings-section" data-section="support"${settingsSections.has('support') ? ' open' : ''}><summary><span class="category-icon" aria-hidden="true">${UI_ICONS.general}</span><span>${t('set.section.support')}</span><span class="category-arrow" aria-hidden="true">⌄</span></summary><div class="section-content">
+      ${ota ? '<div data-ota-support></div>' : ''}
+      <details><summary>${t('set.technical')}</summary><dl class="kv"><dt>${t('set.vectors')}</dt><dd>${t('set.vectorsReal', { d: dataIndex.dims })}</dd></dl></details>
+    </div></details>
+    <details class="settings-section" data-section="about"${settingsSections.has('about') ? ' open' : ''}><summary><span class="category-icon" aria-hidden="true">${UI_ICONS.about}</span><span>${t('set.section.about')}</span><span class="category-arrow" aria-hidden="true">⌄</span></summary><div class="section-content">
+      ${ota ? '<div data-ota-versions></div>' : `<p>${t('set.version', { v: VERSION })}</p>`}
       <div class="card about">
         <p>${t('set.aboutText')}</p>
         <dl class="kv">
@@ -1706,7 +1776,6 @@ export async function settingsScreen(root, _, refresh) {
           <li><a href="img/reactions/LICENSE.txt" target="_blank" rel="noopener">${t('set.reactionNotice')}</a></li>
           <li><a href="https://www.wiktionary.org/" target="_blank" rel="noopener">${t('set.wiktionaryCredit')}</a></li>
         </ul></details>
-        <details><summary>${t('set.technical')}</summary><dl class="kv"><dt>${t('set.vectors')}</dt><dd>${t('set.vectorsReal', { d: dataIndex.dims })}</dd></dl></details>
       </div>
 
     </div></details>
@@ -1716,7 +1785,7 @@ export async function settingsScreen(root, _, refresh) {
   root.querySelectorAll('[data-section]').forEach(el => el.addEventListener('toggle', () => {
     if (el.open) settingsSections.add(el.dataset.section); else settingsSections.delete(el.dataset.section);
   }));
-  if (ota) renderOtaSettings(root.querySelector('[data-ota-settings]'));
+  if (ota) renderOtaSettings(root.querySelector('[data-ota-settings]'), root.querySelector('[data-ota-support]'), root.querySelector('[data-ota-versions]'));
   wireMyName(root);
   // Save and show the same cleaned limits; invalid edits reset all three (owner, 2026-11-14).
   const tierInputs = [...root.querySelectorAll('[data-rare-tier]')];

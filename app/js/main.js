@@ -105,7 +105,10 @@ async function start() {
   // opens again instead of the menu (owner, 2026-09-27: "you get teleported to the main menu"). A game joined on another
   // phone lives in memory only: its Join screen then, and the host puts the phone straight back in its seat.
   const BACK = 'wg.back';
+  const pageVisibility = () => document.documentElement.classList.toggle('page-hidden', document.hidden);
+  pageVisibility();
   document.addEventListener('visibilitychange', () => {
+    pageVisibility();
     if (document.visibilityState !== 'hidden') return;
     const [name, id] = location.hash.replace(/^#\/?/, '').split('/');
     const g = name === 'game' ? getSave(id) : null;

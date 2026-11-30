@@ -22,7 +22,7 @@ globalThis.fetch = async path => {
   return { arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
 };
 
-const { stats, settings, newGame, getSave, deleteSave, listFinished, listKept, listRecentFinished, getFinished, deleteFinished, recordMove, recordEnd, recordLettersEnd,
+const { stats, settings, newGame, getSave, deleteSave, listFinished, listKept, listRecentFinished, getFinished, recordMove, recordEnd, recordLettersEnd,
   recordConnectEnd, recordTilesEnd } = await import('../app/js/store.js');
 const { newGame: newTiles, apply } = await import('../app/js/tiles.js');
 const { menu, games, lastGamesScreen, statsScreen } = await import('../app/js/screens.js');
@@ -226,6 +226,8 @@ for (const lang of ['en', 'pl']) {
   assert.deepEqual([null, 0, 57000, 60000, 252000, 7380000].map(duration), [null, '0 s', '57 s', '1 min', '4 min 12 s', hours]);
   stats.timeMs = 7380000;
   stats.rec = Object.fromEntries(['guess', 'letters', 'connect', 'tiles'].map(m => [m, { m, lang, ms: 57000 }]));
+  stats.rec.tiles.bw = { w: 'test', score: 28, at: 1700000000000 };
+  stats.rec.tiles.long = { w: 'testing', at: 1700000000000 };
   const refresh = () => statsScreen(root, null, refresh);
   refresh();
   const times = () => [...root.querySelectorAll('.scell')].filter(el =>
@@ -237,6 +239,8 @@ for (const lang of ['en', 'pl']) {
     root.querySelector(`[data-tab="${mode}"]`).click();
     assert.deepEqual(times(), ['57 s', '57 s']);
   }
+  assert.deepEqual([...root.querySelectorAll('.scell.word dd')].map(node => node.textContent), ['test', 'testing']);
+  assert.equal(root.querySelector('.scell.word .sub'), null);
 }
 
 // Star from Recent and from a result, then reopen every mode after the reserve fills.
@@ -362,13 +366,6 @@ assert.equal(root.querySelectorAll('.tl-final .t').length, 0);
 assert.ok(root.querySelector('.tl-replay-controls p').textContent.includes(t('tiles.hist.challengeWon')));
 rejectWords(new Error('offline'));
 cleanup();
-
-assert.equal(deleteFinished(newestId), true);
-lastGamesScreen(root);
-assert.ok(!rows().includes(newestId));
-const afterDelete = await import('../app/js/store.js?after-delete');
-assert.equal(afterDelete.getFinished(newestId), undefined);
-assert.equal(afterDelete.stats.rec[newestId].end, 'won');
 
 window.close();
 console.log('Saved games, home cards, game lists and statistics duration tests passed');

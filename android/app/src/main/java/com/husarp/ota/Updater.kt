@@ -253,6 +253,18 @@ class Updater(private val context: Context, val engine: Engine, private val veri
         }
         changed()
     }
+    private fun offerState(includeManual: Boolean): JSObject {
+        val pair = pairedState(includeManual)
+        val shellReady = if (pair == null) shell.manifest()?.takeIf { shell.isReady(includeManual) }?.let { shell.state(it) } else null
+        val shellAvailable = if (pair == null) shell.availableState(includeManual) else null
+        val available = if (pair == null) availableState(includeManual)?.takeUnless {
+            it.optBoolean("needsShell") && (shellReady != null || shellAvailable != null)
+        } else null
+        return JSObject().put("combined", pair).put("available", available)
+            .put("staged", if (pair == null) stagedState(includeManual) else null)
+            .put("shellReady", shellReady).put("shellAvailable", shellAvailable)
+    }
+
     fun info(includeManual: Boolean = true): JSObject = JSObject().apply {
         put("updateChecks", checks.snapshot(checkingPair))
         put("webVersion", launch.version); put("shellVersion", BuildConfig.VERSION_NAME); put("shellApi", BuildConfig.SHELL_API)
@@ -265,7 +277,6 @@ class Updater(private val context: Context, val engine: Engine, private val veri
         put("shellReleasedAt", shellDates.publishedAt); put("shellInstalledAt", shellDates.installedAt)
         put("token", launch.token); put("status", status); put("automatic", automatic)
         put("canDownload", !busy.get() && availableOffer() != null)
-        val available = availableState(includeManual)
         put("needsShell", visibleOffer(includeManual)?.decision?.action == Action.FULL_APP)
         put("webDownloadVersion", webDownloadVersion); put("pending", engine.snapshot().pending); put("trial", engine.snapshot().trial)
         put("safeToInterrupt", safeToInterrupt); put("shellStatus", shell.status)
@@ -274,19 +285,19 @@ class Updater(private val context: Context, val engine: Engine, private val veri
         put("installingVersion", webInstalling ?: shellInstalling?.versionName)
         put("installingChannel", if (webInstalling != null) "web" else if (shellInstalling != null) "shell" else null)
         if (webInstalling == null) put("installingShellVersionCode", shellInstalling?.versionCode)
-        val pair = pairedState(includeManual)
-        put("combined", pair)
-        put("available", if (pair == null) available?.takeUnless { it.optBoolean("needsShell") && shell.candidate(includeManual) != null } else null)
-        put("staged", if (pair == null) stagedState(includeManual) else null); put("updated",updated); put("rolledBack",rolledBack)
+        // A shell and web check publish their metadata independently. Keep the last complete
+        // offer visible until both checks finish, including while Settings is open.
+        val offers = (if (includeManual) offersDuringCheck else null) ?: offerState(includeManual)
+        for (key in listOf("combined", "available", "staged", "shellReady", "shellAvailable")) put(key, offers.optJSONObject(key))
+        put("updated",updated); put("rolledBack",rolledBack)
         put("shellUpdateReady",shell.isReady(includeManual)); put("shellVersionCode",shell.manifest()?.takeIf { shell.isReady(includeManual) }?.versionCode)
-        put("shellReady",shell.manifest()?.takeIf { pair == null && shell.isReady(includeManual) && !checkingPair }?.let { shell.state(it) })
         put("busy",busy.get()); put("downloading",consentDownloading); put("progress",progressPercent)
         put("webTransfer",transfer?.snapshot()); put("shellTransfer",shell.transfer?.snapshot())
         val shellDownload = shell.downloadTarget()
         put("shellDownloading",shell.downloading); put("shellDownloadVersion",shellDownload?.versionName)
         put("shellDownloadVersionCode",shellDownload?.versionCode); put("shellNotes",shell.installedNotes())
         put("autoRestart",autoRestartPending)
-        put("updateSettings",settingsJson()); put("shellAvailable",if (pair == null && !checkingPair) shell.availableState(includeManual) else null)
+        put("updateSettings",settingsJson())
     }
     private fun webAllowed(m: Manifest, manual: Boolean = false, staged: Boolean = false,
                            checkedAt: Long = Long.MAX_VALUE): Boolean {
@@ -322,6 +333,7 @@ class Updater(private val context: Context, val engine: Engine, private val veri
     private val pairedReleaseFile = engine.pairedReleaseFile
     @Volatile private var lastWebRelease: Offer? = null
     @Volatile private var checkingPair = false
+    @Volatile private var offersDuringCheck: JSObject? = null
     @Volatile private var downloadingPair: PairedOffer? = null
 
     private fun restorePairedRelease(): Offer? {
@@ -389,7 +401,7 @@ class Updater(private val context: Context, val engine: Engine, private val veri
             }
         }
         return shell.state(pair.shell).put("webVersion", pair.web.version)
-            .put("size", shellBytes + webBytes)
+            .put("size", shellBytes + webBytes).put("apkSize", shellBytes)
             .put("estimatedSize", webBytes > 0)
             .put("phase", when {
                 shell.installingTarget()?.versionCode == pair.shell.versionCode -> "installing"
@@ -410,6 +422,7 @@ class Updater(private val context: Context, val engine: Engine, private val veri
             engine.log.add("Check coalesced: updater busy")
             return currentCheck
         }
+        offersDuringCheck = runCatching { offerState(includeManual = true) }.getOrNull()
         checkingPair = true
         lastCheckSucceeded = false
         val task = FutureTask {
@@ -444,6 +457,7 @@ class Updater(private val context: Context, val engine: Engine, private val veri
                     message(if (webAllowed(m, manual)) "Lexling ${m.version}: ${decision.reason}" else "Ready")
                 }
                 checkingPair = false
+                offersDuringCheck = null
                 changed()
                 val pair = pairedOffer(includeManual = manual)
                 if (pair != null) {
@@ -474,6 +488,7 @@ class Updater(private val context: Context, val engine: Engine, private val veri
                 message(if (e is CheckException) e.failure.message else "Update processing failed. See Logs.")
             } finally {
                 checkingPair = false
+                offersDuringCheck = null
                 if (lastCheckSucceeded.not()) shell.maybeInstall()
                 finishDownload()
                 engine.log.add("Check finished", (System.nanoTime()-started)/1_000_000)
@@ -483,6 +498,7 @@ class Updater(private val context: Context, val engine: Engine, private val veri
         try { worker.execute(task) }
         catch (e: RejectedExecutionException) {
             checkingPair = false
+            offersDuringCheck = null
             currentCheck = null
             busy.set(false)
             engine.log.add("Could not queue update check: ${e.message}")
@@ -752,5 +768,5 @@ class Updater(private val context: Context, val engine: Engine, private val veri
         if (offer?.decision?.action == Action.WAIT) check()
         return true
     }
-    fun formatSize(bytes: Long) = if (bytes >= 1024*1024) "%.2f MiB".format(bytes/1048576.0) else "%.1f KiB".format(bytes/1024.0)
+    fun formatSize(bytes: Long) = NativeStrings.context(context).getString(R.string.ota_amount_mb, bytes / 1_000_000.0)
 }

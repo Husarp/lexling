@@ -1,5 +1,5 @@
 // The game screen - markup from design/handoff/game.html (states: 0 guesses / mid-game / won).
-import { t, plural, esc, num, clock } from './i18n.js';
+import { t, plural, esc, num, clock, languageName } from './i18n.js';
 import { counts, markPractice, settings, getSave, getFinished, putSave, recordGuess, recordEnd, noteMove, bestGuessWin, playClock } from './store.js';
 import { load, resolve, suggest, rankAll, pct, hint, HINT_FLOOR } from './engine.js';
 import { UI_ICONS, topbar, backToResults, keepButton, wireKeep, resultHref, fillColor, saveExitButton, outcome, gearButton, wireGear, meaningButton, wordLink, gameTitle, flashTap, openDialog } from './ui.js';
@@ -18,7 +18,7 @@ export async function gameScreen(root, id, archived = false) {
   const rank = m && rankAll(m, secretIdx);
 
   root.innerHTML = `<div class="app" data-screen="game">
-  ${topbar({ left: archived ? backToResults() : `<a class="btn btn-ghost" href="#/games/guess">${t('back.games')}</a>`, right: gameTitle(game, archived) })}
+  ${topbar({ left: archived ? backToResults() : '', gameMenu: !archived, right: gameTitle(game, archived) })}
   <main class="main">
     <div class="status"></div>
     <div id="entry"></div>
@@ -36,7 +36,7 @@ export async function gameScreen(root, id, archived = false) {
     const stat = (label, value, bold = true) => `<div class="stat"><span class="eyebrow">${label}</span><span class="num"${bold ? ' style="font-weight:700"' : ''}>${value}</span></div>`;
     $('.status').innerHTML = stat(t('game.guesses'), num(realGuesses()), false)
       + stat(t('game.category'), game.friend ? '—' : t('cat.' + game.cat))
-      + stat(t('game.language'), game.lang.toUpperCase())
+      + stat(t('game.language'), languageName(game.lang))
       + (playing()
         ? `<div class="status-actions">${saveExitButton('guess')}${gearButton('gs-inrow')}</div>`
         : stat(t('game.time'), clock(game.timeMs), false));

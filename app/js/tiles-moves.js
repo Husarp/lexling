@@ -184,7 +184,8 @@ export function evaluateMoves(state, moves, familiar) {
 // big - the move that scores the most;
 // master - the best move looking ahead, as Expert plays: what it leaves on the rack, what the next player could answer.
 // `rankOf(word)` as for computerMove. Master takes the longest (~0.1-0.4 s on a PC).
-export const SMALL_SHARE = 0.5, SMALL_TILES = 4;
+const SMALL_SHARE = 0.5;
+export const SMALL_TILES = 4;
 export function hintLevels(state, dict, rankOf = () => 0, rand = Math.random) {
   const moves = findMoves(state, dict).sort((x, y) => y.score - x.score);
   if (!moves.length) return { small: null, big: null, master: null };

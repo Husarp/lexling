@@ -16,6 +16,12 @@ import com.husarp.ota.core.UpdateBannerStep
 import com.husarp.ota.core.UpdateBannerPhase
 import com.husarp.lexling.R
 
+internal fun Context.apkDownloadNote(bytes: Long): String = when {
+    bytes == 0L -> ""
+    bytes < 0 -> getString(R.string.ota_full_apk)
+    else -> getString(R.string.ota_full_apk_size, getString(R.string.ota_amount_mb, bytes / 1_000_000.0))
+}
+
 internal data class UpdateBannerItem(
     val key: String, val title: String, val text: String, val actionLabel: String? = null,
     val action: (() -> Unit)? = null, val percent: Int? = null, val downloading: Boolean = false,
@@ -26,6 +32,7 @@ internal data class UpdateBannerItem(
 
 internal class NativeUpdateBanner(private val host: FrameLayout, private val dismiss: (String) -> Unit) {
     private var panel: View? = null
+    private var leaving: View? = null
     private var progress: ProgressBar? = null
     private var progressLabel: TextView? = null
     private var key: String? = null
@@ -34,8 +41,25 @@ internal class NativeUpdateBanner(private val host: FrameLayout, private val dis
     private val Int.dp get() = (this * host.resources.displayMetrics.density + .5f).toInt()
 
     fun clear() {
-        panel?.let(host::removeView)
+        leaving?.let { it.animate().cancel(); host.removeView(it) }
+        leaving = null
+        removePanel(animate = false)
+    }
+
+    private fun removePanel(animate: Boolean) {
+        val row = panel ?: return
         panel = null; progress = null; progressLabel = null; key = null
+        row.animate().cancel()
+        if (!animate || !ValueAnimator.areAnimatorsEnabled() || row.height == 0) {
+            host.removeView(row)
+            return
+        }
+        leaving = row
+        row.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        row.animate().translationY(-row.bottom.toFloat()).alpha(0f).setDuration(220).withEndAction {
+            host.removeView(row)
+            if (leaving === row) leaving = null
+        }.start()
     }
 
     private fun progressText(context: Context, item: UpdateBannerItem): String {
@@ -54,7 +78,7 @@ internal class NativeUpdateBanner(private val host: FrameLayout, private val dis
     }
 
     fun render(item: UpdateBannerItem?, top: Int, left: Int, right: Int) {
-        if (item == null) { clear(); return }
+        if (item == null) { removePanel(animate = true); return }
         val currentLight = NativeLook.light(host.context)
         val currentLanguage = NativeStrings.language(host.context)
         val startMargin = maxOf(left, 12.dp)
@@ -87,7 +111,7 @@ internal class NativeUpdateBanner(private val host: FrameLayout, private val dis
             background = card
             setPadding(12.dp, 12.dp, 8.dp, 12.dp)
         }
-        fun dismissItem() { dismiss(item.key) }
+        fun dismissItem() { if (panel === row) dismiss(item.key) }
         var down = 0f
         row.setOnTouchListener { _, event ->
             when (event.actionMasked) {
@@ -141,7 +165,12 @@ internal class NativeUpdateBanner(private val host: FrameLayout, private val dis
         if (item.actionLabel != null) copy.addView(NativeLook.button(context, primary = true).apply {
             text = item.actionLabel
             minHeight = 44.dp; minimumHeight = 44.dp
-            setOnClickListener { if (!item.keepOnAction) dismissItem(); item.action?.invoke() }
+            setOnClickListener {
+                if (panel === row) {
+                    if (!item.keepOnAction) dismissItem()
+                    item.action?.invoke()
+                }
+            }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = if (item.spacedAction) 12.dp else 5.dp
             if (item.spacedAction) gravity = Gravity.END
@@ -153,11 +182,13 @@ internal class NativeUpdateBanner(private val host: FrameLayout, private val dis
         }, LinearLayout.LayoutParams(44.dp, 44.dp))
         host.addView(row, layout)
         panel = row
-        if (!alreadyVisible) row.post {
-            if (panel === row && !item.installing && ValueAnimator.areAnimatorsEnabled()) {
-                row.translationY = -row.height.toFloat()
-                row.alpha = 0f
-                row.animate().translationY(0f).alpha(1f).setDuration(220).start()
+        if (!alreadyVisible && ValueAnimator.areAnimatorsEnabled()) {
+            row.alpha = 0f
+            row.post {
+                if (panel === row) {
+                    row.translationY = -row.bottom.toFloat()
+                    row.animate().translationY(0f).alpha(1f).setDuration(220).start()
+                }
             }
         }
     }

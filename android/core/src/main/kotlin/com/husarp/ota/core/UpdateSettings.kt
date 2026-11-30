@@ -22,7 +22,7 @@ data class UpdateSettings(
     val periodicHours: Long get() = checkFrequency.removeSuffix("h").toLong()
     fun allowsBytes(bytes: Long, unmetered: Boolean): Boolean {
         val limit = if(unmetered) wifiLimitMb else mobileLimitMb
-        return limit == -1 || (limit > 0 && bytes <= limit * MIB)
+        return limit == -1 || (limit > 0 && bytes <= limit * 1_000_000L)
     }
 }
 fun migrateCheckFrequency(value: String) = when (value) {

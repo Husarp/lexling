@@ -1,18 +1,30 @@
 // Updates (owner, 2026-09-27: "like Car Crash - checked every time the app opens or comes back; a new one shown at the
-// bottom of the menu, dismissed with ✕ or downloaded"): the latest release on GitHub, and its file for this device - the
+// top of the menu, dismissed with ✕ or downloaded"): the latest release on GitHub, and its file for this device - the
 // APK on Android, the installer on Windows, else the release page.
 import { settings, saveSettings } from './store.js';
 import { VERSION, REPO } from './version.js';
-import { newer, whatsnewShown } from './whatsnew.js';
+import { newer, whatsnewShown, WHATS_NEW_NOTICE_MS } from './whatsnew.js';
 import { otaActive } from './ota.js';
-import { updateAgeAllows } from './ota-logic.js';
+import { apkDownloadNote, updateAgeAllows } from './ota-logic.js';
 export { newer } from './whatsnew.js';
 
 // First install stays quiet; an update is acknowledged by opening What's new or closing its notice (owner, 2026-11-14).
 if (!settings.seenVersion) { settings.seenVersion = VERSION; saveSettings(); }
-export const recentUpdateShown = () => !otaActive() && whatsnewShown(settings.seenVersion, VERSION);
+let recentTimer;
+export function recentUpdateShown() {
+  if (otaActive() || !whatsnewShown(settings.seenVersion, VERSION)) return false;
+  if (!recentTimer) recentTimer = window.setTimeout(() => {
+    closeRecentUpdate();
+    emit();
+  }, WHATS_NEW_NOTICE_MS);
+  return true;
+}
 export const closeRecentUpdate = () => {
-  if (recentUpdateShown()) { settings.seenVersion = VERSION; saveSettings(); }
+  if (otaActive() || !whatsnewShown(settings.seenVersion, VERSION)) return;
+  window.clearTimeout(recentTimer);
+  recentTimer = null;
+  settings.seenVersion = VERSION;
+  saveSettings();
 };
 
 const EVERY = 5 * 60000;   // at most every five minutes: GitHub answers 60 unsigned checks an hour
@@ -56,14 +68,15 @@ export async function checkUpdate(force = false) {
       clearTimeout(timer);
       if (!r.ok) return false;
       const release = await r.json();
-      const file = end => release.assets?.find(a => a.name.toLowerCase().endsWith(end))?.browser_download_url || '';
+      const file = end => release.assets?.find(a => a.name.toLowerCase().endsWith(end));
+      const apk = file('.apk');
       const version = (release.tag_name || '').replace(/^v/i, '');
       const now = Date.now();
       if (settings.latest !== version) manuallyChecked = null;
       rememberFirstSeen(version, now);
       settings.latest = version;
       settings.latestPublishedAt = Date.parse(release.published_at) || null;
-      settings.latestFiles = { apk: file('.apk'), exe: file('.exe') };
+      settings.latestFiles = { apk: apk?.browser_download_url || '', apkSize: apk?.size, exe: file('.exe')?.browser_download_url || '' };
       settings.lastCheck = now;
       settings.updateReminderShown = staleCheck = reminderVisible = false;
       saveSettings();
@@ -92,8 +105,11 @@ export const closeUpdate = () => { closed = settings.latest; };
 export const updateShown = () => updateWaiting() && !!settings.updateCheck && closed !== settings.latest;
 
 const platform = () => window.Capacitor?.getPlatform?.() === 'android' ? 'android' : window.pywebview ? 'windows' : 'web';
-export const updateUrl = () => (platform() === 'android' && settings.latestFiles?.apk) || (platform() === 'windows' && settings.latestFiles?.exe)
+const updateUrl = () => (platform() === 'android' && settings.latestFiles?.apk) || (platform() === 'windows' && settings.latestFiles?.exe)
   || `https://github.com/${REPO}/releases/latest`;
+
+export const legacyApkNote = () => platform() === 'android' && settings.latestFiles?.apk
+  ? apkDownloadNote(settings.latestFiles.apkSize) : '';
 
 // Getting it (APP-STANDARDS.md; owner, 2026-09-27 - the same as Reckless Driving 3.35.0): on Android Lexling downloads
 // the APK itself (the progress here) and hands it to Android's installer itself. That needs "install unknown apps" for

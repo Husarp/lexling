@@ -27,7 +27,7 @@ const { newGame: save } = await import('../app/js/store.js');
 const { newGame } = await import('../app/js/tiles.js');
 const { REACTION_WINDOW, PROTOCOL } = await import('../app/js/session.js');
 const { setLang } = await import('../app/js/i18n.js');
-const { UI_ICONS } = await import('../app/js/ui.js');
+const { CLOSE_ICON } = await import('../app/js/close-icon.js');
 const root = document.querySelector('#root');
 const $ = s => root.querySelector(s);
 const start = (players, link) => {
@@ -42,15 +42,17 @@ const check = (actual, expected, message) => { assert.deepEqual(actual, expected
 const css = await readFile(new URL('../app/css/app.css', import.meta.url), 'utf8');
 const declarations = selector => css.slice(css.indexOf('\n' + selector + '{') + selector.length + 2).split('}')[0];
 const lane = declarations('.tl-reaction-lane.has-reactions');
-check(['grid-template-columns:minmax(0,1fr) 36px', 'grid-template-rows:36px', 'align-items:stretch']
-  .every(rule => lane.includes(rule)), true, 'the lane fixes both tracks independently of their content');
+check(lane.includes('grid-template-columns:minmax(0,1fr) 44px') &&
+  ['grid-template-rows:44px', 'align-items:stretch'].every(rule => declarations('.tl-reaction-lane').includes(rule)),
+  true, 'the lane fixes the row even when reactions are disabled');
 check(declarations('.tl-reaction-link,.tl-reaction-picker').includes('grid-area:1/1'), true,
   'the live message and picker stretch into the same grid cell');
-check(declarations('.tl-reaction-lane.has-reactions .mc-link').includes('height:100%;margin-bottom:0'), true,
+check(declarations('.tl-reaction-lane .mc-link').includes('height:100%;margin-bottom:0'), true,
   'the live message uses the full track height even when its text wraps');
 
-check(declarations('.tl-reaction-rack').includes('position:absolute;grid-row:2;left:0;right:0;top:0;bottom:0'), true,
-  'the lower picker overlays the rack track without contributing to its size');
+check(['position:absolute', 'top:var(--rack-clearance)', 'bottom:0'].every(rule => declarations('.tl-reaction-rack').includes(rule)) &&
+  declarations('.tl-rack-area').includes('padding-top:var(--rack-clearance)'), true,
+  'the lower picker overlays the rack below its tile clearance without contributing to its size');
 check(declarations('.reactions-open .tl-reaction-link,.reactions-open .tl-rack').includes('visibility:hidden'), true,
   'opening the picker preserves both underlying boxes');
 
@@ -97,7 +99,7 @@ try {
   check([sent.at(-1).t, sent.at(-1).paused], ['welcome', false], 'visibility restoration resumes the game after the native resume');
   const face = toggle.innerHTML;
   const close = document.createElement('span');
-  close.innerHTML = UI_ICONS.close;
+  close.innerHTML = CLOSE_ICON;
   check(toggle.querySelector('img').getAttribute('src'), 'img/reactions/joy.svg', 'the closed picker shows the face');
   toggle.click();
   const ids = row => [...row.children].map(button => button.dataset.reaction);
@@ -105,10 +107,12 @@ try {
     ['joy', 'wink', 'sunglasses', 'exploding-head', 'thinking', 'monocle'],
     ['pleading', 'rage', 'crying', 'yawning', 'clap', 'snail', 'heart']],
   'the picker opens with the six live-line reactions and seven rack reactions in order');
+  check(toggle.classList.contains('close-button'), true, 'the open picker uses the shared close style');
   check([toggle.innerHTML, toggle.getAttribute('aria-label'), toggle.getAttribute('aria-expanded')], [close.innerHTML, 'Zamknij reakcje', 'true'],
     'the open picker shows the close icon and announces its action');
   document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
   check([picker.hidden, lower.hidden, document.activeElement === toggle], [true, true, true], 'Escape closes both rows and restores focus');
+  check(toggle.classList.contains('close-button'), false, 'closing restores the reaction button style');
   toggle.click();
   toggle.click();
   check([picker.hidden, lower.hidden, toggle.innerHTML, toggle.getAttribute('aria-label'), toggle.getAttribute('aria-expanded')], [true, true, face, 'Reakcje', 'false'],

@@ -78,7 +78,15 @@ object ShellUpdatedNotification {
             shellOffer != null -> strings.getString(R.string.ota_android_version, version)
             else -> strings.getString(R.string.ota_lexling_version, version)
         }
-        post(strings, id, strings.getString(title), strings.getString(R.string.ota_notification_open_version, versions),
+        val apkBytes = when {
+            ready -> 0L
+            paired != null -> paired.optLong("apkSize", -1)
+            shellOffer != null -> shellOffer.optLong("size", -1)
+            else -> 0L
+        }
+        val text = listOf(strings.getString(R.string.ota_notification_open_version, versions), strings.apkDownloadNote(apkBytes))
+            .filter { it.isNotEmpty() }.joinToString("\n")
+        post(strings, id, strings.getString(title), text,
             prefs = prefs, key = "$id:$versions:${offer.optLong("versionCode")}:$ready")
 
     }
@@ -99,6 +107,7 @@ object ShellUpdatedNotification {
             .setColor(NativeLook.accent)
             .setContentTitle(title)
             .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(open).setAutoCancel(true).build()
         // Permission can be revoked between the check and notify.
         try {

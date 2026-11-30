@@ -43,6 +43,11 @@ window.location.hash = '#/game/' + game.id;
 let cleanup = await tilesGameScreen(root, game.id);
 
 try {
+  const board = root.querySelector('.tl-bwrap .tl-board');
+  const note = root.querySelector('#tl-move-error');
+  assert.equal(board.nextElementSibling, note);
+  assert.equal(note.getAttribute('role'), 'status');
+
   const nativeFocus = window.HTMLInputElement.prototype.focus;
   let focusOptions;
   window.HTMLInputElement.prototype.focus = function (options) {
@@ -105,4 +110,4 @@ try {
   if (cleanup) cleanup();
   window.close();
 }
-console.log('4 Tiles check-word cases passed (keyboard resize, repaint, keyboard dismissal, legacy resize and cleanup)');
+console.log('5 Tiles layout cases passed (validation placement, keyboard resize, repaint, keyboard dismissal, legacy resize and cleanup)');

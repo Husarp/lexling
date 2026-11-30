@@ -57,9 +57,9 @@ const source = readFileSync(new URL('js/tiles-game.js', app), 'utf8');
 const part = (a, b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)));
 const ratings = part('const BANDS =', '// The bonus squares').replace(/^export /gm, '');
 const gates = part('  const rateOn =', '  // Whose turn now:');
-const cards = part('  const cardWords =', '  function paintSay()');
+const cards = part('  const cardWords =', '  function paintSay(');
 const history = part('const historyAction =', '// Replay stays') + part('  function histHtml(', '  function unseenHtml()');
-const ui = { t, esc, plural, settings: { tilesRate: true }, histOf: null, playerIcon: () => '', ICON: {},
+const ui = { t, esc, plural, settings: { tilesRate: true }, histOf: null, iconOf: () => '', ICON: {},
   nameOf: (_, p) => ['You', 'Computer'][p], meaningWord: w => esc(w), wordLink: w => esc(w), lex: null,
   S: { rules: {}, moves: [{ kind: 'play', score: 38, words: [{ w: 'cat', score: 38 }], p: 0 }] }, game: { evals: [both] } };
 runInNewContext(ratings + gates + cards + history + '\nthis.card = () => moveCard(0, "me"); this.hist = histHtml; this.rate = rateOf; this.pct = pctOf; this.credit = creditOf;', ui);

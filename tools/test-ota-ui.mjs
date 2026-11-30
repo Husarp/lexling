@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { VERSION } from '../app/js/version.js';
-import { getLang, setLang } from '../app/js/i18n.js';
+import { getLang, setLang, languageName, LANG_NAMES } from '../app/js/i18n.js';
 import { checkStatus, defaults, failureKind, failureStatus, isNewShell, noticeKey, offers, selectFlow, sizeText, speedText, updateAgeAllows } from '../app/js/ota-logic.js';
 
 const tests = [];
@@ -18,7 +18,7 @@ const pending = () => { let resolve; const promise = new Promise(done => { resol
 let instances = 0, activeWindow, legacy, store;
 
 async function boot({ platform = 'android', hasOta = true, snapshot = {}, hash = '#/', saved = {}, session = {}, overrides = {} } = {}) {
-  const { window } = new JSDOM('<html lang="en" data-theme="dark"><body><main id="root"></main></body></html>', {
+  const { window } = new JSDOM('<html lang="en" data-theme="dark"><body><main id="root"></main><section id="support"></section><section data-ota-versions></section></body></html>', {
     pretendToBeVisual: true, url: 'https://localhost/' + hash,
   });
   activeWindow = globalThis.window = window;
@@ -39,7 +39,7 @@ async function boot({ platform = 'android', hasOta = true, snapshot = {}, hash =
   window.HTMLDialogElement.prototype.close = function () { this.open = false; };
   window.requestAnimationFrame = callback => { frames.push(callback); };
   const schedule = window.setTimeout.bind(window);
-  window.setTimeout = (callback, ms) => ms === 5000 ? (timers.push(callback), null) : schedule(callback, ms);
+  window.setTimeout = (callback, ms) => ms === 15000 ? (timers.push(callback), null) : schedule(callback, ms);
   window.setInterval = (callback, ms) => { intervals.push({ callback, ms }); };
   const method = (name, body = () => undefined) => async (...args) => {
     log.push([name, ...args]);
@@ -76,7 +76,8 @@ async function boot({ platform = 'android', hasOta = true, snapshot = {}, hash =
     window.dispatchEvent(new window.Event('hashchange'));
     await flush();
   };
-  return { window, html, state, ui, get, click, calls, log, frames, timers, intervals, markReady, frame, ready, emit, navigate, fetched: () => fetched };
+  const renderSettings = () => ui.renderOtaSettings(get('#root'), get('#support'), get('[data-ota-versions]'));
+  return { window, html, state, ui, renderSettings, get, click, calls, log, frames, timers, intervals, markReady, frame, ready, emit, navigate, fetched: () => fetched };
 }
 
 test('offers prefer the ready APK, then the ready web update, then APK and web downloads', () => {
@@ -181,7 +182,7 @@ test('an offline attempt from an older Android shell leaves the last successful 
 test('a successful check with neither manifest available clears the blocked status', async () => {
   const game = await boot({ snapshot: { updateChecks: { failed: true, web: { code: 'NOT_FOUND', lastAttemptAt: 10 } } } });
   await game.ready();
-  game.ui.renderOtaSettings(game.get('#root'));
+  game.renderSettings();
   const label = game.get('[data-ota-check]');
   assert.equal(label.textContent, 'Can’t reach the update server');
   const success = { lastAttemptAt: 20, lastSuccessAt: 20 };
@@ -296,7 +297,7 @@ for (const platform of ['web', 'ios', 'windows']) {
   test(platform + ' never calls OTA even if a plugin with that name exists', async () => {
     const game = await boot({ platform, snapshot: { available } });
     await game.ready();
-    game.ui.renderOtaSettings(game.get('#root'));
+    game.renderSettings();
     assert.equal(game.ui.otaActive(), false);
     assert.equal(game.log.length, 0);
     assert.equal(game.get('#root').innerHTML, '');
@@ -340,7 +341,7 @@ test('a stalled bridge uses the startup bound and never acknowledges it', async 
   await game.ready();
   assert.deepEqual(labels.at(-1), ['OTA info', 10000]);
   assert.equal(game.calls('appReady').length, 0);
-  game.ui.renderOtaSettings(game.get('#root'));
+  game.renderSettings();
   assert.equal(game.get('[data-ota-check]').textContent, 'Updates are unavailable.');
 });
 
@@ -387,7 +388,7 @@ test('dismissed offers stay hidden through replay and reload but Settings and ne
   const reloaded = await boot({ snapshot: { available }, saved: { [key]: '1' } });
   await reloaded.ready();
   assert.equal(reloaded.get('.ota-banner'), null);
-  reloaded.ui.renderOtaSettings(reloaded.get('#root'));
+  reloaded.renderSettings();
   assert.equal(reloaded.get('[data-ota-action=offer]').textContent, 'Download Lexling ' + update);
   reloaded.state.available = { version: appUpdate, size: 1024 };
   await reloaded.emit();
@@ -442,8 +443,9 @@ test('APK offers use native APK methods and a web update explains its app requir
   assert.equal(game.get('.ota-banner strong').textContent, 'Android app update required');
   assert.match(game.get('.ota-banner').textContent, /Update the Android app before installing Lexling 9\.1\.0/);
   assert.equal(game.get('.ota-banner [data-ota-action=offer]'), null);
-  game.state.shellAvailable = { ...readyApp, size: 2048 };
+  game.state.shellAvailable = { ...readyApp, size: 20480000 };
   await game.emit();
+  assert.equal(game.get('.ota-banner [data-ota-note]').textContent, 'Full Android app download · 20.5 MB');
   game.click('.ota-banner [data-ota-action=offer]');
   await flush();
   assert.deepEqual(game.calls('downloadShell'), [[{ downloadOnly: true }]]);
@@ -454,12 +456,52 @@ test('APK offers use native APK methods and a web update explains its app requir
   assert.equal(game.calls('installShell').length, 1);
 });
 
+test('the same waiting download keeps its action when Settings opens and another offer appears', async () => {
+  const game = await boot({ snapshot: { available } });
+  await game.ready();
+  const button = game.get('.ota-banner [data-ota-action=offer]');
+  const title = game.get('.ota-banner strong').textContent;
+  game.state.shellAvailable = { ...readyApp, size: 22000000 };
+  await game.navigate('#/settings');
+  game.renderSettings();
+  await game.emit();
+  assert.equal(game.get('.ota-banner strong').textContent, title);
+  assert.equal(game.get('.ota-banner [data-ota-action=offer]'), button);
+  assert.equal(button.textContent, 'Download update');
+});
+
+test('an older shell checking for updates does not replace a waiting APK with prerequisite wording', async () => {
+  const game = await boot({ snapshot: { shellAvailable: { ...readyApp, size: 24700000 } } });
+  await game.ready();
+  const title = game.get('.ota-banner strong').textContent;
+  Object.assign(game.state, { busy: true, status: 'Checking…', shellAvailable: null, available: { ...available, needsShell: true } });
+  await game.navigate('#/settings');
+  game.renderSettings();
+  await game.emit();
+  assert.equal(game.get('.ota-banner strong').textContent, title);
+  assert.equal(game.get('.ota-banner [data-ota-action=offer]').textContent, 'Download update');
+  assert.equal(game.get('[data-ota-apk-note]').textContent, 'Full Android app download · 24.7 MB');
+  assert.equal(game.get('[data-ota-needs-app]').textContent, '');
+  Object.assign(game.state, { busy: false, status: 'Ready' });
+  await game.emit();
+  assert.equal(game.get('.ota-banner strong').textContent, 'Android app update required');
+});
+
+test('language labels follow the UI while the chooser keeps self-names', async () => {
+  await boot({ hasOta: false });
+  assert.deepEqual(['pl', 'en'].map(languageName), ['Polish', 'English']);
+  setLang('pl');
+  assert.deepEqual(['pl', 'en'].map(languageName), ['Polski', 'Angielski']);
+  assert.deepEqual(LANG_NAMES, { pl: 'Polski', en: 'English' });
+});
+
 test('a combined release uses one download and one install action', async () => {
-  const combined = { ...readyApp, webVersion: update, phase: 'available', size: 2400000 };
+  const combined = { ...readyApp, webVersion: update, phase: 'available', size: 24000000, apkSize: 22000000, estimatedSize: true };
   const game = await boot({ snapshot: { combined, available: { ...available, needsShell: true }, shellAvailable: readyApp } });
   await game.ready();
   const banner = game.get('.ota-banner');
   assert.match(banner.querySelector('strong').textContent, /Android app 9\.2\.0 and Lexling 9\.1\.0/);
+  assert.equal(banner.querySelector('[data-ota-note]').textContent, 'Full Android app download · 22.0 MB');
   assert.deepEqual(summary(offers(game.state)), [['combined', 'available', appUpdate]]);
   game.click('.ota-banner [data-ota-action=offer]');
   await flush();
@@ -477,7 +519,7 @@ test('a combined release uses one download and one install action', async () => 
   assert.equal(banner.dataset.notice, 'installing');
 });
 
-test('an accepted updated notice lasts five seconds, advances seenVersion and ignores event replay', async () => {
+test('an accepted updated notice lasts fifteen seconds, advances seenVersion and ignores event replay', async () => {
   const notes = 'Literal <b>notes</b>';
   const game = await boot({ snapshot: { updated: { from: '0.1.0', to: VERSION, notes } } });
   store.settings.seenVersion = '0.1.0';
@@ -587,7 +629,7 @@ test('Settings renders native fields and sends partials without losing an in-fli
   }, overrides: { setUpdateSettings: () => save.promise } });
   await game.ready();
   const host = game.get('#root');
-  game.ui.renderOtaSettings(host);
+  game.renderSettings();
   const get = selector => game.get('.ota-settings ' + selector);
   assert.deepEqual([...host.querySelector('.ota-actions').children].map(control => control.textContent), ['Install & restart', 'Check']);
   assert.ok(get('[data-ota-action=github] svg'));
@@ -595,11 +637,14 @@ test('Settings renders native fields and sends partials without losing an in-fli
   assert.equal(host.querySelectorAll('.toggle').length, 5);
   assert.equal(get('[data-ota-field=updateNotifications]').hidden, false);
   assert.deepEqual([...host.querySelectorAll('h3')].map(heading => heading.textContent),
-    ['Automatic updates', 'Downloads and checks', 'Installed versions', 'Support']);
+    ['Automatic updates', 'Downloads and checks']);
   assert.equal(host.querySelectorAll('select').length, 3);
+  assert.equal(get('[data-ota-field=wifiLimitMb] option[value="20"]').textContent, '20 MB');
+  assert.ok(game.get('#support [data-ota-action=logs]'));
+  assert.equal(get('[data-ota-action=logs]'), null);
   assert.equal(get('[data-ota-check]').textContent, 'Update available for Lexling ' + update);
   assert.match(get('[data-ota-check-time]').textContent, /^Last checked /);
-  assert.match(get('[data-ota-versions]').textContent, /Published.*Available on this phone.*Downloaded.*Installed/);
+  assert.match(game.get('[data-ota-versions]').textContent, /Published.*Available on this phone.*Downloaded.*Installed/);
   const mobile = get('[data-ota-field=mobileLimitMb] select');
   mobile.value = '0';
   mobile.dispatchEvent(new game.window.Event('change', { bubbles: true }));
@@ -612,7 +657,7 @@ test('Settings renders native fields and sends partials without losing an in-fli
   save.resolve(game.state.updateSettings);
   await flush();
   assert.equal(mobile.disabled, false);
-  for (const action of ['github', 'maintenance', 'logs']) get('[data-ota-action=' + action + ']').click();
+  for (const action of ['github', 'maintenance', 'logs']) game.get('[data-ota-action=' + action + ']').click();
   await flush();
   for (const method of ['openReleases', 'settings', 'logs']) assert.equal(game.calls(method).length, 1);
 });
@@ -620,7 +665,7 @@ test('Settings renders native fields and sends partials without losing an in-fli
 test('the delay switch defaults on and saves to localStorage and the OTA bridge', async () => {
   const game = await boot({ hash: '#/settings' });
   await game.ready();
-  game.ui.renderOtaSettings(game.get('#root'));
+  game.renderSettings();
   const control = game.get('[data-ota-field=waitForUpdates] button');
   assert.equal(control.getAttribute('aria-checked'), 'true');
   control.click();
@@ -660,7 +705,7 @@ test('Later leaves setup unanswered and Customize keeps its draft through a snap
   await game.navigate('#/');
   assert.equal(game.get('dialog'), null);
   await game.navigate('#/settings');
-  game.ui.renderOtaSettings(game.get('#root'));
+  game.renderSettings();
   assert.equal(game.get('[data-ota-field=updateNotifications]').hidden, true);
   game.click('.ota-settings [data-ota-action=setup]');
   game.click('dialog [data-ota-action=customize]');

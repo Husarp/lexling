@@ -1,11 +1,11 @@
 // The Letters game screen - markup from handoff-letters/game-letters.html (playing) and
 // game-letters-end.html (won / lost / gave up), with the dummy text replaced by t(...) and live data.
 // The on-screen keyboard and editing a tile are design v4 ("Lexling Letters Keyboard").
-import { t, plural, esc } from './i18n.js';
+import { t, plural, esc, languageName } from './i18n.js';
 import { settings, getSave, getFinished, putSave, recordLettersMove, recordLettersEnd, playClock, collect } from './store.js';
 import { loadWords, resolve } from './engine.js';
 import { feedback, typeLetter, eraseLetter, skipTile, keyStates, MARKED, isLetterKey } from './letters.js';
-import { UI_ICONS, topbar, backToResults, keepButton, wireKeep, resultHref, modeTag, saveExitButton, TILE, outcome, gearButton, wireGear, meaningButton, gameTitle } from './ui.js';
+import { UI_ICONS, topbar, backToResults, keepButton, wireKeep, resultHref, saveExitButton, TILE, outcome, gearButton, wireGear, meaningButton, gameTitle } from './ui.js';
 import { fitAll } from './fit.js';
 import { playCue } from './sound.js';
 import { offensive } from './offensive.js';
@@ -37,7 +37,7 @@ export async function lettersGameScreen(root, id, archived = false) {
   // stuck). Saves from 0.28.2-0.33.3 may still carry `hinted`; it is ignored.
 
   root.innerHTML = `<div class="app" data-screen="letters">
-  ${topbar({ left: archived ? backToResults() : modeTag('letters'), right: gameTitle(game, archived) })}
+  ${topbar({ left: archived ? backToResults() : '', gameMenu: !archived, right: gameTitle(game, archived) })}
   <main class="main"></main>
 </div>`;
   const app = root.firstElementChild, main = app.querySelector('main');
@@ -122,7 +122,7 @@ export async function lettersGameScreen(root, id, archived = false) {
     $('.status').innerHTML = stat(t('lt.tries'), `${game.guesses.length}<span class="muted" style="font-weight:700"> / ${tries}</span>`, false)
       + stat(t('lt.length'), n, false)
       + stat(t('game.category'), t('cat.' + game.cat))
-      + stat(t('game.language'), game.lang.toUpperCase())
+      + stat(t('game.language'), languageName(game.lang))
       + `<div class="status-actions">${saveExitButton('letters')}${gearButton('gs-inrow')}</div>`;
   }
 

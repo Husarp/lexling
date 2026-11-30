@@ -38,7 +38,14 @@ const $ = sel => document.querySelector(sel);
 const typed = key => document.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 const base = mode => ({ id: mode, mode, status: 'playing', lang: 'en', diff: 'normal', timeMs: 0 });
 const open = (screen, game) => { putSave(game); location.hash = '#/game/' + game.id; return screen(root, game.id); };
+function gameMenu() {
+  const menu = $('.topbar .game-menu');
+  assert.equal(menu.textContent, 'Menu');
+  assert.equal(menu.getAttribute('href'), '#/');
+  assert.equal(menu.querySelector('svg').getAttribute('aria-hidden'), 'true');
+}
 function guide(mode, board) {
+  gameMenu();
   const before = $(board), hash = location.hash;
   assert.equal($('.topbar .gname .glyph'), null);
   assert.ok($('.topbar .gname .nm').textContent.trim());
@@ -88,7 +95,7 @@ function guide(mode, board) {
       assert.match(controls[2].textContent, pl ? /^Klawisze strzałek/ : /^Arrow keys/);
     }
   }
-  $('dialog .gs-close').click();
+  $('dialog .gs-close.close-button svg').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   assert.equal(document.activeElement, $('dialog .op-how'));
   assert.equal($('dialog .op-quit').dataset.armed, undefined);
   $('dialog .gs-close').click();
@@ -168,6 +175,13 @@ $('dialog .gs-close').click();
 $('.kb [data-k="c"]').click();
 guide('letters', '.lt-board');
 assert.equal($('.lt-row.now').textContent, 'c');
+stop();
+
+const polishLetters = { ...letters, id: 'letters-polish', lang: 'pl', secret: 'dux' };
+stop = await open(lettersGameScreen, polishLetters);
+for (const ch of 'qvx') assert.equal($(`.kb [data-k="${ch}"]`).disabled, false);
+for (const ch of 'dux') $(`.kb [data-k="${ch}"]`).click();
+assert.equal($('.lt-row.now').textContent, 'dux');
 stop();
 
 for (const reduce of [false, true]) {
@@ -264,14 +278,30 @@ const tiles = newGame({ mode: 'tiles', lang: 'en', toasted: true,
   state: newTiles({ lang: 'en', players: [{}, { cpu: 'expert' }], first: 0, seed: 3, rules: { rating: false } }) });
 location.hash = '#/game/' + tiles.id;
 stop = await tilesGameScreen(root, tiles.id);
+gameMenu();
+$('[data-open="hist"][data-who="0"]').click();
+assert.ok($('.tl-panel-head .tl-x.close-button svg'));
+$('.tl-x').click();
+assert.equal($('.tl-panel'), null);
 const flights = new Map();
-window.HTMLElement.prototype.animate = function (_, options) {
+const scoreFrames = new Map();
+let frameId = 0;
+globalThis.requestAnimationFrame = fn => { scoreFrames.set(++frameId, fn); return frameId; };
+globalThis.cancelAnimationFrame = id => scoreFrames.delete(id);
+function stepScore(ms) {
+  for (const [id, fn] of [...scoreFrames]) {
+    scoreFrames.delete(id);
+    fn(performance.now() + ms);
+  }
+}
+window.HTMLElement.prototype.animate = function () {
   const animation = {};
-  flights.set(this, { duration: options.duration, animation });
+  flights.set(this, animation);
   return animation;
 };
 Object.defineProperty($('.tl-motion'), 'offsetWidth', { value: 100 });
-$('.tl-board').getBoundingClientRect = $('.tb').getBoundingClientRect = () => box;
+const measure = window.HTMLElement.prototype.getBoundingClientRect;
+window.HTMLElement.prototype.getBoundingClientRect = () => box;
 const activity = () => root.firstElementChild.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
 activity();
 tick();
@@ -288,20 +318,23 @@ activity();
 tick();
 assert.equal(tiles.timeMs, 3000);
 await new Promise(resolve => setTimeout(resolve, 1000));
-const chip = $('.tl-move-float');
-assert.ok(chip);
-assert.equal(chip.querySelector('b').textContent, '+' + tiles.state.moves.at(-1).score);
-assert.equal(flights.get(chip).duration, 5000);
-function boardPress(target) {
-  const event = new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 50, clientY: 50 });
-  Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } });
-  target.dispatchEvent(event);
-}
-boardPress($('.tl-opts'));
-assert.equal($('.tl-move-float'), chip);
-boardPress($('.tb'));
-assert.equal($('.tl-move-float'), null);
+const computerScore = tiles.state.moves.at(-1).score;
+assert.ok($('.tl-score-flight') && computerScore > 0);
+assert.ok([...flights.keys()].some(el => el.matches('.tb .t')));
+assert.equal($('.ps.pc0 .total').textContent, '0');
+assert.equal($('.ps.pc1 .total').textContent, '0');
+assert.equal($('.ps.pc1 .delta').textContent, '+0');
+// Opening History during the flight leaves the count running on the computer's card.
+$('[data-open="hist"][data-who="1"]').click();
+assert.ok($('.tl-panel'));
+stepScore(20000);
+assert.equal($('.tl-score-flight'), null);
+assert.equal($('.ps.pc1 .total').textContent, String(computerScore));
+assert.equal($('.ps.pc1 .delta').textContent, '+' + computerScore);
+delete globalThis.requestAnimationFrame;
+delete globalThis.cancelAnimationFrame;
 delete window.HTMLElement.prototype.animate;
+window.HTMLElement.prototype.getBoundingClientRect = measure;
 stop();
 
 for (const bonus of [50, 0]) {
@@ -323,11 +356,12 @@ for (const bonus of [50, 0]) {
   const preview = $('[data-points="draft"]');
   preview.click();
   assert.equal($('.tl-calc-total strong').firstChild.textContent.trim(), preview.textContent);
-  $('.tl-points-dialog .gs-close').click();
+  $('.tl-points-dialog .gs-close.close-button').click();
+  assert.equal($('.tl-points-dialog'), null);
   $('[data-act="play"]').click();
   assert.ok(game.state.moves[0].bingo);
-  assert.equal($('.ps-bingo-label')?.textContent, bonus ? 'Bingo +50' : undefined);
-  assert.equal(document.querySelectorAll('.ps[data-who="0"] .ps-bingo-tiles i').length, bonus ? 7 : 0);
+  // the seven-tile bonus is not shown on the player's card any more (owner, 2026-11-30)
+  assert.equal($('.ps-bingo'), null);
   stop();
 }
 for (const hints of [0, 1]) {

@@ -105,6 +105,12 @@ export function sizeText(bytes) {
   return t('ota.mb', { n: megabytes(bytes) });
 }
 
+export function apkDownloadNote(bytes) {
+  if (bytes === 0) return '';
+  const size = sizeText(bytes);
+  return size ? t('ota.apkFullSize', { size }) : t('ota.apkFull');
+}
+
 export const amountText = (done, total) => Number.isFinite(total) && total >= 0
   ? t('ota.transfer', { done: megabytes(done || 0), total: sizeText(total) }) : sizeText(done);
 

@@ -125,6 +125,8 @@
     <string name="ota_banner_new_update">Aktualizacja ·</string>
     <string name="ota_banner_download">Pobierz aktualizację</string>
     <string name="ota_banner_install_restart">Zainstaluj i uruchom ponownie</string>
+    <string name="ota_full_apk">Pobranie całej aplikacji Android</string>
+    <string name="ota_full_apk_size">Pobranie całej aplikacji Android · %1$s</string>
     <string name="ota_amount_mb">%1$.1f MB</string>
     <string name="ota_download_amount">%1$.1f / %2$.1f MB</string>
     <string name="ota_lexling_version">Lexling %1$s</string>

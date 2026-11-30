@@ -20,7 +20,7 @@ const { t, esc, setLang } = await import('../app/js/i18n.js');
 const { newGame, placementError, wordsMade, checkMove, canApprove, canExchange, apply } = await import('../app/js/tiles.js');
 const { boardInner } = await import('../app/js/tiles-game.js');
 const source = readFileSync(new URL('../app/js/tiles-game.js', import.meta.url), 'utf8');
-const fn = name => source.match(new RegExp(`  function ${name}\\(\\) \\{[\\s\\S]*?\\n  \\}`))[0];
+const fn = name => source.match(new RegExp(`  function ${name}\\([^\\n]*\\) \\{[\\s\\S]*?\\n  \\}`))[0];
 let passed = 0;
 const check = (name, actual, expected) => { assert.deepEqual(actual, expected, name); passed++; };
 const css = readFileSync(new URL('../app/css/app.css', import.meta.url), 'utf8');
@@ -92,10 +92,10 @@ for (const lang of ['en', 'pl']) {
   check(`${lang}: clears the invalid words on recall`, c.moveError.textContent, '');
   c.S = empty;
 
-  // The online turn line takes the place of the empty move card (owner, 2026-11-26).
+  // The online turn line and the waiting card are both visible.
   c.linked = true; c.reactionLink = element(); c.active = false; c.S.turn = 1; c.paintSay();
   check(`${lang}: remote turn keeps the live line alongside the picker`, c.reactionLink.innerHTML, '<p class="mc-link"></p>');
-  check(`${lang}: remote turn hides the empty card`, c.say.innerHTML.includes('class="mc me'), false);
+  check(`${lang}: remote turn shows a waiting message`, c.say.innerHTML.includes(t('tiles.say.waiting')), true);
   c.lastMove = predicate => predicate(0) ? 0 : -1;
   c.moveCard = () => '<div class="mc me">previous move</div>';
   c.paintSay();

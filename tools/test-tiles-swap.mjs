@@ -20,8 +20,11 @@ function screen(draft = []) {
     draft: copy(draft), S: { cells: Array(225).fill(null) }, n: 15,
     active: true, mode: 'play', shown: 0, tiles: ['t', 'a', 'r', '?'], BLANK: '?',
     sel: -1, msg: null, cursor: null, desk: true, rackGap: -1, dropAt: -1,
-    zoom: { z: 1 }, press: null, dragEl: { style: { setProperty() {} }, remove() {} },
-    play: { getBoundingClientRect: () => ({ left: 0, top: 0 }) },
+    zoom: { z: 1 }, press: null, dragEl: { style: {}, remove() {} },
+    dragFrame: 0, dragGeometry: null, panPoints: [],
+    showDrop() {}, invalidateDrag: () => { c.dragGeometry = null; },
+    measureDrag: () => ({ play: { left: 0, top: 0 }, centres: c.rackEl.children
+      .filter(el => !c.inDraft(+el.dataset.slot)).map(el => { const b = el.getBoundingClientRect(); return b.left + b.width / 2; }) }),
     touches: new Map(), pinch: null, follows: 0, paints: 0, saved: 0, game: {},
     cues: [], playCue: cue => c.cues.push(cue),
     follow: () => c.follows++, paintTurn: () => c.paints++, paintBoard() {}, paintRack() {},
@@ -39,8 +42,8 @@ function screen(draft = []) {
       && !c.draft.some((d, i) => i !== skip && d.r === r && d.c === col),
   };
   const release = source.slice(source.indexOf('  const release = (e, cancelled) => {'), source.indexOf("  play.addEventListener('pointerup'"));
-  runInNewContext(['placeAt', 'nextSquare', 'rackOrder', 'reorder', 'gapAt', 'moveDrag', 'tap', 'swapTarget', 'swapDraft', 'swapRackTile', 'drop', 'paintRack', 'locateTile'].map(fn).join('\n') + release + '\nthis.release = release;', c);
-  c.hover = (p, x, y) => { c.press = p; c.moveDrag(x, y); };
+  runInNewContext(['placeAt', 'nextSquare', 'rackOrder', 'reorder', 'gapAt', 'moveDrag', 'stopDrag', 'tap', 'swapTarget', 'swapDraft', 'swapRackTile', 'drop', 'paintRack', 'locateTile'].map(fn).join('\n') + release + '\nthis.release = release;', c);
+  c.hover = (p, x, y) => { c.dragGeometry = null; c.press = p; c.moveDrag(x, y); };
   c.tapTile = (di, heldMs = 100, cancelled = false) => {
     c.press = { id: 1, kind: 'tile', di, at: 10, drag: false };
     c.release({ pointerId: 1, timeStamp: 10 + heldMs }, cancelled);
@@ -169,7 +172,7 @@ for (const kind of ['rack', 'tile']) {
   const c = screen([tile(1, 'a', 7, 7)]), p = { kind: 'rack', slot: 3, drag: true };
   c.rackEl.children = c.tiles.map((_, i) => ({ dataset: { slot: i }, getBoundingClientRect: () => ({ left: i * 10, width: 10 }) }));
   c.hover(p, 5, 20);
-  check('rack insertion gap skips the shadow', c.gapAt(25), 1);
+  check('rack insertion gap skips the shadow', c.gapAt(25, c.dragGeometry.centres), 1);
   check('drag preview keeps the shadow fixed', c.rackSlots(), [3, 1, 0, 2]);
   c.drop(p, 5, 20);
   check('rack reorder moves loose tiles across the shadow and keeps its slot', [c.tiles, c.draft[0].slot, c.saved], [['?', 'a', 't', 'r'], 1, 1]);

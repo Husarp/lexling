@@ -152,4 +152,10 @@ check('Znaczenie never hides a slur or a vulgar word', ['bullshit', 'clit'].filt
 check('English: abbreviations and numerals never hidden, everyday new words stay',
   [['asap', 'pct', 'vii', 'kinda', 'clit'].filter(w => has(en, enAll, w)), ['email', 'website', 'blog'].filter(w => !has(en, enAll, w))], [[], []]);
 
+let ranked = false;
+const small = { lang: 'en', words: ['cat', 'apple'], count: 2, posNames: ['noun'], pos: [0, 0],
+  poolFix: { get hard() { ranked = true; return new Set(['cat']); } } };
+check('An unranked pool keeps the candidates without preparing difficulty', [pool(small, { diff: 'random' }), ranked], [[0, 1], false]);
+check('Later difficulty requests still prepare the ranks and honour Hard-only words', [difficulty(small, 0), ranked], [100, true]);
+
 console.log(`all ${passed} Letters tests passed`);

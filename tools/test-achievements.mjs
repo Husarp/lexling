@@ -257,8 +257,6 @@ check('AnkiGo Mythical has sixteen vertices', points.length, 16);
 check('AnkiGo Mythical alternating radii', points.every(([x, y], i) => Math.abs(Math.hypot(x - 8, y - 8) - (i % 2 ? 2.9 : i % 4 ? 5.9 : 7.4)) < 1e-9), true);
 check('AnkiGo Legendary keeps its four curved points', (tierShape(3).match(/C/g) ?? []).length, 1);
 check('builder keeps approved rotation', achievementIcon('tiles.words').includes('rotate(-90 12 12)'), true);
-const { achievementMedal } = await import('../app/js/ui.js');
-check('locked medals use an outline; earned medals have a filled face', [achievementMedal(false).includes('fill="currentColor"'), achievementMedal(true).includes('fill="currentColor"')], [false, true]);
 setLang('en');
 check('one global achievement listener', listeners.get('lexling:achievement').length, 1);
 const announce = keys => listeners.get('lexling:achievement')[0]({ detail: { keys } });

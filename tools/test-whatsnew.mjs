@@ -28,6 +28,12 @@ check('Polish selected', changesFor({ en: ['English'], pl: ['Polski'] }, 'pl'), 
 const saved = new Map();
 globalThis.localStorage = { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) };
 globalThis.document = { addEventListener() {} };
+let scheduled, delay, events = [];
+globalThis.window = {
+  setTimeout(callback, ms) { scheduled = callback; delay = ms; return 1; },
+  clearTimeout() { scheduled = null; },
+  dispatchEvent(event) { events.push(event.type); },
+};
 const { VERSION } = await import('../app/js/version.js');
 const { settings, saveSettings } = await import('../app/js/store.js');
 let updates = await import('../app/js/update.js');
@@ -37,7 +43,15 @@ settings.seenVersion = '0.65.0';
 saveSettings();
 updates = await import('../app/js/update.js?upgrade');
 check('upgrade shows notice', updates.recentUpdateShown(), true);
+check('notice schedules dismissal in 15 seconds', delay, 15000);
+const timeout = scheduled;
+check('repaint keeps the original deadline', updates.recentUpdateShown() && scheduled === timeout, true);
+scheduled();
+check('timeout dismisses notice and triggers repaint', [updates.recentUpdateShown(), events], [false, ['lexling:update']]);
+settings.seenVersion = '0.65.0';
+check('a notice can still be closed early', updates.recentUpdateShown(), true);
 updates.closeRecentUpdate();
+check('close cancels auto-hide', scheduled, null);
 check('closed notice hidden', updates.recentUpdateShown(), false);
 check('closed version persisted', JSON.parse(saved.get('wg.settings')).seenVersion, VERSION);
 updates = await import('../app/js/update.js?restart');

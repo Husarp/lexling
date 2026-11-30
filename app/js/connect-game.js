@@ -1,11 +1,11 @@
 // The Connect game screen (design v4, "Lexling Connect"): the crossword, the circle of letters and
 // the end. The rules - what a word is, the hints, when the board is done - are in connect.js.
-import { t, esc, plural } from './i18n.js';
+import { t, esc, plural, languageName } from './i18n.js';
 import { counts, getSave, getFinished, putSave, recordMove, noteMove, recordConnectEnd, playClock, gameName, collect } from './store.js';
 import { loadWords } from './engine.js';
 import { WORD_MIN, cellsOf, visible, isDone, nextHint, judge } from './connect.js';
 import { isLetterKey } from './letters.js';
-import { UI_ICONS, topbar, backToResults, keepButton, wireKeep, resultHref, modeTag, saveExitButton, outcome, gearButton, wireGear, wordLink, gameTitle, flashTap } from './ui.js';
+import { UI_ICONS, topbar, backToResults, keepButton, wireKeep, resultHref, saveExitButton, outcome, gearButton, wireGear, wordLink, gameTitle, flashTap } from './ui.js';
 import { fitAll } from './fit.js';
 import { playCue } from './sound.js';
 import { bump, recordAchievementEnd, recordConnectBonus } from './achievements.js';
@@ -64,7 +64,7 @@ export async function connectGameScreen(root, id, archived = false) {
   }
 
   root.innerHTML = `<div class="app" data-screen="connect">
-  ${topbar({ left: archived ? backToResults() : modeTag('connect'), right: gameTitle(game, archived) })}
+  ${topbar({ left: archived ? backToResults() : '', gameMenu: !archived, right: gameTitle(game, archived) })}
   <main class="main"></main>
 </div>`;
   const app = root.firstElementChild, main = app.querySelector('main');
@@ -111,7 +111,7 @@ export async function connectGameScreen(root, id, archived = false) {
     $('.status').innerHTML = stat(t('cn.words'), `${doneList().length}<span class="muted" style="font-weight:700"> / ${board.words.length}</span>`, false)
       + stat(t('cn.letters'), n, false)
       + stat(t('cn.level'), t('diff.' + (game.diffRandom ? 'random' : game.diff)))
-      + stat(t('game.language'), game.lang.toUpperCase())
+      + stat(t('game.language'), languageName(game.lang))
       + `<div class="status-actions">${saveExitButton('connect')}${gearButton('gs-inrow')}</div>`;
   }
 

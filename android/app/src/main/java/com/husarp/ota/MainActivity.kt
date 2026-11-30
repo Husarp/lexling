@@ -647,6 +647,7 @@ class MainActivity : BridgeActivity() {
             setOnClickListener { updater.retryChecks() }
         }
         val shellUpdate = NativeLook.button(theme, primary = true)
+        val shellNote = TextView(theme).apply { textSize = 13f; setTextColor(palette.muted) }
         fun refreshShellOffer() {
             val state = updater.info()
             val combined = state.optJSONObject("combined")
@@ -656,6 +657,10 @@ class MainActivity : BridgeActivity() {
             val versions = combined?.let(::combinedVersions)
                 ?: (ready ?: available)?.optString("version")?.let { strings.getString(R.string.ota_android_version, it) }
             val canInstall = phase == "ready" || ready != null
+            val apkBytes = if (phase == "available") combined?.optLong("apkSize", -1)
+                else if (combined == null && ready == null) available?.optLong("size", -1) else null
+            shellNote.text = apkBytes?.let { strings.apkDownloadNote(it) }.orEmpty()
+            shellNote.visibility = if (shellNote.text.isEmpty()) View.GONE else View.VISIBLE
             shellUpdate.text = versions?.let { strings.getString(if (canInstall) R.string.ota_install_update else R.string.ota_get_update, it) }
             shellUpdate.visibility = if (versions == null) View.GONE else View.VISIBLE
             shellUpdate.isEnabled = updater.safeToInterrupt && (phase == null || phase in listOf("available", "ready")) &&
@@ -670,6 +675,7 @@ class MainActivity : BridgeActivity() {
         }
         refreshShellOffer()
         box.addView(actionRow(theme, checkButton, shellUpdate))
+        box.addView(shellNote)
         val restart = NativeLook.button(theme).apply { text = strings.getString(R.string.ota_restart); setOnClickListener { restartBundle(startupRecovery = updater.watchdog.reason != null) } }
         val logs = NativeLook.button(theme).apply { text = strings.getString(R.string.ota_logs); setOnClickListener { showLogs() } }
         box.addView(actionRow(theme, restart, logs))
@@ -823,20 +829,23 @@ class MainActivity : BridgeActivity() {
                     step = UpdateBannerStep("$channel:$version", UpdateBannerPhase.DOWNLOADING)))
             }
             val appReady = state.optJSONObject("shellReady")
-            (appReady ?: state.optJSONObject("shellAvailable"))?.let {
+            val appOffer = appReady ?: state.optJSONObject("shellAvailable")
+            appOffer?.let {
                 val version = it.optString("version")
-                items.add(if (appReady != null) UpdateBannerItem("app-ready:$version", strings.getString(R.string.ota_app_ready_version, version), "",
+                items.add(if (appReady != null) UpdateBannerItem("app-ready:$version", strings.getString(R.string.ota_ready_combined, versionLabel("shell", version)), "",
                     strings.getString(R.string.ota_banner_install_restart), { installWithNotificationPermission { updater.shell.installFromWeb(this) } }, keepOnAction = true,
                     step = UpdateBannerStep("shell:$version", UpdateBannerPhase.READY))
-                else UpdateBannerItem("app-offer:$version", updateOfferTitle(strings.getString(R.string.ota_app_update), version, it.optLong("size", -1), locale), "",
+                else UpdateBannerItem("app-offer:$version",
+                    updateOfferTitle(strings.getString(R.string.ota_banner_new_update), versionLabel("shell", version), null, locale),
+                    strings.apkDownloadNote(it.optLong("size", -1)),
                     strings.getString(R.string.ota_banner_download), { updater.shell.downloadOffered() }, keepOnAction = true,
                     step = UpdateBannerStep("shell:$version", UpdateBannerPhase.AVAILABLE)))
             }
             val staged = state.optJSONObject("staged")
-            (staged ?: state.optJSONObject("available"))?.let {
+            (staged ?: state.optJSONObject("available")?.takeUnless { it.optBoolean("needsShell") && appOffer != null })?.let {
                 val version = it.optString("version")
                 items.add(when {
-                    staged != null -> UpdateBannerItem("ready:$version", strings.getString(R.string.ota_ready_version, version), "",
+                    staged != null -> UpdateBannerItem("ready:$version", strings.getString(R.string.ota_ready_combined, versionLabel("web", version)), "",
                         strings.getString(R.string.ota_banner_install_restart), { restartBundle(startupRecovery = updater.watchdog.reason != null) }, keepOnAction = true,
                         step = UpdateBannerStep("web:$version", UpdateBannerPhase.READY))
                     it.optBoolean("needsShell") -> UpdateBannerItem("app-first:$version", strings.getString(R.string.ota_app_required),
@@ -911,14 +920,21 @@ class MainActivity : BridgeActivity() {
         val available = phase == UpdateBannerPhase.AVAILABLE
         val title = when (phase) {
             UpdateBannerPhase.AVAILABLE -> {
-                val size = update.optLong("size", -1).takeUnless { update.optBoolean("estimatedSize") }
+                val size = update.optLong("size", -1).takeUnless {
+                    update.optBoolean("estimatedSize") || it == update.optLong("apkSize", -2)
+                }
                 updateOfferTitle(strings.getString(R.string.ota_banner_new_update), versions, size, locale)
             }
             UpdateBannerPhase.DOWNLOADING -> strings.getString(R.string.ota_downloading, versions)
             UpdateBannerPhase.READY -> strings.getString(R.string.ota_ready_combined, versions)
             UpdateBannerPhase.INSTALLING -> strings.getString(R.string.ota_installing_version, versions)
         }
-        return UpdateBannerItem("$target:$phase:$title", title, if (downloading) strings.getString(R.string.ota_keep_using_app) else "",
+        val note = when {
+            available -> strings.apkDownloadNote(update.optLong("apkSize", -1))
+            downloading -> strings.getString(R.string.ota_keep_using_app)
+            else -> ""
+        }
+        return UpdateBannerItem("$target:$phase", title, note,
             actionLabel = when {
                 available -> strings.getString(R.string.ota_banner_download)
                 ready -> strings.getString(R.string.ota_banner_install_restart)

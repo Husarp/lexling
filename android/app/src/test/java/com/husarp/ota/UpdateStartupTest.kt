@@ -36,6 +36,15 @@ class UpdateStartupTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
     @get:Rule val tmp = TemporaryFolder()
 
+    @Test fun fullDownloadNoticeUsesLocalizedDecimalMegabytes() {
+        val english = NativeStrings.context(app, "en")
+        val polish = NativeStrings.context(app, "pl")
+        assertEquals("Full Android app download · 24.7 MB", english.apkDownloadNote(24_700_000))
+        assertEquals("Pobranie całej aplikacji Android · 24,7 MB", polish.apkDownloadNote(24_700_000))
+        assertEquals("Full Android app download", english.apkDownloadNote(-1))
+        assertEquals("", english.apkDownloadNote(0))
+    }
+
     @Test fun legacyPreferencesMapToSixHoursAndKeepOtherSettings() {
         val prefs = app.getSharedPreferences("ota-settings", Context.MODE_PRIVATE)
         for (frequency in listOf("open", "manual", "garbled")) {

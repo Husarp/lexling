@@ -5,7 +5,6 @@ import { results, premiums, sizeOf } from './tiles.js';
 import { feedback } from './letters.js';
 
 // "A hard word": the top ~10 % of the uncategorised pool, for the hard-words statistic.
-export const HARD_WIN = 70;
 // Owner, 2026-11-20: one allowance per mode; lifetime records survive eviction.
 export const SAVE_LIMIT = 20;
 const read = (key, fallback) => {
@@ -30,7 +29,6 @@ export const settings = {
   // game its own choice (owner, 2026-09-25)
   polish: { letters: true, connect: true },
   // Legacy preference retained in old settings; board tiles now share one colour.
-  tilesColours: false,
   // Tiles: the bonus squares in their colours - off: one quiet grey with the labels only (owner, 2026-09-25: "too many
   // colours on the board")
   tilesBonus: 'text',        // labels only - the default since 0.51.3 (owner)
@@ -83,7 +81,7 @@ export const stats = read('wg.stats', {
   // hints used, and the games counted since hints were (0.29.0) - for "per game" - Guess, then Letters below
   hints: 0, hintGames: 0,
   hardest: null,    // { w, lang, score, guesses } - the toughest secret beaten so far
-  hardWins: 0,      // wins on a word of difficulty >= HARD_WIN
+  hardWins: 0,      // wins on a word of difficulty 70 or higher
   wonPools: {},     // category key (or "all") -> true: the categories-won statistic
   wonLang: {},      // language -> wins
   unique: [], gameNo: 0,
@@ -261,22 +259,6 @@ export function getFinished(id) {
   const recent = finished.find(g => g.id === id);
   if (recent && listRecentFinished(resultMode(recent), kept).some(g => g.id === id)) return recent;
   return recentUnstarred(new Set(kept.map(g => g.id))).find(g => g.id === id);
-}
-export function deleteFinished(id) {
-  const recent = finished.filter(g => g.id !== id);
-  const kept = listKept();
-  const remainingKept = kept.filter(g => g.id !== id);
-  try {
-    localStorage.setItem('wg.finished', JSON.stringify(recent));
-    try {
-      if (remainingKept.length !== kept.length) localStorage.setItem(keptKey, JSON.stringify(remainingKept));
-    } catch {
-      write('wg.finished', finished);
-      return false;
-    }
-    finished = recent;
-    return true;
-  } catch { return false; }
 }
 const pick = (obj, keys) => Object.fromEntries(keys.filter(k => k in obj).map(k => [k, obj[k]]));
 function resultSnapshot(game) {

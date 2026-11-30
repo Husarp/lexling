@@ -1,8 +1,11 @@
 import { VERSION } from './version.js';
 import { t, esc, dateTime, checkTime } from './i18n.js';
 import { settings, saveSettings } from './store.js';
-import { newer } from './whatsnew.js';
-import { defaults, isNewShell, offers, selectFlow, failureStatus, noticeKey, sizeText, amountText, speedText, failureKind, checkStatus } from './ota-logic.js';
+import { newer, WHATS_NEW_NOTICE_MS } from './whatsnew.js';
+import { CLOSE_ICON } from './close-icon.js';
+import { defaults, isNewShell, offers, selectFlow, failureStatus, noticeKey, sizeText, amountText, speedText, failureKind, checkStatus, apkDownloadNote } from './ota-logic.js';
+
+import { animateNotice } from './notice.js';
 
 const plugin = () => typeof window !== 'undefined' && window.Capacitor?.getPlatform?.() === 'android'
   ? window.Capacitor.Plugins?.Ota : null;
@@ -32,6 +35,9 @@ const updateName = item => t(
   item.channel === 'combined' ? 'ota.combinedName' : item.channel === 'shell' ? 'ota.shellName' : 'ota.webName',
   { v: item.version, web: item.webVersion },
 );
+const apkNote = item => item.phase !== 'available' ? ''
+  : item.channel === 'shell' ? apkDownloadNote(item.size)
+    : item.channel === 'combined' ? apkDownloadNote(item.apkSize ?? (item.estimatedSize ? undefined : item.size)) : '';
 const actionText = item => item.phase === 'ready' ? t('ota.installRestart') : t('ota.get', { v: updateName(item) });
 const frequencyValue = value => ['open', 'manual'].includes(value) ? defaults.checkFrequency : value;
 const route = () => window.location.hash.replace(/^#\/?/, '').split('/')[0];
@@ -42,7 +48,7 @@ function controlsMarkup() {
     const label = t('ota.' + key);
     const controls = values ? `<select class="input">${values.map(value => {
       const title = key === 'checkFrequency' ? t('ota.frequency.' + value)
-        : value === -1 ? t('ota.noLimit') : value === 0 ? t('ota.never') : t('ota.mib', { n: value });
+        : value === -1 ? t('ota.noLimit') : value === 0 ? t('ota.never') : t('ota.mb', { n: value });
       return `<option value="${value}">${title}</option>`;
     }).join('')}</select>` : `<button type="button" class="toggle" role="switch" aria-label="${label}"></button>`;
     return `<div class="row ota-control" data-ota-field="${key}">${values
@@ -111,7 +117,7 @@ function versionLine(channel, state) {
 function mount(ota) {
   const doc = window.document;
   const html = doc.documentElement;
-  let panel, banner, bannerKey, shown, setup, setupRoute, setupDraft, setupLater = false;
+  let panel, versions, banner, bannerKey, shown, setup, setupRoute, setupDraft, setupLater = false;
   let launch, state, unavailable = false, pendingRefresh, refreshAgain = false;
   let flow, request, actionBusy = false, actionMessage = '', messageTimer, updatedTimer;
   let requestedAt = 0, retryNotice, claiming = false, claimAttempted = false, checkBusy = false;
@@ -345,7 +351,9 @@ function mount(ota) {
         action = button('details', t('ota.details'), 'primary');
       } else {
         label = t(item.type === 'ready' ? 'ota.ready' : 'ota.updateVersion', args);
-        const size = item.type === 'available' && !item.estimatedSize && sizeText(item.size);
+        note = apkNote(item);
+        const size = item.type === 'available' && item.channel !== 'shell' && !item.estimatedSize
+          && !(item.channel === 'combined' && (item.apkSize ?? item.size) === item.size) && sizeText(item.size);
         if (size) label += ' · ' + size;
         action = button('offer', t(item.type === 'available' ? 'ota.download' : 'ota.installRestart'), 'primary');
       }
@@ -388,18 +396,19 @@ function mount(ota) {
   function paintBanner() {
     const item = nextBanner();
     if (!item) {
-      if (banner) banner.hidden = true;
+      if (bannerKey) animateNotice(banner, false, () => { banner.hidden = true; });
       shown = null; bannerKey = null;
       return;
     }
     if (!banner) {
       banner = doc.createElement('aside');
       banner.className = 'ota-banner';
+      banner.hidden = true;
       // Keep the banner and progress nodes mounted across phases (owner, 2026-11-26).
       banner.innerHTML = `<span class="ota-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"></svg></span>
         <div class="ota-notice-body"><strong role="status"></strong><p class="ota-muted" data-ota-note></p>
         ${progressMarkup()}<div data-ota-notice-action></div></div>
-        <button type="button" class="btn btn-ghost ota-dismiss" data-ota-action="dismiss">✕</button>`;
+        <button type="button" class="close-button ota-dismiss" data-ota-action="dismiss">${CLOSE_ICON}</button>`;
       banner.addEventListener('click', event => {
         const action = event.target.closest('button')?.dataset.otaAction;
         if (event.target.closest('[data-ota-news]')) {
@@ -414,8 +423,9 @@ function mount(ota) {
       });
       doc.body.append(banner);
     }
+    const entering = !bannerKey;
     const identity = item.key + ':' + html.lang + ':' + item.version
-      + (item.type === 'available' ? ':' + item.size + ':' + item.needsShell : '');
+      + (item.type === 'available' ? ':' + [item.size, item.apkSize, item.estimatedSize, item.needsShell].join(':') : '');
     if (identity !== bannerKey) {
       paintNotice(item);
       banner.dataset.notice = item.type;
@@ -423,6 +433,7 @@ function mount(ota) {
     }
     shown = item;
     banner.hidden = false;
+    if (entering) animateNotice(banner, true);
     paintProgress(banner, item);
     if (item.type === 'rollback') dismiss(item.key);
     if (item.type === 'updated' && !isDismissed(item.key)) {
@@ -431,7 +442,7 @@ function mount(ota) {
         settings.seenVersion = VERSION;
         saveSettings();
       }
-      updatedTimer = window.setTimeout(() => { updateNotice = null; paint(); }, 5000);
+      updatedTimer = window.setTimeout(() => { updateNotice = null; paint(); }, WHATS_NEW_NOTICE_MS);
     }
   }
 
@@ -458,10 +469,10 @@ function mount(ota) {
       : actionMessage ? t('ota.' + actionMessage)
       : flow?.phase === 'installing' ? t('ota.installing', { v: updateName(flow) })
         : state && failureStatus(state) ? t('ota.actionFailed') : '');
-    const requires = state && offers(state).find(offer => offer.needsShell);
+    const requires = state && currentOffers().find(offer => offer.needsShell);
     setText(find('[data-ota-needs-app]'), requires ? t('ota.needsApp', { v: requires.version }) : '');
+    setText(find('[data-ota-apk-note]'), item ? apkNote(item) : '');
     paintProgress(panel, flow);
-    const versions = find('[data-ota-versions]');
     const markup = state ? versionLine('web', state) + versionLine('shell', state) : '';
     if (versions.otaMarkup !== markup) { versions.otaMarkup = markup; versions.innerHTML = markup; }
   }
@@ -473,8 +484,13 @@ function mount(ota) {
 
   function currentOffers() {
     const items = offers(state);
-    if (flow?.phase !== 'ready') return items;
-    return [flow, ...items.filter(item => item.channel !== flow.channel || item.phase !== flow.phase)];
+    if (flow?.phase === 'ready') return [flow, ...items.filter(item => item.channel !== flow.channel || item.phase !== flow.phase)];
+    // Older shells can expose a prerequisite while briefly omitting their APK during a check.
+    if (state.busy && state.status === 'Checking…' && ['shell', 'combined'].includes(shown?.channel)
+      && ['available', 'ready'].includes(shown.phase) && items.length && items.every(item => item.needsShell)) return [shown];
+    const waiting = items.find(item => !item.needsShell
+      && noticeKey(item.phase, item.version, item.channel, item.versionCode, item.webVersion) === shown?.key);
+    return waiting ? [waiting, ...items.filter(item => item !== waiting)] : items;
   }
 
   function showSettings() {
@@ -489,23 +505,24 @@ function mount(ota) {
   }
 
   let openPanel = false;
-  function renderSettings(container) {
+  function renderSettings(container, support, installedVersions) {
     panel = container;
+    versions = installedVersions;
     panel.classList.add('ota-settings');
     panel.innerHTML = `<p class="ota-check-state" data-ota-check role="status"></p>
       <div class="ota-actions">${button('offer', '', 'primary')}${button('check', t('ota.check'))}</div>
+      <p class="ota-muted" data-ota-apk-note></p>
       <p class="ota-muted" data-ota-check-time></p><p class="ota-muted" data-ota-needs-app></p>
       ${progressMarkup()}<p class="ota-muted" data-ota-feedback role="status"></p>
       <div class="ota-actions"><a class="btn btn-ghost" href="#/whatsnew">${t('ota.whatsNew')}</a>
       <button type="button" class="btn btn-ghost ota-github" data-ota-action="github" aria-label="${t('ota.github')}" title="${t('ota.github')}">${githubIcon}</button></div>
-      ${controlsMarkup()}
-      ${settingsGroup('installed', '<div data-ota-versions></div>')}
-      ${settingsGroup('support', `<div class="row ota-actions">${button('maintenance', t('ota.maintenance'))}${button('logs', t('ota.logs'))}${button('setup', t('ota.finishSetup'))}</div>`)}`;
+      ${controlsMarkup()}<div class="ota-actions">${button('setup', t('ota.finishSetup'))}</div>`;
+    support.innerHTML = `<div class="row ota-actions">${button('maintenance', t('ota.maintenance'))}${button('logs', t('ota.logs'))}</div>`;
     panel.onchange = event => {
       const patch = controlChange(event.target);
       if (patch) void savePreferences(patch);
     };
-    panel.onclick = event => {
+    support.onclick = panel.onclick = event => {
       const patch = event.target.closest('button') && controlChange(event.target);
       if (patch) { void savePreferences(patch); return; }
       const action = event.target.closest('button')?.dataset.otaAction;
@@ -679,5 +696,5 @@ function mount(ota) {
 
 const ota = plugin();
 const ui = ota ? mount(ota) : null;
-export const renderOtaSettings = container => ui?.renderSettings(container);
+export const renderOtaSettings = (container, support, versions) => ui?.renderSettings(container, support, versions);
 export const otaReleaseNotes = () => ui?.releaseNotes();
