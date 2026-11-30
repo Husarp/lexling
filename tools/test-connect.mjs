@@ -174,7 +174,7 @@ class Element extends EventTarget {
     this.tag = tag;
     this.attrs = attrs;
     this.className = attrs.class ?? '';
-    this.dataset = { cell: attrs['data-cell'], i: attrs['data-i'] };
+    this.dataset = { cell: attrs['data-cell'], i: attrs['data-i'], confirmLabel: attrs['data-confirm-label'] };
     this.children = [];
     this.style = { setProperty() {} };
     this.classList = {
@@ -225,6 +225,9 @@ class Element extends EventTarget {
   querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
   getAttribute(name) { return this.attrs[name] ?? null; }
   setAttribute(name, value) { this.attrs[name] = value; }
+  closest(selector) { return this.matches(selector) ? this : this.parent?.closest(selector); }
+  showModal() {}
+  close() {}
   getBoundingClientRect() { return { left: 0, right: 200, top: 0, width: 200, height: 100 }; }
   click() { this.dispatchEvent(new Event('click')); }
   scrollTo({ top }) { this.scrollTop = top; }
@@ -235,17 +238,23 @@ globalThis.localStorage = { getItem: k => storage.get(k) ?? null, setItem: (k, v
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { language: 'en' } });
 globalThis.document = Object.assign(new EventTarget(), {
   documentElement: {},
+  body: new Element('body'),
+  createElement: tag => new Element(tag),
   createRange: () => ({ selectNodeContents() {}, getBoundingClientRect: () => ({ left: 0, right: 100 }) }),
 });
 globalThis.window = new EventTarget();
+globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 globalThis.getComputedStyle = () => ({ paddingLeft: '0', paddingRight: '0', borderLeftWidth: '0', borderRightWidth: '0' });
 globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
 globalThis.location = {};
-globalThis.innerWidth = 800;
+globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 const { newGame, settings, totals } = await import('../app/js/store.js');
 const { setLang, plural } = await import('../app/js/i18n.js');
-const { connectGameScreen } = await import('../app/js/connect-game.js');
+const { connectGameScreen, crosswordSize } = await import('../app/js/connect-game.js');
 settings.sound = false;
+check('small boards use the available height instead of the former 40px cap', crosswordSize(5, 4, 330, 230), 55);
+check('wide boards fit within the available width, including every gap', crosswordSize(10, 4, 330, 230), 30);
+check('tall boards fit within the available height, including every gap', crosswordSize(4, 10, 330, 230), 20);
 
 const tapKey = key => document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key }));
 const storedGame = id => JSON.parse(storage.get('wg.saves')).find(g => g.id === id);
@@ -282,10 +291,13 @@ for (const [lang, grid, ring, bonuses] of [
       const word = grid.words.find(w => cellsOf(w).includes(saved.shown[0]));
       check(label + ': exactly one correct letter visible', shown.map(cell => [cell.dataset.cell, cell.textContent]),
         [[saved.shown[0], [...word.w][cellsOf(word).indexOf(saved.shown[0])]]]);
-      check(label + ': practice badge and warning updated', [!!root.querySelector('.topbar .practice-badge'), root.querySelector('.practice-hint')], [true, null]);
+      check(label + ': practice badge shown and warning hidden in place', [!!root.querySelector('.topbar .practice-badge'), root.querySelector('.practice-hint').hidden], [true, true]);
       check(label + ': stats flag earlier moves only', storedRecord(game.id), earlierMove ? { ...record, pr: 1 } : undefined);
-      const giveUp = root.querySelector('#give-up');
+      const gear = root.querySelector('.gs-open');
+      root.firstElementChild.dispatchEvent(Object.defineProperty(new Event('click'), 'target', { value: gear }));
+      const giveUp = document.body.querySelector('.op-quit');
       giveUp.click();
+      check(label + ': Give up asks before ending the game', storedGame(game.id).status, 'playing');
       giveUp.click();
       await new Promise(resolve => setTimeout(resolve, 0));
       const result = root.querySelector('main').innerHTML;

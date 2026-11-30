@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { JSDOM } from 'jsdom';
 
-const { window } = new JSDOM('<div id="root"></div>', { url: 'https://lexling.test/' });
+const { window } = new JSDOM('<div id="root"></div>', { url: 'https://lexling.test/', pretendToBeVisual: true });
 for (const key of ['window', 'document', 'location', 'navigator', 'localStorage', 'getComputedStyle']) {
   Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
 }
@@ -82,6 +82,19 @@ try {
   peer({ t: 'hello', v: PROTOCOL }, 'other');
   $('[data-act=netLetIn]').click();
   check([toggle.hidden, toggle.disabled, toggle.getAttribute('aria-label')], [false, false, 'Reakcje'], 'linked play enables the translated button by default');
+  document.dispatchEvent(new window.Event('pause'));
+  check([sent.at(-1).t, sent.at(-1).paused, sent.at(-1).away[0]], ['here', true, true], 'Capacitor pause announces that the host is away');
+  document.dispatchEvent(new window.Event('resume'));
+  check([sent.at(-1).t, sent.at(-1).paused, sent.at(-1).log], ['welcome', false, []], 'Capacitor resume sends a fresh game snapshot');
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+  document.dispatchEvent(new window.Event('visibilitychange'));
+  const hidden = sent.length;
+  document.dispatchEvent(new window.Event('pause'));
+  document.dispatchEvent(new window.Event('resume'));
+  check([sent.at(-1).paused, sent.length], [true, hidden], 'duplicate lifecycle events keep the host paused while the document is hidden');
+  delete document.visibilityState;
+  document.dispatchEvent(new window.Event('visibilitychange'));
+  check([sent.at(-1).t, sent.at(-1).paused], ['welcome', false], 'visibility restoration resumes the game after the native resume');
   const face = toggle.innerHTML;
   const close = document.createElement('span');
   close.innerHTML = UI_ICONS.close;

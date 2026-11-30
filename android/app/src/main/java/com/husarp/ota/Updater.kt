@@ -103,8 +103,11 @@ class Updater(private val context: Context, val engine: Engine, private val veri
     val eventListeners = CopyOnWriteArrayList<(String, JSObject) -> Unit>()
     val checks = UpdateChecks(context, engine.log) { changed() }
     val shell = ShellUpdater(context.applicationContext, engine, verifier, checks, { safeToInterrupt }, { changed() }, { updateSettings() }, { unmetered() }, ::canInstallShell)
-    @Volatile private var readyWeb: Pair<String, Boolean>? = null
-    fun webCheckNotices() = readyWeb?.takeIf { it.first == launch.token }?.second
+    private data class WebNoticeSupport(val token: String, val checks: Boolean, val staleCheck: Boolean)
+    @Volatile private var readyWeb: WebNoticeSupport? = null
+    fun webCheckNotices() = readyWeb?.takeIf { it.token == launch.token }?.checks
+    fun webStaleCheckNotices() = readyWeb?.takeIf { it.token == launch.token }?.staleCheck == true
+    fun claimStaleCheckNotice() = if (checkingPair) null else checks.claimStaleNotice()
     fun retryChecks() { check(true) }
 
     fun retryCheck(channel: CheckChannel) {
@@ -251,7 +254,7 @@ class Updater(private val context: Context, val engine: Engine, private val veri
         changed()
     }
     fun info(includeManual: Boolean = true): JSObject = JSObject().apply {
-        put("updateChecks", checks.snapshot())
+        put("updateChecks", checks.snapshot(checkingPair))
         put("webVersion", launch.version); put("shellVersion", BuildConfig.VERSION_NAME); put("shellApi", BuildConfig.SHELL_API)
         put("runningShellVersionCode", BuildConfig.VERSION_CODE)
         val webDates = engine.dates.get("web", launch.version)
@@ -732,11 +735,11 @@ class Updater(private val context: Context, val engine: Engine, private val veri
         updated = null; rolledBack = null
     }
     fun isBusy() = busy.get()
-    @Synchronized fun ready(version: String, token: String, checkNotices: Boolean = false): Boolean {
+    @Synchronized fun ready(version: String, token: String, checkNotices: Boolean = false, staleCheckNotice: Boolean = false): Boolean {
         if (!watchdog.acceptsReady(token) || !engine.ready(version, token)) return false
         watchdog.markReady(token)
         activation.finish(version)
-        readyWeb = token to checkNotices
+        readyWeb = WebNoticeSupport(token, checkNotices, staleCheckNotice)
         engine.takeRollbackNotice(version,token)?.let { notice ->
             rolledBack = JSObject().put("from",notice.from).put("to",notice.to).put("reason",notice.reason)
             event("rolledBack",rolledBack!!)

@@ -2,7 +2,7 @@
 import { t, plural, esc, num, clock } from './i18n.js';
 import { counts, markPractice, settings, getSave, getFinished, putSave, recordGuess, recordEnd, noteMove, bestGuessWin, playClock } from './store.js';
 import { load, resolve, suggest, rankAll, pct, hint, HINT_FLOOR } from './engine.js';
-import { UI_ICONS, topbar, backToResults, keepButton, wireKeep, resultHref, fillColor, confirmClick, outcome, gearButton, wireGear, meaningButton, wordLink, gameTitle, flashTap, openDialog } from './ui.js';
+import { UI_ICONS, topbar, backToResults, keepButton, wireKeep, resultHref, fillColor, saveExitButton, outcome, gearButton, wireGear, meaningButton, wordLink, gameTitle, flashTap, openDialog } from './ui.js';
 import { fitAll } from './fit.js';
 import { playCue } from './sound.js';
 import { bump, recordAchievementEnd } from './achievements.js';
@@ -25,7 +25,7 @@ export async function gameScreen(root, id, archived = false) {
     <div id="board"></div>
   </main>
 </div>`;
-  if (!archived) wireGear(root, 'guess');
+  if (!archived) wireGear(root, 'guess', { onGiveUp: () => playing() && finish(false) });
   const $ = sel => root.querySelector(sel);
   const board = $('#board');
   let input, ac, items = [], hl = 0, picked = false;
@@ -38,9 +38,8 @@ export async function gameScreen(root, id, archived = false) {
       + stat(t('game.category'), game.friend ? '—' : t('cat.' + game.cat))
       + stat(t('game.language'), game.lang.toUpperCase())
       + (playing()
-        ? `<div class="status-actions"><a class="btn btn-ghost" href="#/games/guess">${UI_ICONS.saveExit}${t('game.saveExit')}</a><button class="btn btn-ghost btn-danger" type="button" id="give-up">${UI_ICONS.giveUp}${t('game.giveUp')}</button>${gearButton('gs-inrow')}</div>`
+        ? `<div class="status-actions">${saveExitButton('guess')}${gearButton('gs-inrow')}</div>`
         : stat(t('game.time'), clock(game.timeMs), false));
-    if (playing()) confirmClick($('#give-up'), () => finish(false), refit);
   }
 
   function paintEntry() {

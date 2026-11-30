@@ -68,6 +68,7 @@ class MainActivity : BridgeActivity() {
     @Volatile private var activityLaunchToken: String? = null
     private var loadingOverlay: StartupScreen? = null
     private var webCommitted = false
+    private var startupRecovery = false
     private var safeArea = Insets.NONE
     private var systemTop = 0
     private var cutoutRects = emptyList<Rect>()
@@ -105,14 +106,18 @@ class MainActivity : BridgeActivity() {
                 loadingOverlay?.show(phase.version, step, phase)
             }
             activityLaunchToken == null -> loadingOverlay?.show(updater.launch.version, strings.getString(R.string.ota_loading_app))
-            !updater.watchdog.showLoading && !updater.launching -> loadingOverlay?.visibility = View.GONE
+            !updater.watchdog.showLoading && !updater.launching ->
+                dismissStartup(keepMinimum = updater.watchdog.reason == null)
             trial || !webCommitted -> {
                 val step = strings.getString(if (webCommitted) R.string.ota_starting else R.string.ota_loading_app)
                 loadingOverlay?.show(updater.launch.version, step)
             }
-            else -> loadingOverlay?.visibility = View.GONE
+            else -> dismissStartup(keepMinimum = true)
         }
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = lightStatusBars()
+    }
+    private fun dismissStartup(keepMinimum: Boolean) {
+        loadingOverlay?.dismiss(keepMinimum && !startupRecovery && !updater.launch.fallback)
     }
     private fun showStartupRecovery(reason: String) {
         updater.engine.log.add("Startup watchdog: ${updater.launch.version} ($reason)")
@@ -176,7 +181,7 @@ class MainActivity : BridgeActivity() {
                 status.text = strings.getString(R.string.ota_applying_fix)
                 updater.applyStartupFix(selected) { error ->
                     if (!isDestroyed && !isFinishing) {
-                        if (error == null) recreateBundle()
+                        if (error == null) recreateBundle(recovery = true)
                         else if (recoveryDialog === dialog) {
                             applyingStartupFix = false; fix = null
                             status.text = error; check.text = strings.getString(R.string.ota_check_fix); check.isEnabled = true
@@ -220,6 +225,7 @@ class MainActivity : BridgeActivity() {
             super.onCreate(savedInstanceState)
             return
         }
+        startupRecovery = app.retryingStartup || savedInstanceState?.getBoolean(STARTUP_RECOVERY) == true
         ShellUpdatedNotification.enterForeground(this)
         registerPlugin(OtaPlugin::class.java)
         // Capacitor's own shouldInterceptRequest still injects its bridge into HTML.
@@ -271,7 +277,10 @@ class MainActivity : BridgeActivity() {
         configureWebView()
         val webFrame = findViewById<FrameLayout>(android.R.id.content)
         updateBanner = NativeUpdateBanner(webFrame, ::dismissUpdateBanner)
-        loadingOverlay = StartupScreen(this).also {
+        loadingOverlay = StartupScreen(this) {
+            WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = lightStatusBars()
+            showNativeMessages()
+        }.also {
             webFrame.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         configureSystemBars()
@@ -376,14 +385,34 @@ class MainActivity : BridgeActivity() {
         web.fitsSystemWindows = false
         // Capacitor 7 can reserve space for bars and consume insets on the WebView itself.
         ViewCompat.setOnApplyWindowInsetsListener(web, null)
+        val ime = WindowInsetsCompat.Type.ime()
+        val navigationBars = WindowInsetsCompat.Type.navigationBars()
+        val statusBars = WindowInsetsCompat.Type.statusBars()
+        val safeAreaTypes = (WindowInsetsCompat.Type.systemBars() and navigationBars.inv()) or WindowInsetsCompat.Type.displayCutout()
+        var imeWasVisible = false
+        @Suppress("DEPRECATION") // Before Android 11 the keyboard and bars share systemWindowInsets.
         ViewCompat.setOnApplyWindowInsetsListener(webHost) { _, insets ->
-            safeArea = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            systemTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            val imeVisible = insets.isVisible(ime)
+            val imeClosed = imeWasVisible && !imeVisible
+            imeWasVisible = imeVisible
+            if (imeClosed) configureSystemBars()
+            // The navigation bar can become visible as the IME closes. It overlays the game.
+            safeArea = insets.getInsets(safeAreaTypes)
+            systemTop = insets.getInsets(statusBars).top
             cutoutRects = insets.displayCutout?.boundingRects.orEmpty()
             showNativeMessages()
             injectSafeArea(web)
-            // Keep adjustResize and let the WebView handle keyboard insets itself.
-            insets
+            // Filter the bar for WebView's env(safe-area-inset-*) too. Keep the IME for adjustResize.
+            when {
+                insets.getInsets(navigationBars) == Insets.NONE -> insets
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> WindowInsetsCompat.Builder(insets)
+                    .setInsets(navigationBars, Insets.NONE)
+                    .setVisible(navigationBars, false)
+                    .build()
+                else -> WindowInsetsCompat.Builder(insets)
+                    .setSystemWindowInsets(Insets.max(insets.getInsets(statusBars), insets.getInsets(ime)))
+                    .build()
+            }
         }
         ViewCompat.requestApplyInsets(webHost)
     }
@@ -474,11 +503,12 @@ class MainActivity : BridgeActivity() {
         if(requestCode == 701) { val action=afterNotificationPermission; afterNotificationPermission=null; action?.invoke() }
     }
     private val Int.dp get() = (this * resources.displayMetrics.density).toInt()
-    private fun recreateBundle() {
+    private fun recreateBundle(recovery: Boolean) {
         var restarted = false
         val restart = Runnable {
             if (!restarted && !isDestroyed && !isFinishing) {
                 restarted = true
+                startupRecovery = recovery
                 recreate()
             }
         }
@@ -488,7 +518,8 @@ class MainActivity : BridgeActivity() {
             restart.run()
         }
     }
-    fun restartBundle(reset: Boolean = false, startupRecovery: Boolean = false) = updater.restart(reset, startupRecovery, ::recreateBundle)
+    fun restartBundle(reset: Boolean = false, startupRecovery: Boolean = false) =
+        updater.restart(reset, startupRecovery) { recreateBundle(recovery = reset || startupRecovery) }
     fun openReleases(): Boolean {
         try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.RELEASES_URL))); return true }
         catch (e: android.content.ActivityNotFoundException) {
@@ -715,6 +746,7 @@ class MainActivity : BridgeActivity() {
         maintenance.post { showNativeMessages() }
     }
     private val nativeSeen = mutableSetOf<String>()
+    private var staleCheckSince: Long? = null
     internal fun setUiTheme(light: Boolean, language: String?) {
         val previousLight = NativeLook.light(this)
         val previousLanguage = NativeStrings.language(this)
@@ -745,12 +777,17 @@ class MainActivity : BridgeActivity() {
     }
     private fun renderNativeMessages(banner: NativeUpdateBanner, maintenance: Boolean) {
         if (maintenance) updateBanner?.clear()
-        val webNotices = updater.webCheckNotices()
-        if (!UpdateBannerFlow.nativeOwns(webNotices, maintenance)) {
-            banner.clear(); activeBannerKey = null; bannerFlow.clear(); return
-        }
         if (!resumed || isFinishing || isDestroyed || logDialog != null || (!maintenance && recoveryDialog != null)) {
             banner.clear(); return
+        }
+        val bandInset = maxOf(safeArea.top, systemTop)
+        val bandHeight = if (bandInset > 0) bandInset + 14.dp else 0
+        if (!UpdateBannerFlow.nativeOwns(updater.webCheckNotices(), maintenance)) {
+            val stale = if (!updater.webStaleCheckNotices() && updater.safeToInterrupt)
+                staleCheckBanner(updater.checks.snapshot(), show = true) else null
+            banner.render(stale, bandHeight + 8.dp, safeArea.left, safeArea.right)
+            activeBannerKey = null; bannerFlow.clear()
+            return
         }
         updater.checks.claim()?.let { notice ->
             transientBanners["check:${SystemClock.elapsedRealtime()}"] = { key ->
@@ -823,17 +860,28 @@ class MainActivity : BridgeActivity() {
         val queue = items.filter { it.key !in nativeSeen }
         val rolledBackVersion = state.optJSONObject("rolledBack")?.optString("from")
         val transient = queue.firstOrNull { it.key in transientBanners }
-        val next = if (transient != null && queue.none { it.installing || it.downloading }) transient
+        val preferred = if (transient != null && queue.none { it.installing || it.downloading }) transient
             else bannerFlow.select(queue, failed = { step ->
                 if (step.target.startsWith("combined:")) error != null
                 else if (step.target.startsWith("shell:")) updateFailure(updater.shell.status) != null
                 else step.target == "web:$rolledBackVersion" || updateFailure(updater.status) != null
             }, preferred = queue.firstOrNull { it.key == activeBannerKey })
+        val stale = staleCheckBanner(state.optJSONObject("updateChecks"),
+            show = preferred == null || preferred.step?.phase in listOf(UpdateBannerPhase.AVAILABLE, UpdateBannerPhase.READY))
+        val next = stale ?: preferred
         activeBannerKey = next?.key
-        val bandInset = maxOf(safeArea.top, systemTop)
-        val bandHeight = if (bandInset > 0) bandInset + 14.dp else 0
         if (!maintenance) banner.render(next, bandHeight + 8.dp, safeArea.left, safeArea.right)
         else banner.render(next, 0, 0, 0)
+    }
+
+    private fun staleCheckBanner(checks: org.json.JSONObject?, show: Boolean): UpdateBannerItem? {
+        if (staleCheckSince != checks?.optLong("staleSince")) staleCheckSince = null
+        if (!show) return null
+        if (staleCheckSince == null && checks?.optBoolean("stalePending") == true) {
+            staleCheckSince = updater.claimStaleCheckNotice()
+        }
+        val key = "stale-check:${staleCheckSince ?: return null}"
+        return if (key in nativeSeen) null else UpdateBannerItem(key, strings.getString(R.string.ota_stale_check), "")
     }
     private fun versionLabel(channel: String, version: String) =
         strings.getString(if (channel == "shell") R.string.ota_android_version else R.string.ota_lexling_version, version)
@@ -963,6 +1011,11 @@ class MainActivity : BridgeActivity() {
         dialog.setOnDismissListener { handler.removeCallbacks(refreshLogs); logDialog = null; logText = null; if (!isDestroyed) refreshRecovery() }
         NativeLook.show(dialog, outlined = true)
     }
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STARTUP_RECOVERY, startupRecovery)
+    }
+
     override fun onDestroy() {
         if (safeMode) {
             super.onDestroy()
@@ -978,5 +1031,6 @@ class MainActivity : BridgeActivity() {
 
     private companion object {
         const val STARTUP_PAGE = "ota-startup.html"
+        const val STARTUP_RECOVERY = "startupRecovery"
     }
 }

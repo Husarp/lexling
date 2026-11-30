@@ -1,6 +1,6 @@
 import { settings, getSave, getFinished } from './store.js';
 import { setLang } from './i18n.js';
-import { applyTheme, applyAccent, applyButtonSize, applyTextSize, applyLettersContrast } from './ui.js';
+import { applyTheme, applyButtonSize, applyTextSize, applyLettersContrast } from './ui.js';
 import { fitAll, watchResize } from './fit.js';
 import { watchScrollFades } from './scroll-fades.js';
 import { menu, chooseFirstLanguage, games, lastGamesScreen, newGameScreen, lettersNewScreen, connectNewScreen, tilesNewScreen, tilesJoinScreen, tilesOnlineScreen, statsScreen, achievementsScreen, whatsnewScreen, settingsScreen, collectionScreen } from './screens.js';
@@ -60,7 +60,6 @@ applyTileLook();
 applyButtonSize();
 applyTextSize();
 applyLettersContrast();
-applyAccent();
 
 // A phone keyboard eats about half the screen, and that is the state the game is played in. When the
 // viewport is short AND something is focused, the document is marked so the game screen can compact

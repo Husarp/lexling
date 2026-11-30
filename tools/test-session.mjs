@@ -19,12 +19,12 @@ const place = s => ({ type: 'place', placed: s.racks[s.turn].slice(0, 2).map((ch
 
 // the host's phone: its game, its session; the line to each phone is a queue flushed by run()
 function table(players = 3, rules = {}) {
-  const q = [], h = { S: newGame({ lang: 'en', players: Array.from({ length: players }, () => ({ name: '' })), first: 0, seed: 11, rules: { exchange: 'always', ...rules } }), asks: [], changes: [] };
+  const q = [], h = { id: 'g1', S: newGame({ lang: 'en', players: Array.from({ length: players }, () => ({ name: '' })), first: 0, seed: 11, rules: { exchange: 'always', ...rules } }), asks: [], changes: [], filter: () => true };
   const phones = new Map();   // conn → phone
   h.phones = phones;
   h.session = createHost({
     players, me: 0,
-    game: () => ({ id: 'g1', title: 'Game 1', setup: setupOf(h.S), log: h.S.log }),
+    game: () => ({ id: h.id, title: 'Game 1', setup: setupOf(h.S), log: h.S.log }),
     take: (seat, n, a) => {
       if (a.type === 'vote') { if (voteFits(h.S, seat, a)) h.play(a); return true; }
       if (a.type === 'voteEnd' || (h.S.vote && a.type === 'timeout')) return false;
@@ -47,17 +47,13 @@ function table(players = 3, rules = {}) {
     const p = { conn, address, S: null, seat: -1, here: null, events: [], up: false };
     p.guest = createGuest({ name, send: text => q.push(['host', text, conn]), on: {
       welcome: m => { p.seat = m.seat; p.here = m.here; p.S = m.log.reduce((s, a) => apply(s, a, isWord), newGame(m.setup)); p.events.push('welcome'); },
-      act: m => {
-        if (!p.S) return;
-        if (m.n === p.S.log.length) { p.S = apply(p.S, m.a, isWord); p.guest.synced(p.S.log.length); }
-        else if (!(m.n < p.S.log.length && same(p.S.log[m.n], m.a))) p.guest.resync();
-      },
+      act: m => { p.S = apply(p.S, m.a, isWord); },
       here: m => { p.here = m.here; },
       names: m => { if (p.S) p.S = { ...p.S, players: p.S.players.map((x, i) => ({ ...x, name: m.names[i] })) }; },
-      reject: () => { p.events.push('reject'); p.guest.resync(); },
+      moveRejected: reason => p.events.push(reason),
       refused: () => p.events.push('refused'), full: () => p.events.push('full'), version: () => p.events.push('version'), end: m => p.events.push('end:' + m.why),
     } });
-    p.move = a => { p.S = apply(p.S, a, isWord); p.guest.flush(p.S.log); };
+    p.move = a => p.guest.move(p.S.log.length, a);
     p.connect = () => { phones.set(conn, p); p.up = true; h.session.connected(conn, { name: 'Phone ' + conn, address }); p.guest.connected(); };
     p.cut = () => { p.up = false; p.guest.disconnected(); h.session.disconnected(conn); };
     return p;
@@ -65,6 +61,7 @@ function table(players = 3, rules = {}) {
   h.run = () => {
     for (let k = 0; q.length && k < 5000; k++) {
       const [to, text, from] = q.shift();
+      if (to !== 'drop' && !h.filter(to === 'host' ? to : to.conn, JSON.parse(text))) continue;
       if (to === 'drop') { const p = phones.get(text); if (p?.up) { p.up = false; p.guest.disconnected(); p.events.push('dropped'); h.session.disconnected(text); } }
       else if (to === 'host') { if (phones.get(from)?.up) h.session.message(from, text); }
       else if (to?.up) to.guest.message(text);
@@ -95,7 +92,7 @@ function table(players = 3, rules = {}) {
   a.move({ type: 'pass' }); h.run();
   check('a phone\'s move goes through the host to everyone', [h.S.log.length, same(a.S, h.S), same(b.S, h.S), h.S.turn], [2, true, true, 2]);
   a.move({ type: 'pass' }); h.run();
-  check('a move out of turn: refused, and the phone gets the host\'s game back', [a.events.includes('reject'), a.S.log.length, same(a.S, h.S)], [true, 2, true]);
+  check('an out-of-turn move is rejected with no change to the guest board', [a.events.includes('rejected'), a.S.log.length, same(a.S, h.S)], [true, 2, true]);
   b.move({ type: 'resign', p: 2 }); h.run();
   check('giving up is for one\'s own seat, any time', [h.S.log.length, same(b.S, h.S)], [3, true]);
 
@@ -122,6 +119,7 @@ function table(players = 3, rules = {}) {
   h.phones.set('c8', z);
   h.session.connected('c8', { name: 'Old', address: 'ZZ' });
   z.up = true;
+  z.guest.connected();
   h.session.message('c8', JSON.stringify({ t: 'hello', v: PROTOCOL + 1, name: '' }));
   h.run();
   check('another version: told so', z.events.includes('version'), true);
@@ -139,6 +137,12 @@ function table(players = 3, rules = {}) {
   h.session.end('left'); h.run();
   check('the host leaving: every phone told', a.events.at(-1), 'end:left');
   check('guest: a quiet host shows up in tick()', (() => { const g = createGuest({ name: '', send: () => {} }); g.connected(); Date.now = () => real() + QUIET + 1; const r = g.tick(); Date.now = real; return r; })(), true);
+  const g = createGuest({ name: '', send: () => {} });
+  g.connected();
+  Date.now = () => real() + QUIET + 1;
+  g.message(JSON.stringify({ t: 'ping' }));
+  check('a heartbeat without a welcome does not keep an unsynced guest connected indefinitely', g.tick(), true);
+  Date.now = real;
 }
 
 // ── the host picks the seat; a seat out of the game is not taken; a player removed ──
@@ -219,20 +223,17 @@ function table(players = 3, rules = {}) {
   check('the replacement can play on with the same game and names', [h.S.log.length, same(replacement.S, h.S), same(b.S, h.S)], [2, true, true]);
 }
 
-// A proposal is sent once, without applying it or consuming the next log index (owner, 2026-11-14).
+// A vote proposal neither changes the log nor takes the pending move slot.
 {
   const messages = [], g = createGuest({ name: '', send: text => messages.push(JSON.parse(text)) });
   g.connected();
-  g.message(JSON.stringify({ t: 'welcome', log: [{ type: 'pass' }] }));
+  g.message(JSON.stringify({ t: 'welcome', id: 'g1', log: [{ type: 'pass' }] }));
   const vote = { type: 'vote', p: 1, veto: true, at: 0, ms: 123 };
   g.propose(1, vote);
-  check('propose sends the exact move envelope', messages.at(-1), { t: 'move', n: 1, a: vote });
-  g.flush([{ type: 'pass' }, { type: 'pass', ms: 7 }]);
-  check('propose leaves sent unchanged for the next real action', messages.at(-1), { t: 'move', n: 1, a: { type: 'pass', ms: 7 } });
-  g.synced(3); g.propose(3, vote);
+  check('propose sends the exact move envelope', messages.at(-1), { t: 'move', id: 'g1', n: 1, a: vote });
+  g.move(1, { type: 'pass', ms: 7 });
+  check('propose leaves the log index free for the next move', messages.at(-1), { t: 'move', id: 'g1', n: 1, a: { type: 'pass', ms: 7 } });
   const count = messages.length;
-  g.flush(Array(3).fill({ type: 'pass' }));
-  check('propose also leaves a synced log cursor unchanged', messages.length, count);
   g.disconnected(); g.propose(3, vote);
   check('a disconnected guest sends no proposal', messages.length, count);
 }
@@ -293,6 +294,7 @@ for (const outcome of ['veto', 'accept', 'silence', 'timeout']) {
   h.play({ type: 'resign', p: 1 }); h.run();
   check('rematch fixture has ended', !!h.S.over, true);
   const old = h.S, known = h.session.known();
+  h.id = 'g2';
   h.S = newGame({ ...setupOf(old), seed: old.start.seed + 1 });
   h.session.restart(); h.run();
   check('rematch preserves connected seats', [h.session.here(), a.seat, b.seat, h.session.known()], [[true, true, true], 1, 2, known]);
@@ -305,16 +307,87 @@ for (const outcome of ['veto', 'accept', 'silence', 'timeout']) {
   check('reconnecting after a rematch restores the new game', [b.seat, same(b.S, h.S)], [2, true]);
 }
 
+// Host pause, including a word already in flight when Android signals the pause.
+for (const inFlight of [false, true]) {
+  const h = table(2), a = h.phone('a', 'AA');
+  a.connect(); h.run(); h.session.letIn('a'); h.run();
+  h.play({ type: 'pass' }); h.run();
+  const word = place(a.S);
+  if (inFlight) a.move(word);
+  h.session.app(false); h.run();
+  if (!inFlight) a.move(word);
+  check('host pause keeps the submitted word pending and leaves both committed boards alone',
+    [a.guest.paused, a.guest.ready, a.guest.pending, h.S.log.length, same(h.S, a.S)], [true, false, true, 1, true]);
+  h.session.app(true); h.run();
+  check('host resume sends a snapshot and commits a queued word exactly once',
+    [a.guest.ready, a.guest.pending, h.S.log.length, h.S.moves.at(-1).kind, same(h.S, a.S)], [true, false, 2, 'play', true]);
+}
+
+// A quiet host without a pause signal, or a live transport that drops a write or its acknowledgment.
+for (const lost of ['link', 'move', 'act']) {
+  let now = 100000;
+  const realNow = Date.now;
+  Date.now = () => now;
+  try {
+    const h = table(2), a = h.phone('a', 'AA');
+    a.connect(); h.run(); h.session.letIn('a'); h.run();
+    h.play({ type: 'pass' }); h.run();
+    const word = place(a.S);
+    let sends = 0;
+    h.filter = (to, m) => {
+      if (to === 'host' && m.t === 'move') sends++;
+      return lost !== 'link' && m.t !== lost;
+    };
+    a.move(word); h.run();
+    check(lost + ': guest holds a word while waiting for a host log entry', [a.S.log.length, a.guest.pending], [1, true]);
+    if (lost === 'link') {
+      now += QUIET + 1;
+      check('a socket with no host traffic times out without the pause signal', a.guest.tick(), true);
+      a.cut();
+      h.filter = () => true;
+      a.connect();
+    } else {
+      h.filter = (to, m) => { if (to === 'host' && m.t === 'move') sends++; return true; };
+      now += 5000;
+      check(lost + ': an unconfirmed move starts a resync on the same link', [a.guest.tick(), a.guest.ready], [false, false]);
+    }
+    h.run();
+    check(lost + ': welcome reconciles the move exactly once', [a.guest.ready, a.guest.pending, h.S.log.length, same(a.S, h.S)], [true, false, 2, true]);
+    if (lost !== 'link') check(lost + ': resend only when the snapshot shows the word was never accepted', sends, lost === 'move' ? 2 : 1);
+  } finally { Date.now = realNow; }
+}
+
+{
+  const h = table(2), a = h.phone('a', 'AA');
+  a.connect(); h.run(); h.session.letIn('a'); h.run();
+  // Only the last act is lost. The next heartbeat must repair the turn even when no more moves arrive.
+  h.filter = (_, m) => m.t !== 'act';
+  h.play({ type: 'pass' }); h.run();
+  check('lost last act leaves the guest behind while the transport is up', [a.S.turn, a.guest.ready], [0, true]);
+  h.session.tick(); h.run();
+  check('a heartbeat repairs the dropped turn change', [a.S.turn, same(a.S, h.S), a.guest.ready], [1, true, true]);
+
+  a.cut(); a.move(place(a.S));
+  h.play({ type: 'pass', away: true }); h.run();
+  a.connect(); h.run();
+  check('a host skip while the guest is out rejects the queued move with a reason', [a.events.includes('changed'), a.guest.pending, a.S.log.length, same(a.S, h.S)], [true, false, 2, true]);
+
+  h.id = 'g2'; h.S = newGame({ ...setupOf(h.S), first: 1, seed: 42 });
+  h.session.restart(); h.run();
+  h.session.message('a', JSON.stringify({ t: 'move', id: 'g1', n: 0, a: { type: 'pass' } })); h.run();
+  check('a delayed move with a valid sequence number cannot affect a rematch', [h.S.log.length, a.S.log.length, a.S.turn], [0, 0, 1]);
+}
+
 // Draft activity is optional, scoped to a seated connection and carries no board data (owner, 2026-11-26).
 {
   const seen = [], wire = [], received = [], activity = { id: 'g1', n: 1, placing: true };
-  const h = createHost({ players: 2, game: () => ({ log: [{}] }), take: () => false, drop() {},
+  const h = createHost({ players: 2, game: () => ({ id: 'g1', log: [{}] }), take: () => false, drop() {},
     send: (_, text) => wire.push(text), onDraft: (p, m) => { seen.push([p, m]); h.draft(m); } });
   const g = createGuest({ send: text => h.message('phone', text), on: { draft: m => received.push(m) } });
   h.connected('phone');
   h.message('phone', JSON.stringify({ t: 'draft', ...activity }));
   check('a phone waiting for a seat cannot send draft activity', seen, []);
-  g.connected(); h.letIn('phone'); wire.length = 0;
+  g.connected(); h.letIn('phone'); wire.splice(0).forEach(text => g.message(text));
   h.message('phone', JSON.stringify({ t: 'draft', ...activity, placing: 'true' }));
   g.draft({ ...activity, tiles: ['a'] });
   check('only boolean draft activity reaches the host, attributed to its seat', seen, [[1, activity]]);
@@ -389,15 +462,17 @@ for (const outcome of ['veto', 'accept', 'silence', 'timeout']) {
   for (const kind of ['bt', 'lan', 'near', 'web']) {
     let on = true, joins = 0, retries = 0, now = 100000;
     const ctx = { kind, linked: true, host: false, linkUp: true, linkNote: '', frozenLive: null,
+      moveNotice: '', joining: false, localOpen: true, waitingMove: () => false, netOk: () => ctx.party.ready,
       ended: '', seenAt: 98000, retry: 0, S: { vote: {}, over: false }, game: { turnMs: 120, link: { conn: 'old', hostAddress: 'host' } },
       Date: { now: () => now }, app: { isConnected: true }, navigator: { onLine: true },
       document: { visibilityState: 'visible' }, paintAll() {}, t: key => key,
       gone: () => [1], isOut: () => false, remote: () => false, linkMe: 0,
-      party: { connected() {}, disconnected() {} },
+      party: { ready: true, connected() { this.ready = false; }, disconnected() { this.ready = false; } },
       wire: { state: async () => ({ on }), join: async () => { joins++; } },
       setTimeout: () => ++retries, clearTimeout() {} };
     runInNewContext(part('  const voteMs =', '  // The move as it stands:')
-      + part('  function linkLine()', '  function paintRack()')
+      + part('  function linkNotice()', '  function paintRack()')
+      + part('  function guestLinkChanged()', '  async function startLink()')
       + part('  function up()', '  function stopLink()') + '\nthis.liveTime = liveMs;', ctx);
     ctx.down();
     await ctx.checkConnection();
@@ -424,7 +499,52 @@ for (const outcome of ['veto', 'accept', 'silence', 'timeout']) {
     await Promise.resolve();
     check(kind + ': failed retry never reports unsupported', ctx.linkNote, '');
     ctx.up();
-    check(kind + ': restored host resumes frozen vote clock', [ctx.linkUp, ctx.liveTime()], [true, 2000]);
+    check(kind + ': a transport reconnect alone does not make the game ready', [ctx.linkUp, ctx.linkLine().includes('net.hostSyncing'), ctx.liveTime()], [true, true, 2000]);
+    ctx.party.ready = true;
+    ctx.guestLinkChanged();
+    check(kind + ': a fresh host snapshot resumes the frozen vote clock', [ctx.frozenLive, ctx.liveTime()], [null, 2000]);
+  }
+}
+
+// Firebase joins reuse an inbox. A late close must not erase a reconnect's new traffic.
+{
+  const realFetch = globalThis.fetch;
+  const calls = [], reply = data => ({ ok: true, json: async () => data });
+  let releaseBye, markBye;
+  const byeStarted = new Promise(resolve => { markBye = resolve; });
+  globalThis.window = { __firebase: { apiKey: 'test', databaseURL: 'https://db.test', authURL: 'https://auth.test' } };
+  globalThis.EventSource = class { addEventListener() {} close() {} };
+  globalThis.fetch = async (url, { method, body }) => {
+    const { origin, pathname } = new URL(url);
+    if (origin === 'https://auth.test') return reply({ localId: 'phone', idToken: 'test', expiresIn: '3600' });
+    const value = body === undefined ? null : JSON.parse(body);
+    calls.push([method, pathname, value]);
+    if (value === '\u0002') {
+      await new Promise(resolve => { releaseBye = resolve; markBye(); });
+    }
+    if (value === 'dropped') return { ok: false, status: 503 };
+    return reply(method === 'GET' ? { uid: 'host', name: 'Host' } : null);
+  };
+  try {
+    const { webLink } = await import('../app/js/net-web.js');
+    const web = webLink();
+    const id = 'ABCDEF', up = '/rooms/ABCDEF/up/phone.json', down = '/rooms/ABCDEF/down/phone.json';
+    await web.join({ address: id });
+    await web.close({ id });
+    await byeStarted;
+    const reconnect = web.join({ address: id });
+    await new Promise(resolve => setImmediate(resolve));
+    check('Firebase waits for the old BYE before posting the new HI', calls.filter(c => c[0] === 'POST').map(c => c[2]), ['\u0001', '\u0002']);
+    releaseBye();
+    await reconnect;
+    const failed = await web.send({ id, text: 'dropped' }).then(() => false, e => e.status === 503);
+    await web.send({ id, text: 'hello' });
+    check('a dropped Firebase write rejects and the next write can still leave', [failed, calls.at(-1)], [true, ['POST', up, 'hello']]);
+    check('only the two joins clear the inbox', calls.filter(c => c[0] === 'DELETE').map(c => c[1]), [down, down]);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete globalThis.window;
+    delete globalThis.EventSource;
   }
 }
 

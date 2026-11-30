@@ -100,7 +100,7 @@
     <string name="ota_wait_before_restart">Finish the current activity before restarting.</string>
     <string name="ota_wait_for_download">Wait for the current download to finish.</string>
     <string name="ota_no_startup_fix">No startup fix is available.</string>
-    <string name="ota_check_offline">No internet connection</string>
+    <string name="ota_stale_check">Lexling hasn\'t checked for updates in a long time. Connect to the internet to get the latest version.</string>
     <string name="ota_check_unreachable">Can’t reach the update server</string>
     <string name="ota_check_timeout">The update server took too long to respond.</string>
     <string name="ota_check_tls">Couldn’t connect securely to the update server.</string>

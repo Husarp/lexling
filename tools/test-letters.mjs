@@ -38,10 +38,11 @@ check('a gap in the middle is filled first', typed('st_el', null, 'e'), ['steel'
 check('a full row takes no more letters', typed('steel', null, 'x'), ['steel', null, -1]);
 check('a selected tile is replaced and the selection moves on', typed('stael', 2, 'e'), ['steel', 3, 2]);
 check('the selection ends after the last tile', typed('steex', 4, 'l'), ['steel', null, 4]);
-check('Backspace takes the last letter off', erased('st_el', null), ['st_e_', null]);
+check('Backspace after the last letter takes it off', erased('ste__', null), ['st___', null]);
+check('Backspace at the first gap preserves letters to the right', erased('kot__a', null), ['kot__a', 2]);
 check('Backspace on an empty row does nothing', erased('_____', null), ['_____', null]);
 check('Backspace on a selected letter empties it and keeps it selected', erased('steel', 2), ['st_el', 2]);
-check('Backspace on a selected gap steps back and empties that', erased('st_el', 2), ['s__el', 1]);
+check('Backspace on a selected gap only steps back', erased('kot__a', 3), ['kot__a', 2]);
 check('Backspace on a selected first gap does nothing', erased('_teel', 0), ['_teel', 0]);
 // Space (owner, 2026-09-25): leave a tile empty and move on
 const spaced = (r, sel) => { const o = skipTile(row(r), sel); return [str(o.row), o.sel]; };

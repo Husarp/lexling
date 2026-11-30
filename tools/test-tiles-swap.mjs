@@ -25,7 +25,8 @@ function screen(draft = []) {
     touches: new Map(), pinch: null, follows: 0, paints: 0, saved: 0, game: {},
     cues: [], playCue: cue => c.cues.push(cue),
     follow: () => c.follows++, paintTurn: () => c.paints++, paintBoard() {}, paintRack() {},
-    myTurn: () => c.active, rackOf: () => c.tiles,
+    returns: [], queueReturn: (tiles, slot) => c.returns.push(tiles.map(d => slot === undefined ? d.slot : slot)),
+    myTurn: () => c.active && !c.pending, waitingMove: () => !!c.pending, rackOf: () => c.tiles,
     setOrder: (_, tiles) => { c.tiles = tiles; }, putSave: () => c.saved++,
     openPicker: i => { c.picker = i; }, peek: i => { c.peeked = i; },
     lang: 'en', fresh: null, rackEl: { children: [] }, motion: { querySelectorAll: () => [] }, esc: s => s, valueOf: () => 1,
@@ -38,7 +39,7 @@ function screen(draft = []) {
       && !c.draft.some((d, i) => i !== skip && d.r === r && d.c === col),
   };
   const release = source.slice(source.indexOf('  const release = (e, cancelled) => {'), source.indexOf("  play.addEventListener('pointerup'"));
-  runInNewContext(['placeAt', 'rackOrder', 'reorder', 'gapAt', 'moveDrag', 'tap', 'swapTarget', 'swapDraft', 'drop', 'paintRack', 'locateTile'].map(fn).join('\n') + release + '\nthis.release = release;', c);
+  runInNewContext(['placeAt', 'nextSquare', 'rackOrder', 'reorder', 'gapAt', 'moveDrag', 'tap', 'swapTarget', 'swapDraft', 'swapRackTile', 'drop', 'paintRack', 'locateTile'].map(fn).join('\n') + release + '\nthis.release = release;', c);
   c.hover = (p, x, y) => { c.press = p; c.moveDrag(x, y); };
   c.tapTile = (di, heldMs = 100, cancelled = false) => {
     c.press = { id: 1, kind: 'tile', di, at: 10, drag: false };
@@ -109,16 +110,37 @@ for (const kind of ['rack', 'tile']) {
 }
 // Drive the actual release dispatcher: taps must take the tap path, never drop().
 {
+  const a = tile(0, 't', 7, 7), c = screen([a]);
+  c.pending = true;
+  c.tapTile(0);
+  c.drop({ kind: 'tile', di: 0 }, 0, 20);
+  check('a submitted draft stays visible when tapped or dragged while waiting', c.draft, [a]);
+}
+{
   const a = tile(0, 't', 7, 7), b = tile(1, 'a', 7, 8), c = screen([a, b]);
   c.press = { id: 1, kind: 'rack', slot: 2, drag: false };
   c.release({ pointerId: 1, clientX: 8, clientY: 7 }, false);
   check('rack tap over a draft never replaces it', c.draft, [a, b]);
   check('rack tap selects its tile', c.sel, 2);
   c.tapTile(0);
-  check('one board tap returns the tile and leaves its neighbour in place', c.draft, [b]);
-  check('recalling a tile clears the rack selection', c.sel, -1);
+  check('board tap swaps in the selected letter and preserves its neighbour', c.draft, [tile(0, 'r', 7, 7), b]);
+  check('board tile returns to the selected slot', c.tiles, ['r', 'a', 't', '?']);
+  check('swap animates back to the selected slot and clears selection', [c.returns, c.sel], [[[2]], -1]);
+  c.paintRack();
+  check('the incoming tile now shadows its new slot', c.rackEl.innerHTML.includes('class="rt used shadow" data-slot="0"'), true);
   c.tapTile(0);
-  check('a second tile is recalled without swapping or following', [c.draft, c.follows], [[], 0]);
+  check('with no selection the next tap returns the tile to its shadow', [c.draft, c.returns, c.follows], [[b], [[2], [0]], 1]);
+}
+{
+  const a = tile(0, 't', 7, 7), c = screen([a]);
+  c.tap({ kind: 'rack', slot: 3 });
+  c.tapTile(0);
+  check('tap swap opens the incoming blank picker', [c.picker, c.draft], [0, [tile(0, '', 7, 7, { blank: true })]]);
+  check('incoming blank swaps rack slots', c.tiles, ['?', 'a', 'r', 't']);
+  c.draft[0].ch = 'z';
+  c.tap({ kind: 'rack', slot: 1 });
+  c.tapTile(0);
+  check('outgoing blank returns unassigned to the selected rack slot', [c.tiles, c.draft], [['a', '?', 'r', 't'], [tile(0, 'a', 7, 7)]]);
 }
 {
   const blank = tile(3, 'z', 7, 7, { blank: true }), a = tile(1, 'a', 7, 8), c = screen([blank, a]);
@@ -214,6 +236,10 @@ for (const kind of ['rack', 'tile']) {
       c.tools[mode]();
       c.paintDock();
       check(`${lang} ${mode}: empty draft keeps the regular Cancel label`, c.dock.innerHTML.includes(t('tiles.cancel')), true);
+      c.tools.cancel();
+      Object.assign(c, { draft: copy(original), zoom: { ...zoom }, sel: 2 });
+      c.tools.recall();
+      check(`${lang} ${mode}: recall queues all tiles together and keeps the view`, [c.returns, c.draft, c.zoom, c.sel], [[[1, 3]], [], zoom, -1]);
     }
   }
 }
@@ -226,5 +252,33 @@ for (const kind of ['rack', 'tile']) {
   runInNewContext(board, c);
   const html = c.boardInner(c.S, { draft: c.draft, drop: 112, bad: true });
   check('occupied target face renders drop highlight even on an invalid move', /class="t new bad drop"/.test(html), true);
+}
+{
+  const c = screen([tile(0, 't', 7, 9)]);
+  Object.assign(c, {
+    tb: { offsetWidth: 300, offsetHeight: 300, offsetLeft: 7, offsetTop: 7 },
+    boardEl: { clientWidth: 314, clientHeight: 314 },
+    clampPan: (v, z) => Math.min(0, Math.max(-(1 - 1 / z), v)),
+  });
+  runInNewContext(fn('follow'), c);
+  c.zoom = { z: 1, x: 0, y: 0 };
+  c.placeAt(1, 7, 10);
+  check('placing on a phone leaves the whole board in view', c.zoom, { z: 1, x: 0, y: 0 });
+  const zoomed = { z: 2, x: -0.25, y: -0.25 };
+  c.zoom = { ...zoomed };
+  c.follow(7, 10);
+  check('zoomed, a visible placement does not recenter', c.zoom, zoomed);
+  c.follow(7, 6, { r: 7, c: 7 });
+  check('zoomed, a visible next square does not recenter', c.zoom, zoomed);
+  c.follow(7, 12);
+  check('zoomed, an offscreen placement reveals only as far as needed', [Math.round(c.zoom.x * 600), c.zoom.y], [-213, -0.25]);
+  c.zoom = { ...zoomed };
+  c.draft.pop();
+  c.S.cells[7 * 15 + 11] = { ch: 'x' };
+  c.placeAt(1, 7, 10);
+  check('following a tap skips over a settled tile to show the next free square', [Math.round(c.zoom.x * 600), c.zoom.y], [-213, -0.25]);
+  c.zoom = { ...zoomed };
+  c.follow(4, 7, { r: 3, c: 7 });
+  check('following the keyboard cursor pans on its own axis', [c.zoom.x, Math.round(c.zoom.y * 600)], [-0.25, -127]);
 }
 console.log(`all ${passed} tiles swap tests passed`);

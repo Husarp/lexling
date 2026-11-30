@@ -324,6 +324,22 @@ for (const iconOnly of [false, true]) {
  click(); click();
  check('second armed click deletes '+iconOnly, actions, 1);
 }
+{
+ let click, expire, actions = 0, refits = 0;
+ const button = { dataset: { confirmLabel: '' }, innerHTML: '<span>Give up</span><span>Sure?</span>',
+  addEventListener: (_, fn) => { click = fn; } };
+ const labels = button.innerHTML;
+ runInNewContext(confirm + ';confirmClick(button, action, refit)', {
+  button, action: () => actions++, refit: () => refits++,
+  setTimeout: (fn, ms) => { expire = fn; check('give-up confirmation timeout', ms, 3000); },
+ });
+ click();
+ check('arming give-up preserves both labels and skips refitting', [button.innerHTML, button.dataset.armed, actions, refits], [labels, '1', 0, 0]);
+ expire();
+ check('give-up timeout restores the idle state', [button.dataset.armed, button.innerHTML, refits], [undefined, labels, 0]);
+ click(); click();
+ check('second armed click gives up', actions, 1);
+}
 // Owner, 2026-11-20: per-mode LRU saves, without erasing lifetime records.
 for (const saved of listSaves()) deleteSave(saved.id);
 // Empty lists use the same separate action footer, including online Tiles when supported.

@@ -46,7 +46,7 @@ let lastDialog;
 globalThis.document = { documentElement: html, querySelector: () => meta, addEventListener() {}, createRange: () => ({}),
   createElement: () => (lastDialog = new Element()), body: { append() {} } };
 const { settings } = await import('../app/js/store.js');
-const { PALETTES, applyTheme, applyAccent, wireGear } = await import('../app/js/ui.js');
+const { ACCENTS, PALETTES, applyTheme, applyAccent, wireGear } = await import('../app/js/ui.js');
 const { t, setLang } = await import('../app/js/i18n.js');
 check('old settings get Classic and retain the saved theme and accent', [settings.palette, settings.theme, settings.accent], ['classic', 'system', 'blue']);
 check('old settings get rating-only move details and default rarity limits', [settings.tilesUnder, settings.tilesRareTiers], ['rating', [1, 5, 20]]);
@@ -91,7 +91,7 @@ check('theme and palette switches preserve the accent', html.style['--accent'], 
 const game = new Element();
 game.innerHTML = '<button class="gs-open"></button>';
 let changed;
-wireGear(game, 'guess', [], key => { changed = [key, html.dataset.theme, meta.content]; });
+wireGear(game, 'guess', { onChange: key => { changed = [key, html.dataset.theme, meta.content]; } });
 game.fire(game.buttons[0]);
 const dlg = lastDialog;
 check('gear has Sound, then all three theme choices', dlg.buttons.filter(b => b.dataset.key).map(b => [b.dataset.key, b.dataset.v]),
@@ -138,6 +138,13 @@ for (const lang of ['en', 'pl']) {
   const old = new Element();
   await settingsScreen(old, null, () => {});
   check(`${lang}: corrupt saved limits are cleaned before rendering`, old.querySelectorAll('[data-rare-tier]').map(i => +i.value), [1, 5, 20]);
+  const accents = root.querySelectorAll('[data-accent]');
+  check(`${lang}: all accent choices expose translated names`, accents.map(b => b.attrs['aria-label']),
+    Object.keys(ACCENTS).map(name => t('accent.' + name)));
+  accents.find(b => b.dataset.accent === 'slate').fire();
+  check(`${lang}: selecting Slate persists it and updates the pressed state`,
+    [JSON.parse(stored.get('wg.settings')).accent, accents.filter(b => b.attrs['aria-pressed'] === 'true').map(b => b.dataset.accent)],
+    ['slate', ['slate']]);
   const buttons = root.querySelectorAll('[data-palette-choice]');
   check(`${lang}: every palette has its translated accessible name`, buttons.map(b => b.attrs['aria-label']), Object.keys(PALETTES).map(id => t('palette.' + id)));
   check(`${lang}: Colours follows Theme and precedes Accent`, root.innerHTML.indexOf(t('set.theme')) < root.innerHTML.indexOf(t('set.paletteDesc')) && root.innerHTML.indexOf(t('set.paletteDesc')) < root.innerHTML.indexOf(t('set.accentDesc')), true);
@@ -156,8 +163,9 @@ const tokens = selector => {
   assert.ok(rule, selector);
   return Object.fromEntries([...rule[2].matchAll(/(--[\w-]+):([^;]+);/g)].map(m => [m[1], m[2].trim()]));
 };
-const luminance = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
-  .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+const channels = colour => colour.startsWith('#') ? [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16)) : colour.match(/[\d.]+/g).map(Number);
+const luminance = colour => channels(colour).map(n => n / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+  .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
 const ratio = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
 for (const [theme, selector] of [['dark', ':root'], ['light', '[data-theme="light"]']]) {
   const tok = tokens(selector);
@@ -169,5 +177,21 @@ for (const id of ['paper', 'ocean', 'forest', 'contrast']) for (const theme of [
   check(`${id}/${theme}: all page and board tokens exist`, ['bg', 'surface', 'surface-2', 'line', 'line-soft', 'text', 'text-muted', 'text-dim', 'tb-sq', 'tb-grid', 'tb-lbl', 'lt-empty', 'lt-edge'].every(k => tok['--' + k]), true);
   check(`${id}/${theme}: page text and board labels are readable`, ratio(tok['--text'], tok['--bg']) >= 7 && ratio(tok['--tb-lbl'], tok['--tb-sq']) >= 4.5, true);
   if (id === 'contrast') check(`${theme}: high contrast muted text and boundaries`, ratio(tok['--text-dim'], tok['--surface-2']) >= 4.5 && ratio(tok['--line-soft'], tok['--surface-2']) >= 3, true);
+}
+check('two full rows of six accent choices', Object.keys(ACCENTS).length, 12);
+for (const name of ['slate', 'copper', 'olive', 'plum']) {
+  for (const [theme, surface] of [['dark', '#304536'], ['light', '#EDE3CE']]) {
+    Object.assign(settings, { accent: name, theme });
+    applyTheme();
+    const style = html.style;
+    const [r, g, b, alpha] = channels(style['--accent-soft']);
+    const tinted = `rgb(${channels(surface).map((channel, i) => Math.round(channel * (1 - alpha) + [r, g, b][i] * alpha)).join(',')})`;
+    check(`${name}/${theme}: accent text and filled buttons meet 4.5:1`, [
+      ratio(style['--accent'], surface), ratio(style['--accent'], tinted), ratio(style['--accent'], style['--on-accent']),
+      ratio(style['--accent-hover'], style['--on-accent']),
+    ].every(ratio => ratio >= 4.5), true);
+  }
+  const names = ['en', 'pl'].map(lang => { setLang(lang); return t('accent.' + name); });
+  check(`${name}: has a distinct label in both languages`, names[0] !== names[1], true);
 }
 console.log(`all ${passed} theme tests passed`);

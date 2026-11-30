@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="4.5 4.5 365 365">
+  <defs>
+    <linearGradient id="walnut" x2="80%" y2="100%">
+      <stop stop-color="#8b6245"/>
+      <stop offset=".35" stop-color="#6b472f"/>
+      <stop offset=".75" stop-color="#4b3123"/>
+      <stop offset="1" stop-color="#3b261d"/>
+    </linearGradient>
+    <pattern id="grain" width="133" height="13" patternUnits="userSpaceOnUse">
+      <path d="M0 2C33 2 41 5 70 4s36-3 63-2M0 7c24 0 33-3 53-2s38 4 58 4c9 0 16-1 22-2M0 11c18 1 32-1 47-2s30-1 43 1 30 3 43 1" fill="none" stroke="#281a12" stroke-opacity=".44" stroke-width=".7"/>
+      <path d="M0 4c23 1 38 0 54-1s37-2 51 0 19 2 28 1M0 9c19-2 32-2 53-1s38 4 54 3 20-2 26-2" fill="none" stroke="#e4aa79" stroke-opacity=".3" stroke-width=".55"/>
+    </pattern>
+    <path id="edge" d="M6 5h362l-10 11H16Z" fill="url(#grain)"/>
+    <clipPath id="rim"><rect x="5" y="5" width="364" height="364" rx="11"/></clipPath>
+  </defs>
+  <rect x="5" y="5" width="364" height="364" rx="11" fill="url(#walnut)" stroke="#402c20"/>
+  <g clip-path="url(#rim)">
+    <use xlink:href="#edge"/>
+    <use xlink:href="#edge" transform="rotate(90 187 187)"/>
+    <use xlink:href="#edge" transform="rotate(180 187 187)"/>
+    <use xlink:href="#edge" transform="rotate(270 187 187)"/>
+  </g>
+  <rect x="6" y="6" width="362" height="362" rx="10" fill="none" stroke="#cd9a71" stroke-opacity=".51"/>
+  <rect x="13.5" y="13.5" width="347" height="347" rx="3" fill="none" stroke="#331f16" stroke-opacity=".7"/>
+</svg>

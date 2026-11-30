@@ -11,14 +11,29 @@ const stored = new Map([['wg.settings', JSON.stringify({ lang: 'en', rememberSet
 globalThis.localStorage = { getItem: k => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v) };
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 globalThis.window = Object.assign(new EventTarget(), { Event });
-globalThis.document = { documentElement: { style: { setProperty(k, v) { this[k] = v; } } }, addEventListener() {}, createRange: () => ({}) };
+globalThis.document = { documentElement: { dataset: {}, style: { setProperty(k, v) { this[k] = v; } } }, addEventListener() {}, createRange: () => ({}) };
 const { settings } = await import('../app/js/store.js');
 const { t, setLang, plural } = await import('../app/js/i18n.js');
 const { newGame, sizeOf, premiums, apply } = await import('../app/js/tiles.js');
-const { boardInner, boardStyleSeg, topics, LABEL, BONUS_LOOKS, TILE_LOOKS, RATE_LOOKS, tileSwatch, finalOrder, removedPlayer } = await import('../app/js/tiles-game.js');
-const { tilesNewScreen } = await import('../app/js/screens.js');
-const { UI_ICONS, playerIcon, TILE_SETUP_ICONS, settingRows, wireSettingRows } = await import('../app/js/ui.js');
+const { boardInner, boardStyleSeg, topics, LABEL, BONUS_LOOKS, BONUS_MARKS, FRAME_LOOKS, TILE_LOOKS, RATE_LOOKS, tileSwatch, applyTileLook, finalOrder, removedPlayer } = await import('../app/js/tiles-game.js');
+const { settingsScreen, tilesNewScreen } = await import('../app/js/screens.js');
+const { UI_ICONS, playerIcon, TILE_SETUP_ICONS, optionsFooter, settingRows, wireSettingRows } = await import('../app/js/ui.js');
 const source = read('app/js/tiles-game.js');
+const frames = ['plain', 'wood', 'carved'];
+check('A fresh save defaults to Plain', settings.tilesFrame, 'plain');
+check('Settings saved before bonus marks still use letters', settings.tilesBonusMarks, 'letters');
+{
+  const previous = stored.get('wg.settings');
+  stored.set('wg.settings', JSON.stringify({ ...settings, tilesBonusMarks: 'symbols' }));
+  const { settings: reloaded } = await import('../app/js/store.js?bonusMarks');
+  check('Saved symbols survive reload', reloaded.tilesBonusMarks, 'symbols');
+  stored.set('wg.settings', previous);
+}
+for (const frame of [...frames, 'unknown']) {
+  stored.set('wg.settings', JSON.stringify({ ...settings, tilesFrame: frame }));
+  const { settings: reloaded } = await import('../app/js/store.js?frame=' + frame);
+  check(`Reloading a saved frame of ${frame}`, reloaded.tilesFrame, frame === 'unknown' ? 'plain' : frame);
+}
 // Exercise the live zoom-tool updater across overview, intermediate and maximum scales.
 for (const z of [1, 1.5, 2, 2.5]) {
   const buttons = { zoomIn: {}, wholeBoard: {} };
@@ -29,7 +44,14 @@ for (const z of [1, 1.5, 2, 2.5]) {
 
 check('old preferences receive the classic board and shapes off', [settings.tilesBoardStyle, settings.tilesCb], ['classic', false]);
 
-check('new look defaults', [settings.tilesFrame, settings.tilesLast, settings.tilesTile, settings.tilesColours], ['graphite', true, 'cream', false]);
+check('new look defaults', [settings.tilesFrame, settings.tilesLast, settings.tilesTile, settings.tilesColours], ['plain', true, 'cream', false]);
+for (const frame of ['graphite', 'frameless', 'orange', 'wood']) {
+  const previous = stored.get('wg.settings');
+  stored.set('wg.settings', JSON.stringify({ ...JSON.parse(previous), tilesFrame: frame }));
+  const fresh = await import(`../app/js/store.js?frame=${frame}`);
+  check(`saved ${frame} selects a supported frame`, fresh.settings.tilesFrame, frame === 'wood' ? 'wood' : 'plain');
+  stored.set('wg.settings', previous);
+}
 
 const tiles = html => [...html.matchAll(/<b class="t ([^"]*)" data-i="(\d+)"/g)].map(m => ({ classes: m[1].split(' '), i: +m[2] }));
 const lastAt = (s, opts) => tiles(boardInner(s, opts)).filter(x => x.classes.includes('last')).map(x => x.i);
@@ -92,6 +114,25 @@ for (const board of ['classic', 'bonus', 'quick']) {
   }
 }
 
+{
+  const state = newGame({ lang: 'en', board: 'classic', players: [{}, {}], first: 0, seed: 1 });
+  Object.assign(settings, { tilesBonusMarks: 'symbols', tilesBonus: false, tilesCb: true });
+  const html = boardInner(state);
+  const glyphs = ['l2', 'l3', 'w2', 'w3'].map(k => html.match(new RegExp(`<span class="q ${k}"[^>]*>(<svg.*?</svg>)`))[1]);
+  check('Symbols use the same rounded plus for both letter bonuses', [glyphs[0], glyphs[0].includes('M12 6.5v11M6.5 12h11')], [glyphs[1], true]);
+  check('Symbols use the same 90% five-point star for both word bonuses', [glyphs[2], glyphs[2].includes('scale(0.9)') && glyphs[2].includes('M10.9 3.3')], [glyphs[3], true]);
+  check('Symbols keep the centre clear for the start marker even with corner shapes', /class="q w2 st"[^>]*><span class="bonus-mark"/.test(html), true);
+  for (const lang of ['en', 'pl']) {
+    setLang(lang);
+    const guide = topics(state.rules);
+    check(`${lang}: Grey symbol legend names the four bonuses and explains the inset outline`,
+      Object.keys(LABEL).every(k => guide.includes(t('stats.tiles.bonus.' + k))) &&
+        guide.includes('tl-legend cb symbols mono') && guide.includes(t('howto.tiles.points.grey')), true);
+  }
+  settings.tilesBonusMarks = 'letters';
+  settings.tilesBonus = 'text';
+}
+
 // Minimal DOM stand-ins: real New game rendering/handlers and Options rows, no layout engine.
 class Element {
   constructor(dataset = {}) {
@@ -131,6 +172,20 @@ for (const lang of ['en', 'pl']) {
     check(`${lang}: changing seat type updates row and starting chip to ${kind}`, seatIcons(), [person, kind === 'cpu' ? computer : person, person, kind === 'cpu' ? computer : person]);
   }
   check(`${lang}: New game offers translated board and shapes controls`, ['tiles.boardStyle', 'tiles.boardStyleHelp', 'tiles.cb', 'tiles.cbHelp'].every(k => root.innerHTML.includes(t(k))), true);
+  check(`${lang}: New game offers translated bonus marks`, ['tiles.bonusMarks', 'tiles.bonusMarks.letters', 'tiles.bonusMarks.symbols'].every(k => root.innerHTML.includes(t(k))), true);
+  const marks = root.querySelector('#bonus-marks');
+  for (const v of ['symbols', 'letters']) {
+    marks.fire({ closest: () => ({ dataset: { bonusMarks: v } }) });
+    check(`${lang}: New game saves and selects ${v}`, [JSON.parse(stored.get('wg.settings')).tilesBonusMarks,
+      marks.innerHTML.includes(`data-bonus-marks="${v}" class="on" aria-pressed="true"`)], [v, true]);
+  }
+  check(`${lang}: New game shows all translated frame choices`, frames.every(v => root.innerHTML.includes(t('tiles.frame.' + v))), true);
+  for (const frame of ['wood', 'carved', 'plain']) {
+    const control = root.querySelector('#board-frame');
+    control.fire({ closest: () => ({ dataset: { boardFrame: frame } }) });
+    check(`${lang}: frame click persists and applies ${frame}`, [JSON.parse(stored.get('wg.settings')).tilesFrame, document.documentElement.dataset.tileframe], [frame, frame]);
+    check(`${lang}: frame click updates the accessible selection`, control.innerHTML.includes(`data-board-frame="${frame}" class="on" aria-pressed="true"`), true);
+  }
   for (const style of ['muted', 'classic']) {
     root.querySelector('#board-style').fire(new Element({ boardStyle: style }));
     check(`${lang}: board style click persists`, JSON.parse(stored.get('wg.settings')).tilesBoardStyle, style);
@@ -144,22 +199,45 @@ for (const lang of ['en', 'pl']) {
   }
 }
 
+globalThis.fetch = async () => ({ json: async () => JSON.parse(read('app/data/index.json')) });
+for (const [lang, label] of [['en', 'Carved'], ['pl', 'Rzeźbiona']]) {
+  setLang(lang);
+  const root = new Element(), button = new Element({ k: 'tilesFrame', v: 'carved' });
+  const marks = new Element({ k: 'tilesBonusMarks', v: 'symbols' });
+  root.querySelectorAll = selector => selector === '[data-k]' ? [button, marks] : [];
+  settings.tilesFrame = 'plain';
+  settings.tilesBonusMarks = 'letters';
+  let refreshed = false;
+  await settingsScreen(root, null, () => { refreshed = true; });
+  check(`${lang}: Settings shows Carved`, root.innerHTML.includes(`data-k="tilesFrame" data-v="carved" class="" aria-pressed="false">${label}</button>`), true);
+  button.fire();
+  check(`${lang}: Settings saves and applies Carved`,
+    [JSON.parse(stored.get('wg.settings')).tilesFrame, document.documentElement.dataset.tileframe, refreshed],
+    ['carved', 'carved', true]);
+  check(`${lang}: Settings offers the translated Symbols choice`,
+    root.innerHTML.includes(`data-k="tilesBonusMarks" data-v="symbols" class="" aria-pressed="false">${t('tiles.bonusMarks.symbols')}</button>`), true);
+  marks.fire();
+  check(`${lang}: Settings saves Symbols`, JSON.parse(stored.get('wg.settings')).tilesBonusMarks, 'symbols');
+}
+settings.tilesFrame = 'plain';
+settings.tilesBonusMarks = 'letters';
+
 // Execute the real closed-over Options function, with a repaint counter and the real shared row wiring.
 let dialog, repaints = 0;
 const options = source.slice(source.indexOf('  function openOptions() {'), source.indexOf('  // ── several phones', source.indexOf('  function openOptions() {')));
-const context = { UI_ICONS, playerIcon, S: { rules: {}, players: [{}, { cpu: true }] }, nameOf: (_, p) => p ? 'Computer' : 'You', esc: s => s, histHtml: () => '<p>History rows</p>', host: false, linked: false, settings, t, BONUS_LOOKS, TILE_LOOKS, RATE_LOOKS, tileSwatch,
-  window: { addEventListener() {}, removeEventListener() {} }, LIST: '', settingRows, wireSettingRows, applyTileLook() {}, repaint() { repaints++; }, confirmClick() {},
+const context = { UI_ICONS, playerIcon, S: { rules: {}, players: [{}, { cpu: true }] }, nameOf: (_, p) => p ? 'Computer' : 'You', esc: s => s, histHtml: () => '<p>History rows</p>', host: false, linked: false, settings, t, BONUS_LOOKS, BONUS_MARKS, FRAME_LOOKS, TILE_LOOKS, RATE_LOOKS, tileSwatch,
+  window: { addEventListener() {}, removeEventListener() {} }, LIST: '', optionsFooter, settingRows, wireSettingRows, applyTileLook, repaint() { repaints++; }, confirmClick() {},
   openDialog(title, html) { dialog = new Element(); dialog.innerHTML = html; return { dlg: dialog, close() {} }; } };
 runInNewContext(options + '\nopenOptions();', context);
 check('Options Players uses the shared symbols for both seat types',
   [...dialog.innerHTML.matchAll(/<i class="tl-player-icon" aria-hidden="true">(.*?)<\/i>/g)].map(m => m[1]), context.S.players.map((_, p) => playerIcon(context.S, p)));
 check('Options has exactly three tabs with History selected', (dialog.innerHTML.match(/role="tab" /g) || []).length, 3);
 check('Options opens History by default', dialog.innerHTML.includes('id="op-tab-history" data-tab="history" aria-controls="op-history" aria-selected="true"'), true);
-check('Options pins Give up after the scrolling content', dialog.innerHTML.includes('</div><footer class="op-foot"><button'), true);
+check('Options pins the footer after the scrolling content', dialog.innerHTML.includes('</div><footer class="op-foot">'), true);
 check('Options uses real tiles for all colour choices', (dialog.innerHTML.match(/style="--tl-tile:/g) || []).length, TILE_LOOKS.length);
 check('Options has no Settings or Resume action', /tiles.opt.settings|data-go="hist"|op-sec|Resume/.test(dialog.innerHTML), false);
 check('Options places matching outline buttons on both sides of its footer',
-  /<footer class="op-foot"><button class="btn btn-outline op-how"[^>]*data-guide>[\s\S]*?<\/button><button class="btn btn-outline btn-danger op-quit"/.test(dialog.innerHTML), true);
+  /<footer class="op-foot">\s*<button class="btn btn-outline op-how"[^>]*data-guide>[\s\S]*?<\/button>\s*<button class="btn btn-outline btn-danger op-quit"/.test(dialog.innerHTML), true);
 const guideActions = [];
 context.openDialog = (title, html) => { dialog = new Element(); dialog.innerHTML = html; return { dlg: dialog, close() { guideActions.push('close'); } }; };
 context.topics = rules => rules;
@@ -167,20 +245,24 @@ context.openRules = (mode, rules) => guideActions.push([mode, rules === context.
 for (const lang of ['en', 'pl']) {
   setLang(lang);
   runInNewContext(options + '\nopenOptions();', context);
-  check(`${lang}: footer uses existing translated labels`,
-    dialog.innerHTML.includes(`data-guide>${t('tiles.guide')}</button>`) && dialog.innerHTML.includes(`${t('game.giveUp')}</button></footer>`), true);
+  check(`${lang}: footer uses translated labels and the book and flag icons`,
+    dialog.innerHTML.includes(`data-guide>${UI_ICONS.howTo}<span>${t('howto.title')}</span>`) &&
+    dialog.innerHTML.includes(`data-confirm-label>${UI_ICONS.giveUp}<span class="give-up-label"><span class="give-up-idle">${t('game.giveUp')}</span>`), true);
   guideActions.length = 0;
   dialog.fire({ closest: selector => selector === '[data-guide]' ? {} : null });
   check(`${lang}: How to play closes Options before opening the existing rules`, guideActions, ['close', ['tiles', true]]);
 }
-check('Options puts board style and shapes directly after Bonus squares', dialog.innerHTML.indexOf('data-key="tilesBonus"') < dialog.innerHTML.indexOf('data-key="tilesBoardStyle"') && dialog.innerHTML.indexOf('data-key="tilesBoardStyle"') < dialog.innerHTML.indexOf('data-key="tilesCb"'), true);
+check('Options keeps bonus marks next to the other board looks',
+  [...dialog.innerHTML.matchAll(/data-key="(tilesBonus|tilesBonusMarks|tilesBoardStyle|tilesCb)"/g)].map(m => m[1]).filter((k, i, keys) => i === keys.indexOf(k)),
+  ['tilesBonus', 'tilesBonusMarks', 'tilesBoardStyle', 'tilesCb']);
 check('Options puts move details immediately after Rate my moves', dialog.innerHTML.indexOf('data-key="tilesRate"') >= 0 && dialog.innerHTML.indexOf('data-key="tilesRate"') < dialog.innerHTML.indexOf('data-key="tilesUnder"'), true);
-for (const [key, v] of [['buttonSize', '100'], ['buttonSize', '115'], ['buttonSize', '130'], ['buttonSize', '150'], ['buttonSize', '175'], ['tilesBoardStyle', 'muted'], ['tilesCb', undefined], ['tilesFrame', 'frameless'], ['tilesFrame', 'orange'], ['tilesFrame', 'graphite'], ['tilesLast', undefined], ['tilesUnder', 'rarity'], ['tilesUnder', 'both'], ['tilesUnder', 'rating']]) {
+for (const [key, v] of [['buttonSize', '100'], ['buttonSize', '115'], ['buttonSize', '130'], ['buttonSize', '150'], ['buttonSize', '175'], ['tilesBonusMarks', 'symbols'], ['tilesBoardStyle', 'muted'], ['tilesCb', undefined], ['tilesFrame', 'wood'], ['tilesFrame', 'carved'], ['tilesFrame', 'plain'], ['tilesLast', undefined], ['tilesUnder', 'rarity'], ['tilesUnder', 'both'], ['tilesUnder', 'rating']]) {
   const before = repaints;
   dialog.fire(new Element({ key, ...(v === undefined ? {} : { v }) }));
   check(`${key}: Options saves the choice`, JSON.parse(stored.get('wg.settings'))[key], key === 'tilesCb' ? true : key === 'tilesLast' ? false : v);
   check(`${key}: Options repaints immediately`, repaints, before + 1);
   if (key === 'buttonSize') check(`Options applies ${v}% immediately`, document.documentElement.style['--button-scale'], +v / 100);
+  if (key === 'tilesFrame') check(`Options applies ${v} immediately`, document.documentElement.dataset.tileframe, v);
 }
 
 context.S.rules.rating = false;
@@ -198,16 +280,19 @@ check('Host management is not collapsed inside the Players tab', !source.match(/
 context.host = false;
 
 settings.tilesLast = true;
-check('Options offers all frame choices', ['graphite', 'frameless', 'orange'].every(v => dialog.innerHTML.includes(`data-key="tilesFrame" data-v="${v}"`)), true);
+check('Options offers Plain, Wood and Carved', Array.from(dialog.innerHTML.matchAll(/data-key="tilesFrame" data-v="([^"]+)"/g), m => m[1]), frames);
 
 // Both screen paths use the same look classes and renderer; exercise the class expression for all combinations.
-const looks = source.slice(source.indexOf('  const looks = () =>'), source.indexOf('  const myTurn ='));
+const bonusLook = source.slice(source.indexOf('const bonusLook ='), source.indexOf('// The rounded plus'));
+const looks = bonusLook + source.slice(source.indexOf('  const looks = () =>'), source.indexOf('  const myTurn ='));
 for (const style of [undefined, 'classic', 'muted']) for (const cb of [undefined, false, true]) for (const colours of [true, 'letters', false]) for (const raised of [false, true]) {
   Object.assign(settings, { tilesBoardStyle: style, tilesCb: cb, tilesColours: colours, tiles3d: raised });
   const classes = runInNewContext(looks + '\nlooks();', { settings }).split(' ');
   check('board classes reflect all current preferences, including older saves', [classes.includes('muted'), classes.includes('cb'), classes.includes('own'), classes.includes('inks'), classes.includes('raised')], [style === 'muted', !!cb, false, false, raised]);
 }
 check('final board shares live-board looks and rendering', source.includes('class="tb n${n}${looks()}" style="--n:${n}">${boardInner(S)}'), true);
+check('Symbol setting adds the class used for mono outlines', runInNewContext(looks + '\nlooks();', { settings }).includes(' symbols'), true);
+settings.tilesBonusMarks = 'letters';
 settings.tilesBoardStyle = undefined;
 check('missing style selects Classic', boardStyleSeg().includes('data-board-style="classic" class="on"'), true);
 // Result eligibility agrees with the winner, even when an out player has more points.

@@ -78,7 +78,7 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
   }
 }
 
-// The selected score-card palette and the points dialog, using the live click handler.
+// Owl assets on score cards and the points dialog, using the live click handler.
 {
   const source = readFileSync(new URL('js/tiles-game.js', ROOT), 'utf8');
   const { t, esc, setLang } = await import('../app/js/i18n.js');
@@ -95,39 +95,63 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
     const moves = [{ kind: 'play', placed: [letters[1]] }, { kind: 'play', placed },
       { kind: 'play', placed: [{ ch: 'a', r: 7, c: 8 }] }];
     const context = {
-      app, t, esc, WORD_X: T.WORD_X, pointsBreakdown: T.pointsBreakdown, replayBoard: T.replayBoard,
+      app, t, esc, pointsBreakdown: T.pointsBreakdown, replayBoard: T.replayBoard,
+      settings: { tilesBonusMarks: 'letters' },
       S: { ...start, ...T.replayBoard(start, moves, 1), moves },
       placedOf: () => placed,
       playerIcon: (S, p) => S.players[p].cpu ? botLevelIcon(S.players[p].cpu) : '<svg></svg>',
       openDialog: (title, body) => { dlg.setAttribute('aria-label', title); dlg.innerHTML = body; return { dlg }; },
     };
     runInNewContext(section('export const LABEL', 'export { playerIcon').replace('export ', '') +
-      section('const BOT_SCORE_COLOURS', 'const svg =') +
+      section('function scoreIcon', 'const ICON =') +
+      section('const LETTER_PREMIUM', 'export const boardStyleSeg') +
       section("  app.addEventListener('click', e => {\n    const b = e.target.closest('[data-points]');", '  // Online: the mover') +
       '\nthis.scoreIcon = scoreIcon;', context);
-    const colours = { relaxed: '#80C86A', easy: '#C0D86B', medium: '#F0CA63', normal: '#F3AA4C', hard: '#FF864F', expert: '#FF6565' };
     const icon = (cpu, me) => context.scoreIcon({ players: [{ cpu }] }, 0, me);
-    for (const [level, colour] of Object.entries(colours)) {
-      check(`score icon: ${level} uses its warm colour and existing face`, icon(level, 0),
-        `<span class="pb" aria-hidden="true" style="--face:${colour}">${botLevelIcon(level)}</span>`);
+    for (const level of T.LEVEL_ORDER) {
+      dlg.innerHTML = icon(level, 0);
+      const img = dlg.querySelector('img.bot-level-icon'), path = `img/bots/owl-${level}.webp`;
+      check(`score icon: ${level} uses its decorative owl`, [img.getAttribute('src'), img.alt, img.parentElement.hasAttribute('style')], [path, '', false]);
+      check(`owl asset: ${level} is present as WebP`, readFileSync(new URL(path, ROOT)).toString('ascii', 8, 12), 'WEBP');
     }
+    check('unknown level falls back to the Normal owl', botLevelIcon('constructor', 'player-icon'), botLevelIcon('normal', 'player-icon'));
     check('score icon: only the local human uses the accent', [icon(null, 0).includes('--face:var(--accent)'), icon(null, 1).includes('--face')], [true, false]);
     setLang('pl');
     app.children[0].click();
     check('points popup: dialog title and styling', [dlg.getAttribute('aria-label'), dlg.className], ['Wyjaśnienie punktów', 'tl-points-dialog']);
     check('points popup: ordered letters, base points and board bonus labels',
-      Array.from(dlg.querySelectorAll('.tl-calc-letter'), l => [l.classList[1] || '', ...Array.from(l.children, n => n.textContent)]),
-      [['w3', '2', 'K', '3S'], ['', '1', 'O', ''], ['', '1', 'S', ''], ['l3', '1×3', 'Z', '3L'],
-        ['', '2', 'Y', ''], ['l2', '2×2', 'K', '2L'], ['', '5', 'Ó', ''], ['w2', '1', 'W', '2S']]);
-    check('points popup: separate word multipliers, bonus and total',
-      ['equation', 'bingo', 'total'].map(row => Array.from(dlg.querySelector(`.tl-calc-${row}`).children, el => el.textContent)),
-      [['19 × 3 × 2 (mnożniki słowa)', '114 pkt'], ['Premia za siedem płytek', '+50 pkt'], ['Suma', '164 pkt']]);
+      Array.from(dlg.querySelectorAll('.tl-calc-row .tl-calc-letter'), l => [l.classList[1] || '', ...Array.from(l.children, n => n.textContent)]),
+      [['w3', '2', 'K', '3S'], ['', '1', 'O'], ['', '1', 'S'], ['l3', '1×3', 'Z', '3L'],
+        ['', '2', 'Y'], ['l2', '2×2', 'K', '2L'], ['', '5', 'Ó'], ['w2', '1', 'W', '2S']]);
+    check('points popup: word calculation, bonus and total',
+      ['row .tl-calc-result', 'bingo', 'total'].map(row => Array.from(dlg.querySelector(`.tl-calc-${row}`).children, el => el.textContent)),
+      [['19 × 6', '114 pkt'], ['Premia za siedem płytek', '+50 pkt'], ['Suma', '164 pkt']]);
     const draft = dlg.innerHTML;
     context.S.cells = T.replayBoard(start, moves, moves.length).cells;
     for (const [i, trigger] of [[1, 'points']]) {
       app.children[i].click();
       check(`points popup: played ${trigger} reconstructs the original board`, dlg.innerHTML, draft);
     }
+    context.settings.tilesBonusMarks = 'symbols';
+    app.children[1].click();
+    const marks = [...dlg.querySelectorAll('.tl-calc-bonus')];
+    check('points popup: symbols preserve the four accessible premium names',
+      marks.map(mark => mark.getAttribute('aria-label')), ['T', 't', 'd', 'D'].map(k => t('stats.tiles.bonus.' + k)));
+    check('points popup: symbols match across multipliers for each kind',
+      [marks[0].innerHTML === marks[3].innerHTML, marks[1].innerHTML === marks[2].innerHTML, marks.every(mark => mark.querySelector('svg'))],
+      [true, true, true]);
+    context.settings.tilesBonusMarks = 'letters';
+    context.S = newGame({ lang: 'pl', players: [{}, {}], first: 0, seed: 42 });
+    context.S.cells[6 * 15 + 7] = { ch: 'a' };
+    context.placedOf = () => [{ r: 7, c: 7, ch: 'a', blank: true }, { r: 7, c: 8, ch: 't' }];
+    app.children[0].click();
+    check('points popup: each crossword groups its tiles with its own score',
+      Array.from(dlg.querySelectorAll('.tl-calc-row'), row => [
+        Array.from(row.querySelectorAll('.tl-calc-face'), tile => tile.textContent).join(''),
+        row.querySelector('.tl-calc-result strong').textContent,
+      ]), [['AT', '4 pkt'], ['AA', '2 pkt']]);
+    check('points popup: crosswords share one total and omit the unearned bonus',
+      Array.from(dlg.querySelectorAll('.tl-calc-bingo, .tl-calc-total strong'), node => node.textContent), ['6 pkt']);
   } finally {
     setLang('en');
     delete globalThis.document;
@@ -1058,16 +1082,17 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
   const playerIcon = () => '<svg></svg>';
   const part = (a, b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)));
   const code = part('  function seeVote()', '  // The move as it stands:')
-    + part('  const myTurn =', '  // several phones: every seat')
+    + part('  const waitingMove =', '  // several phones: every seat')
     + part('  const mmss =', '  // ── painting')
     + part('  function paintClock()', '  function paintBoard()')
     + part('  function paintRack()', '  // the panel: history')
     + part('  function resetTurn(', '  // the game\'s statistics record:');
   const nextCode = part('  function next(', '  // The computer\'s turn:');
   const ratings = part('const BANDS =', '// The bonus squares').replace(/^export /gm, '');
-  const linkCode = part('  function linkLine()', '  function paintRack()');
+  const linkCode = part('  function linkNotice()', '  function paintRack()');
   const cards = part('  const meaningWord =', '  let meaningBusy =') + part('  const cardWords =', '  function paintSay()');
   const history = part('  function histHtml(', '  function unseenHtml()');
+  const marks = part('const svg =', 'const ICON =') + part('const LETTER_PREMIUM', 'export const boardStyleSeg');
   const board = part('export function boardInner(', 'export async function tilesGameScreen(').replace('export ', '');
   const topics = part('export function topics(', '// Check a word').replace('export ', '');
   const tickCode = part('  const tick = setInterval', '  // just joined (the Join screen)');
@@ -1082,15 +1107,17 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       Date: { now: () => now }, VOTE_MS: 20000, voteAt: null, seenAt: 0, sentVote: null, lastVote: null, voteMoveAt: 0, voteResult: null, frozenLive: null, linked: false, host: false, linkMe: 0, solo: -1, open: false,
       gone: () => ctx.missing ?? [], missing: [],
       remoteMs: 0, STILL_THINKING_MS: 30000, away: [], goneSince: [], linkNote: '', linkHtml: '', linkDraft: null, sentDraft: null,
+      moveNotice: '', localOpen: true, startWaits: () => false,
       isOut: p => !!T.outOf(ctx.S)[p], say: { querySelector: () => linkLine },
-      shown: 0, thinking: false, toast: false, handOver: false, linkUp: true, ended: '', party: null,
+      shown: 0, thinking: false, toast: false, handOver: false, linkUp: true, ended: '', party: { ready: true, seated: true },
       tilesMoveCue, turnCuePending: false, cues: [], playCue: cue => ctx.cues.push(cue),
       draft: [], stashedDraft: null, sel: -1, mode: 'play', picks: new Set(), levels: null, cursor: null, blankFor: -1, turnHints: ['remember hint'], redoStack: [],
       press: null, rackGap: -1, fresh: null, msg: null, landing: null, n: 15, lang: 'en', settings: {}, dict: {}, histOf: null,
       motionOn: () => false, motion: { offsetWidth: 390, querySelectorAll: () => [] }, scoreFlights: [],
       scoreFlight: move => ctx.scoreFlights.push(move.score),
       BLANK, STANDARD, wordsMade, LABEL: { d: 'l2', t: 'l3', D: 'w2', T: 'w3' }, sizeOf, premiums, centre: T.centre, valueOf: T.valueOf,
-      playerIcon, nameOf: (s, p) => s.players[p].name, cpu: p => !!ctx.S.players[p].cpu, remote: p => ctx.linked && p !== ctx.linkMe, netOk: () => true,
+      playerIcon, nameOf: (s, p) => s.players[p].name, cpu: p => !!ctx.S.players[p].cpu, remote: p => ctx.linked && p !== ctx.linkMe,
+      netOk: () => !ctx.linked || ctx.host || ctx.linkUp && ctx.party?.ready,
       rackOf: p => [...ctx.S.racks[p]], inDraft: i => ctx.draft.some(d => d.slot === i),
       rackEl: { innerHTML: '' }, dock: { innerHTML: '' }, voteEl: { hidden: true, innerHTML: '', querySelectorAll: () => [], addEventListener: (_, fn) => { ctx.voteClick = fn; } },
       status: { querySelector: s => s === '.ps.pc0 .tm' ? chip : otherChip }, play: { classList: { toggle() {} } }, app: { isConnected: true },
@@ -1102,7 +1129,8 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       evaluateMoves: (s, moves) => ({ best: moves[0].score, word: moves[0].word }),
       rateOn: () => false, rareOn: () => false, bestOn: () => false, bonusMark: () => '', wordLink: w => esc(w), count() {}, ICON: { hint: '' } };
     const linkLine = { outerHTML: '' };
-    runInNewContext(ratings + code + nextCode + linkCode + cards + history + board + topics + tickCode
+    const clean = part('export function guestAction', 'export const exchangeLetters').replace('export ', '');
+    runInNewContext(clean + ratings + code + nextCode + linkCode + cards + history + marks + board + topics + tickCode
       + '\nthis.turnTime = turnMs; this.totalTime = timeOf; this.canMove = myTurn; this.card = () => moveCard(S.moves.length - 1, "me"); this.latest = lastMove;', ctx);
     ctx.advance = ms => { now += ms; };
     ctx.number = number; ctx.chip = chip; ctx.linkLineEl = linkLine;
@@ -1155,7 +1183,8 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
   }
   setLang('en');
   const sound = screen(3, { veto: false });
-  sound.linked = true;
+  sound.linked = sound.host = true;
+  sound.party = { flush() {} };
   sound.solo = sound.linkMe = 0;
   sound.act({ type: 'pass' });
   check('own Tiles move is silent', sound.cues, []);
@@ -1205,13 +1234,36 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
   timedRemote.tickNow(); timedRemote.tickNow();
   check('remote per-move countdown does not time out from the watching host', [timedRemote.chip.textContent, timedRemote.S.log.length], ['−0:01', 0]);
   const mover = screen(), flags = [];
-  mover.linked = true; mover.party = { draft: m => flags.push(plain(m)) };
+  mover.linked = true; mover.party = { ready: true, seated: true, draft: m => flags.push(plain(m)) };
   mover.sendDraft();
   mover.draft = row(7, 7, 'cat'); mover.sendDraft(); mover.sendDraft();
   mover.draft = []; mover.sendDraft();
   check('only first placement and final recall send draft activity', flags,
     [{ id: 'game', n: 0, placing: true }, { id: 'game', n: 0, placing: false }]);
   const placed = row(7, 7, 'cat');
+  {
+    const c = screen(2, { veto: false });
+    c.linked = true;
+    c.party = { seated: true, ready: false, paused: true, move(n, a) { this.pending = true; this.sent = a; return n === 0; } };
+    check('screen: a host pause is visible on the guest’s turn, and the guest can still build a word',
+      [c.linkLine().includes(t('net.hostAway')), c.canMove()], [true, true]);
+    c.draft = placed.map((tile, slot) => ({ ...tile, slot }));
+    c.act({ type: 'place', placed });
+    c.paintDock();
+    check('screen: a queued word stays on the board without updating the score, log or rack',
+      [c.draft.length, c.S.log.length, c.S.racks[0].join(''), c.recorded, c.dock.innerHTML, c.linkLine().includes(t('net.waitingForHost'))],
+      [3, 0, 'caters?', 0, '', true]);
+    c.party.pending = false;
+    c.moveNotice = 'net.rejected';
+    check('screen: the rejection stays visible and leaves the draft editable',
+      [c.linkLine().includes(t('net.rejected')), c.draft.length, c.canMove()], [true, 3, true]);
+    c.party.paused = false;
+    c.party.ready = true;
+    c.moveNotice = '';
+    c.act(c.party.sent, true);
+    check('screen: applying the authoritative move settles the word once',
+      [c.draft.length, c.S.log.length, c.S.moves.at(-1).kind, c.recorded], [0, 1, 'play', 1]);
+  }
   {
     const c = screen(2, { veto: false });
     c.S.cells[6 * 15 + 7] = { ch: 'x', by: 1 };
@@ -1222,7 +1274,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     const html = c.boardInner(c.S, { draft, badWords: result.bad });
     const marked = [...html.matchAll(/<b class="([^"]*)" data-i="(\d+)"/g)]
       .filter(m => m[1].split(' ').includes('bad')).map(m => +m[2]).sort((a, b) => a - b);
-    check('multiple wrong words: existing and new cells marked, valid-only cell spared', marked, [97, 99, 112, 114]);
+    check('multiple wrong words: only new cells in rejected words get marked', marked, [112, 114]);
     check('multiple wrong words: correcting the draft clears marks', c.boardInner(c.S, { draft }).includes(' bad'), false);
     const played = apply({ ...c.S, rules: { ...c.S.rules, check: 'challenge' } }, { type: 'place', placed: draft }, () => true);
     c.S = apply(played, { type: 'challenge' }, w => w === 'cat');
@@ -1307,7 +1359,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
   check('screen: a shared voter loses buttons but keeps their logged status', [multi.voteEl.innerHTML.includes('data-voter="1"'), multi.voteEl.innerHTML.includes(t('tiles.veto.voted')), multi.voteEl.innerHTML.includes('data-voter="2"')], [false, false, true]);
   const guest = screen(3), proposals = [];
   guest.linked = true; guest.linkMe = guest.solo = 1;
-  guest.party = { propose: (...a) => proposals.push(plain(a)), flush() {} };
+  guest.party = { ready: true, propose: (...a) => proposals.push(plain(a)) };
   guest.act({ type: 'place', placed, ms: 120 }, true);
   check('screen: a linked voter retains only their own rack', guest.shown, 1);
   const before = JSON.stringify(guest.S);
@@ -1360,7 +1412,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
         t, esc, LANG_NAMES, playerIcon: () => '<svg></svg>', botLevelIcon, TILE_SETUP_ICONS: { dice: '<svg></svg>', addPlayer: '<svg></svg>' }, levelKey: T.levelKey, fullBag, settings: { lang, newGame: {}, tilesRate: false }, on: b => b ? 'on' : '', DOT: ' · ', LIST_OF: { tiles: '' },
         remembered: () => ({ board: kind === 'friends' ? 'bonus' : 'classic', players: cpus.map((cpu, p) => ({ name: kind === 'friends' ? `Player ${p + 1}` : '', cpu })), first: 0, rules: { rating: false, veto: true } }),
         nameOf: (_, p) => `P${p + 1}`, topbar: () => '', modeTag: () => '', screenTitle: () => '', howTo: () => '', nameField: () => '',
-        tileSeg: () => '', bonusSeg: () => '', boardStyleSeg: () => '', fitAll() {}, saveSettings() {}, remember() {},
+        tileSeg: () => '', bonusSeg: () => '', bonusMarksSeg: () => '', boardStyleSeg: () => '', boardFrameSeg: () => '', fitAll() {}, saveSettings() {}, remember() {},
         loadTileWords: async () => ({ tag: 1 }), tilesGame: o => { ctx.created = o; return newGame(o); }, newGame: o => ({ ...o, id: 'new' }),
         typedName: () => '', netKinds: () => ['web'], location: { replace() {} }, hostKind: kind === 'online' ? 'web' : null };
       runInNewContext(code + '\ntilesNewScreen(root, null, () => {}, hostKind);', ctx);
@@ -1378,6 +1430,9 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       }
       if (kind === 'alone') {
         const hints = root.querySelector('#hints');
+        check(`${lang}: Hints and Undo put Off before On`,
+          [hints.innerHTML, assists.innerHTML].map(html => [...html.matchAll(/data-hints="(true|false)"|data-rule="undo" data-v="(true|false)"/g)]
+            .map(m => m[1] || m[2])), [['false', 'true'], ['false', 'true']]);
         hints.fire({ hints: 'true' });
         check(`${lang}: enabling hints shows the practice warning`, [root.querySelector('.help-warn').hidden, root.querySelector('.help-warn span').textContent], [false, t('help.setupPractice')]);
         hints.fire({ hints: 'false' });
@@ -1482,8 +1537,15 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       for (const w of ['yoni', 'niebandżulskimi', 'odsztafirujże', 'buławinkowca']) {
         check(`pl: strange form ${w} absent`, has(familiar, w), false);
       }
-      // Valid inflections of known kota/trio: deliberately retained by lemma policy.
+      // Valid inflections of known kota/trio, excluded by the manual list.
       for (const w of ['kotą', 'triu']) check(`pl: odd form ${w} blocked by hand`, has(familiar, w), false);
+      for (const w of ['bylem', 'iunctim', 'fackelzugów', 'pss', 'europą', 'gnypka', 'żydłaków']) {
+        check(`pl: reviewed form ${w} only in the full graph`, [has(full, w), has(familiar, w)], [true, false]);
+      }
+      for (const w of ['byłem', 'dokonujecie', 'indie', 'ups', 'phishingowy', 'wronka', 'gimbazy']) {
+        check(`pl: review kept ${w} familiar`, has(familiar, w), true);
+      }
+      check('pl: dokonywujecie still outside familiar', has(familiar, 'dokonywujecie'), false);
     }
     const valid = w => has(familiar, w);
     const best = hint(host, familiar);

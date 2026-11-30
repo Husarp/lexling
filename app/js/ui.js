@@ -20,7 +20,7 @@ export const UI_ICONS = {
   playTime: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
   online: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 21a8 8 0 0 0-16 0"/><circle cx="10" cy="8" r="5"/><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/></svg>',
   about: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
-  saveExit: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" ><path d="M6 3h10l4 4v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 3v5h7V3M7 21v-7h10v7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  saveExit: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" ><path d="M5 19V5l9-2v18l-9-2ZM14 5h5v14h-5M11 12h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   giveUp: '<svg class="app-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 5c3-2 6 2 9 0s4-1 5 0v8c-1-1-2-2-5 0s-6 2-9 0"/></svg>',
   hint: '<svg class="app-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>',
   enter: '<svg class="app-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 4v7a4 4 0 0 1-4 4H4"/><path d="m9 10-5 5 5 5"/></svg>',
@@ -102,7 +102,7 @@ document.addEventListener('lexling:save-evicted', () => {
 
 // A game's name in its top bar (owner, 2026-09-26: "Name (Game 12)"): a long name gives way, its number always shows.
 export const practiceBadge = (g, archived = false) => (archived ? !g.practice : counts(g)) ? '' : `<span class="practice-badge">${t('practice')}</span>`;
-export const gameTitle = (g, archived = false) => `<span class="eyebrow gname">${GLYPH[g.mode ?? 'guess']}<span class="nm">${esc(g.name || gameName(g))}</span>${
+export const gameTitle = (g, archived = false) => `<span class="eyebrow gname"><span class="nm">${esc(g.name || gameName(g))}</span>${
   g.name ? `<span class="no">(${t('games.defaultName', { n: g.auto ?? 1 })})</span>` : ''}</span>` + practiceBadge(g, archived);
 
 // A word's meaning (owner, 2026-09-26: no dictionary inside the app - too big - "open the browser with the word"): sjp.pl
@@ -136,8 +136,11 @@ document.addEventListener('pointerdown', e => { if (e.target.closest?.('.mw')) e
 // is open (a game would otherwise type into itself, and Esc would leave the screen).
 const GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
 export const gearButton = (cls = '') => `<button class="btn btn-ghost gs-open${cls ? ' ' + cls : ''}" type="button" aria-label="${t('set.title')}" title="${t('set.title')}">${GEAR}</button>`;
-// `extra` = the game's own settings, [[key, label, help]] - a switch - or [key, label, help, [[value, text], ...]] - a
-// choice; `onChange()` repaints what they change.
+export const saveExitButton = mode => `<a class="btn btn-ghost save-exit" href="#/games/${mode}">${UI_ICONS.saveExit}<span>${t('game.saveExit')}</span></a>`;
+export const optionsFooter = () => `<footer class="op-foot">
+  <button class="btn btn-outline op-how" type="button" data-guide>${UI_ICONS.howTo}<span>${t('howto.title')}</span></button>
+  <button class="btn btn-outline btn-danger op-quit" type="button" data-confirm-label>${UI_ICONS.giveUp}<span class="give-up-label"><span class="give-up-idle">${t('game.giveUp')}</span><span class="give-up-sure">${t('sure')}</span></span></button>
+</footer>`;
 // A tap that did something: the button's frame flashes in the theme colour for a moment (owner, 2026-09-26 - a hint
 // was given). A touch screen has no hover to show it.
 export function flashTap(el) {
@@ -148,16 +151,17 @@ export function flashTap(el) {
   clearTimeout(el.flashTimer);
   el.flashTimer = setTimeout(() => el.classList.remove('tap-flash'), 500);
 }
-export function wireGear(root, mode, extra = [], onChange = () => {}) {
+export function wireGear(root, mode, { extra = [], onChange, onGiveUp } = {}) {
   const items = [['sound', t('set.sound'), t('set.soundDesc')],
     // the same theme choice inside every game (owner, 2026-11-14)
     ['theme', t('set.theme'), '', ['dark', 'light', 'system'].map(v => [v, t('theme.' + v)])], ...extra];
   const screen = root.firstElementChild;
   const openSettings = (returning = false) => {
     const { dlg, close } = openDialog(t('set.title'),
-      `<button class="btn gs-guide" type="button"><span>${t('howto.title')}</span><span class="arrow" aria-hidden="true">›</span></button>${settingRows(items)}`);
+      `${settingRows(items)}${optionsFooter()}`);
     wireSettingRows(dlg, onChange);
-    const guide = dlg.querySelector('.gs-guide');
+    confirmClick(dlg.querySelector('.op-quit'), () => { close(); onGiveUp(); });
+    const guide = dlg.querySelector('.op-how');
     if (returning) guide.focus();
     // The guide replaces Settings and returns to it over the same draft (owner, 2026-11-26).
     guide.addEventListener('click', () => {
@@ -174,7 +178,7 @@ export function openDialog(title, body, { icon = '', showClose = true } = {}) {
   const dlg = document.createElement('dialog');
   dlg.className = 'card game-settings';
   dlg.innerHTML = `<div class="gs-head"><span class="eyebrow">${icon}${title}</span>${showClose
-    ? `<button class="btn btn-ghost gs-close" type="button" aria-label="${t('tiles.close')}">✕</button>` : ''}</div>${body}`;
+    ? `<button class="btn btn-ghost gs-close" type="button" aria-label="${t('tiles.close')}">${UI_ICONS.close}</button>` : ''}</div>${body}`;
   const keys = e => {
     e.stopPropagation();
     if (e.key === 'Escape') { e.preventDefault(); close(); }
@@ -328,18 +332,24 @@ export const TILE = { green: 'hit', yellow: 'near', grey: 'miss' };
 export const squares = (marks, size, letters = []) => `<span class="mt-row" aria-hidden="true">${marks.map((mark, i) =>
   `<i class="mt ${mark}"${size ? ` style="--s:${size}px"` : ''}>${letters[i] ?? ''}</i>`).join('')}</span>`;
 
-// Accent colour ("theme colour"): the design's orange, or one of these. --accent-hover is the same
-// colour darkened, --accent-soft the same colour at 16 %, so one pick restyles every accented thing.
+// The four newer accents have a lighter variant for dark surfaces and a subtler tint for accent text.
 export const ACCENTS = { orange: '#DB5126', red: '#E03131', amber: '#E8A317', green: '#2BA84A',
-  teal: '#12A5A5', blue: '#3B7DD8', violet: '#7C5CD6', pink: '#D6459B' };
+  teal: '#12A5A5', blue: '#3B7DD8', violet: '#7C5CD6', pink: '#D6459B',
+  slate: '#49566A', copper: '#943E29', olive: '#4C641F', plum: '#743664' };
+export const DARK_ACCENTS = { slate: '#B6C3D4', copper: '#FFAE92', olive: '#C6D987', plum: '#F0AED9' };
 
 export function applyAccent() {
-  const hex = ACCENTS[settings.accent] || ACCENTS.orange;
+  const { dataset, style } = document.documentElement;
+  const name = Object.hasOwn(ACCENTS, settings.accent) ? settings.accent : 'orange';
+  const darkVariant = DARK_ACCENTS[name];
+  const dark = dataset.theme === 'dark' && darkVariant;
+  const hex = dark || ACCENTS[name];
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-  const style = document.documentElement.style;
+  const hover = [r, g, b].map(c => Math.round(dark ? c + (255 - c) * .22 : c * .78));
   style.setProperty('--accent', hex);
-  style.setProperty('--accent-hover', `rgb(${[r, g, b].map(c => Math.round(c * 0.78)).join(',')})`);
-  style.setProperty('--accent-soft', `rgba(${r},${g},${b},.16)`);
+  style.setProperty('--accent-hover', `rgb(${hover.join(',')})`);
+  style.setProperty('--on-accent', dark ? '#000000' : '#FFFFFF');
+  style.setProperty('--accent-soft', `rgba(${r},${g},${b},${darkVariant ? .08 : .16})`);
 }
 
 // Fill colour follows closeness continuously along the design's four ramp tokens (cold → warm → mid → hot).
@@ -367,6 +377,11 @@ export function confirmClick(btn, action, refit, iconOnly = false) {
     if (btn.dataset.armed) return action();
     const label = btn.innerHTML;
     btn.dataset.armed = '1';
+    // Both labels already take up space, so arming only changes which one is visible.
+    if (btn.dataset.confirmLabel !== undefined) {
+      setTimeout(() => { delete btn.dataset.armed; }, 3000);
+      return;
+    }
     const aria = btn.getAttribute('aria-label'), title = btn.getAttribute('title');
     if (iconOnly) {
       btn.setAttribute('aria-label', t('sure'));
@@ -393,6 +408,7 @@ export function applyTheme() {
   document.documentElement.dataset.palette = palette;
   document.documentElement.style.backgroundColor = PALETTES[palette][theme];
   document.querySelector('meta[name=theme-color]').content = PALETTES[palette][theme];
+  applyAccent();
 }
 systemLight.addEventListener('change', applyTheme);
 

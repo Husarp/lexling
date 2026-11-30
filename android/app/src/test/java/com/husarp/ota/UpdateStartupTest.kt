@@ -3,13 +3,18 @@ package com.husarp.ota
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkInfo
 import android.os.Looper
 import com.husarp.lexling.R
 import com.husarp.ota.core.BundleFile
+import com.husarp.ota.core.CheckChannel
+import com.husarp.ota.core.CheckException
 import com.husarp.ota.core.Engine
 import com.husarp.ota.core.EventLog
+import com.husarp.ota.core.HttpStatusException
 import com.husarp.ota.core.Manifest
 import com.husarp.ota.core.ManifestVerifier
+import com.husarp.ota.core.Transport
 import com.husarp.ota.core.atomicWrite
 import com.husarp.ota.core.json
 import java.io.IOException
@@ -23,6 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetworkInfo
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
@@ -78,11 +84,48 @@ class UpdateStartupTest {
 
         assertFalse(updater.lastCheckSucceeded)
         assertFalse(updater.shell.lastCheckSucceeded)
-        assertTrue(updater.checks.hasError())
+        assertFalse(updater.checks.hasError())
         assertTrue(notified)
         val logs = updater.engine.log.read()
         assertTrue(logs.contains("native notice failed"))
         assertTrue(logs.contains("web listener failed"))
+    }
+
+    @Test fun staleReminderSurvivesRecreationAndResetsOnAnySuccessfulChannelCheck() {
+        val log = EventLog(tmp.newFile())
+        val connectivity = shadowOf(app.getSystemService(ConnectivityManager::class.java))
+        val first = 100L
+        val month = TimeUnit.DAYS.toMillis(30)
+        var now = first
+        fun checks() = UpdateChecks(app, log, { now }) {}
+        val tracker = checks()
+        val url = "https://github.com/Husarp/lexling/releases/download/shell-channel/shell.json"
+        val unpublished = Transport { _, _ -> throw HttpStatusException(404) }
+
+        connectivity.setActiveNetworkInfo(null)
+        assertThrows(CheckException::class.java) {
+            tracker.fetch(CheckChannel.SHELL, url, unpublished, manual = true) { it }
+        }
+        assertFalse(tracker.hasError())
+        assertNull(tracker.claim())
+        now += month
+        assertFalse(tracker.snapshot().getBoolean("stalePending"))
+        assertNull(tracker.claimStaleNotice())
+        now++
+        assertTrue(tracker.snapshot().getBoolean("stalePending"))
+        assertEquals(first, tracker.claimStaleNotice())
+        val reopened = checks()
+        assertNull(reopened.claimStaleNotice())
+
+        connectivity.setActiveNetworkInfo(ShadowNetworkInfo.newInstance(
+            NetworkInfo.DetailedState.CONNECTED, ConnectivityManager.TYPE_WIFI, 0, true, NetworkInfo.State.CONNECTED))
+        assertNull(reopened.fetch(CheckChannel.SHELL, url, unpublished) { it })
+        assertEquals(now, reopened.snapshot().getJSONObject("shell").getLong("lastSuccessAt"))
+        assertFalse(reopened.snapshot().getBoolean("stalePending"))
+        val success = now
+        now += month + 1
+        assertEquals(success, reopened.claimStaleNotice())
+        assertNull(tracker.claimStaleNotice())
     }
 
     @Test fun polishUpdateStringsAcceptTheArgumentsPassedByNativeCode() {

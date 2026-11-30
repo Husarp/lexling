@@ -205,7 +205,7 @@ class ShellUpdater(private val context: Context, private val engine: Engine,
         } finally {
             val requested = requestedDownload
             if (consent && downloadOnly && requested != null) {
-                if (ready?.versionCode != requested.versionCode) status = "Download failed: $status"
+                if (ready?.versionCode != requested.versionCode && status != CheckFailure.OFFLINE.message) status = "Download failed: $status"
                 requestedDownload = null
             }
             downloading=false; downloadingTarget=null; transfer=null

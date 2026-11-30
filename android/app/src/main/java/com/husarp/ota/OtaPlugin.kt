@@ -60,13 +60,18 @@ class OtaPlugin : Plugin() {
         updater.setSafeToInterrupt(safe); call.resolve()
     }
     @PluginMethod fun appReady(call: PluginCall) {
-        val accepted=updater.ready(call.getString("version") ?: "",call.getString("token") ?: "", call.getBoolean("checkNotices") == true)
+        val accepted=updater.ready(call.getString("version") ?: "",call.getString("token") ?: "",
+            call.getBoolean("checkNotices") == true, call.getBoolean("staleCheckNotice") == true)
         if (accepted) (context.applicationContext as OtaApplication).startupCrashGuard.ready()
         call.resolve(JSObject().put("accepted",accepted))
     }
     @PluginMethod fun claimCheckNotice(call: PluginCall) {
-        val notice = if (updater.foreground && updater.webCheckNotices() == true && call.getString("token") == updater.launch.token)
-            updater.checks.claim() else null
+        val allowed = updater.foreground && updater.webCheckNotices() == true && call.getString("token") == updater.launch.token
+        if (call.getBoolean("stale") == true) {
+            call.resolve(JSObject().put("staleSince", if (allowed && updater.webStaleCheckNotices()) updater.claimStaleCheckNotice() else null))
+            return
+        }
+        val notice = if (allowed) updater.checks.claim() else null
         call.resolve(JSObject().put("message", notice?.failure?.message).put("code", notice?.failure?.name))
     }
     @PluginMethod fun check(call: PluginCall) { updater.retryChecks(); call.resolve() }

@@ -14,7 +14,7 @@ class StateTest {
             val h=Harness(); h.pending("1.0.1")
             assertEquals(mode,"1.0.1",h.engine.coldStart().version)
             assertEquals("1.0.1",h.engine.coldStart().version)
-            val back=h.engine.coldStart(); assertEquals("1.0.0",back.version)
+            val back=h.engine.coldStart(); assertEquals("1.0.0",back.version); assertTrue(back.fallback)
             assertTrue(back.notice!!.contains("didn't start")); assertTrue(h.engine.snapshot().failed.contains("1.0.1"))
             assertFalse(File(h.engine.bundles,"1.0.1").exists()); assertEquals("1.0.0",h.engine.coldStart().version)
         }
@@ -87,7 +87,11 @@ class StateTest {
         val h=Harness(); h.good("1.0.1"); h.engine.reset(); assertEquals("1.0.0",h.engine.coldStart().version); assertEquals(0,h.engine.bundles.listFiles()!!.size); assertTrue(h.engine.snapshot().failed.isEmpty())
     }
     @Test fun corruptStateFailsSafe() {
-        val h=Harness(); File(h.root,"state.json").writeText("{broken"); assertEquals("1.0.0",Harness(h.root).engine.coldStart().version)
+        val h=Harness(); File(h.root,"state.json").writeText("{broken")
+        val restarted = Harness(h.root).engine
+        val launch = restarted.coldStart()
+        assertEquals("1.0.0", launch.version); assertTrue(launch.fallback)
+        assertFalse(restarted.coldStart().fallback)
     }
     @Test fun interruptedTempStateDoesNotReplaceDurablePointer() {
         val h=Harness(); h.engine.coldStart(); File(h.root,"state.json.tmp").writeText("broken"); assertEquals("1.0.0",Harness(h.root).engine.coldStart().version)
@@ -107,7 +111,8 @@ class StateTest {
     @Test fun inabilityToPersistTrialStartsUsesEmbeddedWithoutDeletingGoodBundles() {
         val h=Harness(); h.engine.coldStart(); h.pending("1.0.1")
         val file=File(h.root,"state.json"); file.delete(); file.mkdirs(); File(file,"prevent-replace").writeText("x")
-        assertEquals("1.0.0",h.engine.coldStart().version)
+        val launch = h.engine.coldStart()
+        assertEquals("1.0.0", launch.version); assertTrue(launch.fallback)
         assertTrue(File(h.engine.bundles,"1.0.1").exists()); assertFalse(h.engine.snapshot().trial)
     }
 }

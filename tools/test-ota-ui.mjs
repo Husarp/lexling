@@ -169,6 +169,15 @@ test('check status prefers failure codes and uses attempt timestamps when suppli
   assert.equal(checkStatus({ ...base, updateChecks: { web: { lastSuccessAt: 10 } } }).kind, 'upToDate');
 });
 
+test('an offline attempt from an older Android shell leaves the last successful check visible', () => {
+  const web = { code: 'OFFLINE', lastAttemptAt: 20, lastSuccessAt: 10 };
+  const shell = { lastAttemptAt: 10, lastSuccessAt: 10 };
+  assert.deepEqual(checkStatus({ ...base, updateChecks: { web, shell, failed: true } }, 25),
+    { kind: 'upToDate', last: 10 });
+  assert.deepEqual(checkStatus({ ...base, updateChecks: { web: { ...web, lastSuccessAt: 0 }, failed: true } }, 25),
+    { kind: 'neverChecked', last: 0 });
+});
+
 test('a successful check with neither manifest available clears the blocked status', async () => {
   const game = await boot({ snapshot: { updateChecks: { failed: true, web: { code: 'NOT_FOUND', lastAttemptAt: 10 } } } });
   await game.ready();
@@ -247,6 +256,42 @@ test('installer updates stay hidden until eligible, manually checked, or delay i
   } finally { Date.now = realNow; Object.assign(settings, saved); }
 });
 
+test('legacy update reminder waits 30 days, stays dismissed across restarts, and resets on success', async () => {
+  const game = await boot({ platform: 'web' });
+  const first = await import('../app/js/update.js?stale-first');
+  const { settings } = store;
+  const saved = { ...settings };
+  const realNow = Date.now, month = 30 * 24 * 60 * 60000;
+  let now = realNow(), online = false;
+  Object.defineProperty(navigator, 'onLine', { get: () => online });
+  try {
+    Date.now = () => now;
+    Object.assign(settings, { lastCheck: 0, updateCheckSince: 0, updateReminderShown: false, updateCheck: true });
+    assert.equal(await first.checkUpdate(), false);
+    assert.equal(first.updateReminderShown(), false);
+    now += month;
+    assert.equal(await first.checkUpdate(), false);
+    assert.equal(first.updateReminderShown(), false);
+    now++;
+    assert.equal(await first.checkUpdate(), false);
+    assert.equal(first.updateReminderShown(), true);
+    assert.equal(JSON.parse(game.window.localStorage.getItem('wg.settings')).updateReminderShown, true);
+    first.closeUpdateReminder();
+    assert.equal(first.updateReminderShown(), false);
+    const restarted = await import('../app/js/update.js?stale-restart');
+    assert.equal(await restarted.checkUpdate(), false);
+    assert.equal(restarted.updateReminderShown(), false);
+    online = true;
+    assert.equal(await restarted.checkUpdate(), true);
+    assert.equal(settings.lastCheck, now);
+    assert.equal(settings.updateReminderShown, false);
+    online = false;
+    now += month + 1;
+    assert.equal(await restarted.checkUpdate(), false);
+    assert.equal(restarted.updateReminderShown(), true);
+  } finally { Date.now = realNow; Object.assign(settings, saved); }
+});
+
 for (const platform of ['web', 'ios', 'windows']) {
   test(platform + ' never calls OTA even if a plugin with that name exists', async () => {
     const game = await boot({ platform, snapshot: { available } });
@@ -269,7 +314,7 @@ test('appReady follows all listeners, data-ready, then two animation frames', as
   assert.equal(game.calls('info').length, 0);
   assert.equal(game.calls('appReady').length, 0);
   await game.frame();
-  assert.deepEqual(game.calls('appReady'), [[{ version: VERSION, token: base.token, checkNotices: true }]]);
+  assert.deepEqual(game.calls('appReady'), [[{ version: VERSION, token: base.token, checkNotices: true, staleCheckNotice: true }]]);
   assert.ok(game.log.findIndex(([name]) => name === 'getState') > game.log.findIndex(([name]) => name === 'appReady'));
   assert.deepEqual(game.intervals.map(({ ms }) => ms), [1000]);
 });
@@ -490,6 +535,35 @@ test('check failures are claimed once while visible and Retry checks again', asy
   assert.equal(reloaded.calls('claimCheckNotice').length, 0);
 });
 
+test('the Android reminder uses its own native claim and can recur after a successful check', async () => {
+  const checks = { stalePending: true, staleSince: 100 };
+  const game = await boot({ hash: '#/game/123', snapshot: { updateChecks: checks }, session: { 'lx.ota.checkClaimed': '1' },
+    overrides: { claimCheckNotice: () => { checks.stalePending = false; return { staleSince: checks.staleSince }; } } });
+  await game.ready();
+  assert.equal(game.calls('claimCheckNotice').length, 0);
+  await game.navigate('#/');
+  assert.deepEqual(game.calls('claimCheckNotice'), [[{ token: base.token, stale: true }]]);
+  assert.equal(game.get('.ota-banner').dataset.notice, 'stale');
+  assert.match(game.get('.ota-banner').textContent, /Lexling hasn't checked for updates in a long time/);
+  game.click('.ota-banner [data-ota-action=dismiss]');
+  await game.emit();
+  assert.equal(game.get('.ota-banner').hidden, true);
+  Object.assign(checks, { staleSince: 0 });
+  await game.emit();
+  Object.assign(checks, { staleSince: 200, stalePending: true });
+  await game.emit();
+  assert.equal(game.calls('claimCheckNotice').length, 2);
+  assert.equal(game.get('.ota-banner').hidden, false);
+});
+
+test('an older Android shell cannot show an offline check notice', async () => {
+  const game = await boot({ snapshot: { updateChecks: { noticePending: true } },
+    overrides: { claimCheckNotice: () => ({ code: 'OFFLINE' }) } });
+  await game.ready();
+  assert.equal(game.calls('claimCheckNotice').length, 1);
+  assert.equal(game.get('.ota-banner'), null);
+});
+
 test('visible polling and event hints leave a hidden WebView alone', async () => {
   const game = await boot();
   await game.ready();
@@ -509,7 +583,7 @@ test('Settings renders native fields and sends partials without losing an in-fli
   const game = await boot({ hash: '#/settings', snapshot: {
     updateSettings: { ...prefs, updateNotifications: false }, staged: readyWeb,
     webTimestamps: { publishedAt: 1000, availableAt: 2000, downloadedAt: 3000, installedAt: 4000 },
-    updateChecks: { web: { code: 'OFFLINE', lastAttemptAt: 5000 } },
+    updateChecks: { web: { code: 'OFFLINE', lastAttemptAt: 5000, lastSuccessAt: 4000 } },
   }, overrides: { setUpdateSettings: () => save.promise } });
   await game.ready();
   const host = game.get('#root');
@@ -523,7 +597,7 @@ test('Settings renders native fields and sends partials without losing an in-fli
   assert.deepEqual([...host.querySelectorAll('h3')].map(heading => heading.textContent),
     ['Automatic updates', 'Downloads and checks', 'Installed versions', 'Support']);
   assert.equal(host.querySelectorAll('select').length, 3);
-  assert.equal(get('[data-ota-check]').textContent, 'No internet connection');
+  assert.equal(get('[data-ota-check]').textContent, 'Update available for Lexling ' + update);
   assert.match(get('[data-ota-check-time]').textContent, /^Last checked /);
   assert.match(get('[data-ota-versions]').textContent, /Published.*Available on this phone.*Downloaded.*Installed/);
   const mobile = get('[data-ota-field=mobileLimitMb] select');

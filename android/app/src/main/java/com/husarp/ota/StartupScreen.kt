@@ -1,5 +1,8 @@
 package com.husarp.ota
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
@@ -10,6 +13,9 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -29,7 +35,7 @@ import com.husarp.ota.core.UpdateActivation
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-internal class StartupScreen(context: Context) : FrameLayout(context) {
+internal class StartupScreen(context: Context, private val onHidden: () -> Unit = {}) : FrameLayout(context) {
     private val Int.dp get() = (this * resources.displayMetrics.density).roundToInt()
     private val scattered = Random.nextBoolean()
     private var art: Bitmap? = null
@@ -38,6 +44,17 @@ internal class StartupScreen(context: Context) : FrameLayout(context) {
     private val artPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val fade = Paint()
     private var bottomInset = 0
+    private val handler = Handler(Looper.getMainLooper())
+    private var firstDrawAt = 0L
+    private var finishing = false
+    private var keepMinimum = false
+    private var fillAnimator: ValueAnimator? = null
+    private var hidePosted = false
+    private val hide = Runnable {
+        cancelDismissal()
+        visibility = GONE
+        onHidden()
+    }
     private val wordmark = startupAsset("wordmark font") { resources.getFont(R.font.lexling_wordmark) }
     private val progressSkin = startupAsset("progress drawable") { context.getDrawable(R.drawable.startup_progress) }
 
@@ -152,6 +169,69 @@ internal class StartupScreen(context: Context) : FrameLayout(context) {
         if (drawn == null) usePlainScreen()
     }
 
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (firstDrawAt == 0L) firstDrawAt = SystemClock.uptimeMillis()
+        // Let a frame draw the full bar before hiding the overlay.
+        if (finishing && fillAnimator == null && !hidePosted) scheduleHide()
+    }
+
+    private fun scheduleHide() {
+        hidePosted = true
+        handler.removeCallbacks(hide)
+        if (keepMinimum && art != null) handler.postAtTime(hide, firstDrawAt + 1_000L)
+        else handler.post(hide)
+    }
+
+    fun dismiss(keepMinimum: Boolean) {
+        if (visibility != VISIBLE) return
+        if (finishing) {
+            if (this.keepMinimum && !keepMinimum) {
+                this.keepMinimum = false
+                if (hidePosted) scheduleHide()
+            }
+            return
+        }
+        finishing = true
+        this.keepMinimum = keepMinimum
+        val percent = if (bar.isIndeterminate) 0 else (100f * bar.progress / bar.max).roundToInt()
+        bar.isIndeterminate = false
+        bar.max = 100
+        bar.progress = percent
+        if (percent == bar.max || !ValueAnimator.areAnimatorsEnabled()) {
+            finishFill()
+            return
+        }
+        fillAnimator = ValueAnimator.ofInt(percent, bar.max).apply {
+            duration = 275L
+            addUpdateListener { bar.progress = it.animatedValue as Int }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) { finishFill() }
+            })
+        }
+        fillAnimator?.start()
+    }
+
+    private fun finishFill() {
+        fillAnimator = null
+        bar.progress = bar.max
+        invalidate()
+    }
+
+    private fun cancelDismissal() {
+        fillAnimator?.removeAllListeners()
+        fillAnimator?.cancel()
+        fillAnimator = null
+        handler.removeCallbacks(hide)
+        hidePosted = false
+        finishing = false
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelDismissal()
+        super.onDetachedFromWindow()
+    }
+
     private fun usePlainScreen() {
         art = null
         fade.shader = null
@@ -171,6 +251,8 @@ internal class StartupScreen(context: Context) : FrameLayout(context) {
     }
 
     fun show(version: String, step: String, work: UpdateActivation.Progress? = null) {
+        if (finishing) cancelDismissal()
+        if (visibility != VISIBLE) firstDrawAt = 0L
         val appName = context.getString(R.string.app_name)
         name.contentDescription = if (work == null) "$appName. $step" else appName
         status.visibility = if (work != null || (triedArtwork && art == null)) VISIBLE else GONE

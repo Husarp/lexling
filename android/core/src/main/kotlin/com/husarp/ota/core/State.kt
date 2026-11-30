@@ -28,18 +28,23 @@ class EventLog(private val file: File) {
 
 data class RollbackNotice(val from: String, val to: String, val reason: String)
 data class UpdatedNotice(val from: String, val to: String, val notes: String)
-data class Launch(val version: String, val token: String, val notice: String?)
+data class Launch(val version: String, val token: String, val notice: String?, val fallback: Boolean = false)
 class Engine(val root: File, val embedded: Manifest, private val shellApi: Int, val log: EventLog, private val shellCode: Long = 0) {
     val dates = UpdateDateStore(File(root, "update-dates.json"))
     private val stateFile = File(root, "state.json")
     val bundles = File(root, "bundles")
     private val fingerprint = "$shellApi:${embedded.version}"
+    private var unreadableState = false
     private var state: State = try {
         if (stateFile.exists()) json.fromJson(stateFile.readText(), State::class.java).also {
             versionParts(it.current); it.previous?.let(::versionParts); it.pending?.let(::versionParts)
             require(it.trialStarts >= 0); it.failed.forEach(::versionParts); it.blocked.forEach(::versionParts)
         } else State(shell = fingerprint, current = embedded.version)
-    } catch (e: Exception) { log.add("State unreadable; emergency embedded fallback: ${e.message}"); State(shell = fingerprint, current = embedded.version) }
+    } catch (e: Exception) {
+        unreadableState = true
+        log.add("State unreadable; emergency embedded fallback: ${e.message}")
+        State(shell = fingerprint, current = embedded.version)
+    }
     private var token = ""
     private var loaded = embedded.version
     init { root.mkdirs(); bundles.mkdirs() }
@@ -125,14 +130,16 @@ class Engine(val root: File, val embedded: Manifest, private val shellApi: Int, 
         if (activated) onProgress(UpdateActivation.Progress(loaded, UpdateActivation.Step.APPLYING, 2, 2))
         cleanup()
         log.add("Cold start loaded $loaded", (System.nanoTime() - started) / 1_000_000)
-        return Launch(loaded, token, notice)
+        val fallback = unreadableState || state.rolledBack?.to == loaded
+        unreadableState = false
+        return Launch(loaded, token, notice, fallback)
         } catch (e: Exception) {
             // Never run an uncounted trial if its durable start record cannot be written.
             // Leave downloaded files alone; the next process can recover the last durable state.
             state = State(shell = fingerprint, current = embedded.version)
             loaded = embedded.version; token = UUID.randomUUID().toString()
             log.add("Startup storage/state error; emergency embedded fallback: ${e.message}")
-            return Launch(loaded, token, null)
+            return Launch(loaded, token, null, fallback = true)
         }
     }
     private fun checkPendingFiles(pending: Manifest, onProgress: (UpdateActivation.Progress) -> Unit): Boolean {

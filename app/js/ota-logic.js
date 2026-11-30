@@ -128,16 +128,19 @@ export function failureKind(code, message = '') {
 export function checkStatus(state, requestedAt) {
   const checks = state.updateChecks || {};
   const entries = [checks.web, checks.shell].filter(Boolean);
-  const lastAttempt = Math.max(requestedAt || 0, ...entries.map(item => item.lastAttemptAt || item.lastCheckedAt || 0));
+  const visible = entries.filter(item => failureKind(item.code, item.error || '') !== 'offline');
+  const lastAttempt = Math.max(requestedAt || 0, ...visible.map(item => item.lastAttemptAt || item.lastCheckedAt || 0));
   const lastSuccess = Math.max(0, ...entries.map(item => item.lastSuccessAt || 0));
   const last = Math.max(lastAttempt, lastSuccess);
   if (state.status?.startsWith('Checking') || state.shellStatus?.startsWith('Checking') || entries.some(item => item.checking)) {
     return { kind: 'checking', last };
   }
-  const failure = entries.find(item => item.code || item.error);
-  if (failure || checks.failed) {
+  const failure = visible.find(item => item.code || item.error);
+  if (failure || (checks.failed && !entries.length && failureKind(null, checks.summary) !== 'offline')) {
     return { kind: failureKind(failure?.code, failure?.error || checks.summary), last, previousSuccess: lastSuccess > lastAttempt };
   }
   const [found] = offers(state);
-  return found ? { kind: 'available', last, item: found } : { kind: last ? 'upToDate' : 'neverChecked', last };
+  const checked = entries.some(item => item.lastSuccessAt != null) || visible.length !== entries.length
+    ? lastSuccess : last;
+  return found ? { kind: 'available', last: checked, item: found } : { kind: checked ? 'upToDate' : 'neverChecked', last: checked };
 }

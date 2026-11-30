@@ -16,8 +16,19 @@ export const closeRecentUpdate = () => {
 };
 
 const EVERY = 5 * 60000;   // at most every five minutes: GitHub answers 60 unsigned checks an hour
+const REMIND_AFTER = 30 * 24 * 60 * 60000;
 let running = null;
 let manuallyChecked = null;
+let staleCheck = false, reminderVisible = false;
+export function updateReminderShown() {
+  if (!staleCheck || !settings.updateCheck) return false;
+  if (!settings.updateReminderShown) {
+    reminderVisible = settings.updateReminderShown = true;
+    saveSettings();
+  }
+  return reminderVisible;
+}
+export const closeUpdateReminder = () => { reminderVisible = false; };
 const firstSeenAt = version => settings.updateFirstSeen && settings.updateFirstSeen[version];
 function rememberFirstSeen(version, now) {
   if (version && newer(version, VERSION) && !firstSeenAt(version)) {
@@ -34,7 +45,11 @@ export async function checkUpdate(force = false) {
   if (otaActive() || !REPO) return false;
   if (!force && !settings.updateCheck) return false;   // Settings → Check for updates, switched off
   if (!force && Date.now() - (settings.lastCheck || 0) < EVERY) return true;
-  running ??= (async () => {
+  if (!settings.lastCheck && !settings.updateCheckSince) {
+    settings.updateCheckSince = Date.now();
+    saveSettings();
+  }
+  if (!running && navigator.onLine !== false) running = (async () => {
     try {
       const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 10000);   // ~10 s (APP-STANDARDS.md)
       const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' }, signal: stop.signal });
@@ -50,14 +65,18 @@ export async function checkUpdate(force = false) {
       settings.latestPublishedAt = Date.parse(release.published_at) || null;
       settings.latestFiles = { apk: file('.apk'), exe: file('.exe') };
       settings.lastCheck = now;
+      settings.updateReminderShown = staleCheck = reminderVisible = false;
       saveSettings();
       return true;
     } catch { return false; } finally { running = null; }
   })();
-  const checked = await running;
+  const checked = running ? await running : false;
   if (checked) {
     if (force) manuallyChecked = settings.latest;
     emit();
+  } else {
+    staleCheck = Date.now() - (settings.lastCheck || settings.updateCheckSince) > REMIND_AFTER;
+    if (staleCheck) emit();
   }
   return checked;
 }
@@ -99,7 +118,7 @@ export async function getUpdate() {
   if (!P || !url) { openUrl(updateUrl()); return false; }
   if (dl.phase === 'running') return true;
   if (dl.phase === 'done' && dl.version === settings.latest) { await install(true); return true; }   // Install again
-  if (navigator.onLine === false) { dl = { phase: 'failed', why: 'offline' }; emit(); return true; }
+  if (navigator.onLine === false) return true;
   const version = settings.latest;
   try {
     // an earlier one, not needed (0.57.x: a download-service id - cancelled if it never finished)
@@ -143,7 +162,7 @@ document.addEventListener('visibilitychange', () => {
 // and closes, so the installer can replace it (desktop/main.py install_update)
 async function getSetup(api, url) {
   if (dl.phase === 'running') return true;
-  if (navigator.onLine === false) { dl = { phase: 'failed', why: 'offline' }; emit(); return true; }
+  if (navigator.onLine === false) return true;
   dl = { phase: 'running', pct: 0 };
   emit();
   const poll = setInterval(async () => {

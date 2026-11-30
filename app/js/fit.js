@@ -1,6 +1,6 @@
 const LABELS = '.btn, .seg button, .chip, .topbar .mode-tag';
 export const BUTTON_SCALES = [1, 1.15, 1.3, 1.5, 1.75];
-export const TEXT_SCALES = [1, 1.15, 1.3];
+export const TEXT_SCALES = [.85, .9, 1, 1.15, 1.3, 1.5];
 let range;
 
 function labelOverflows(el) {
@@ -66,7 +66,7 @@ function fitScope(scope, fits) {
 
   // Always lay out within the safe viewport. Start at the saved sizes on each screen,
   // then tighten spacing, step down button size, and finally step down text size.
-  // Stop at 100% for either size. Lists can scroll at the chosen sizes. If everything
+  // Stop at the smallest available sizes. Lists can scroll at the chosen sizes. If everything
   // else still needs more room, let the safe viewport (or dialog) scroll too.
   if (fitsWithLabels()) return;
   style.setProperty('--spacing', '.6');

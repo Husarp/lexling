@@ -137,16 +137,18 @@ export function typeLetter(row, sel, ch) {
   return { row: next, sel: null, at };
 }
 
-// Backspace: with a selection it empties that tile and keeps it selected - on an already empty tile it
-// steps back one and empties that. Without a selection it takes the last letter off.
+// Backspace clears a selected letter or moves left from a gap. With the caret after all the letters,
+// it takes the last letter off.
 export function eraseLetter(row, sel) {
   const next = [...row];
   if (sel !== null) {
     if (next[sel]) next[sel] = '';
-    else if (sel > 0) next[--sel] = '';
+    else if (sel > 0) sel--;
     return { row: next, sel };
   }
   const last = next.findLastIndex(Boolean);
+  const gap = next.indexOf('');
+  if (gap >= 0 && gap < last) return { row: next, sel: Math.max(0, gap - 1) };
   if (last >= 0) next[last] = '';
   return { row: next, sel: null };
 }

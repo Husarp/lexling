@@ -36,7 +36,7 @@ for (const lang of ['en', 'pl']) {
   const c = {
     S: { ...newGame({ lang, players: [{}, {}], first: 0, seed: 12 }), racks: [[...'atx'], [...'cat']] },
     shown: 0, solo: 0, mode: 'play', draft: [], stashedDraft: null, placedOnce: true, sel: -1, msg: null,
-    myTurn: () => c.active && !c.S.vote, active: true, placedOf: () => c.draft,
+    myTurn: () => c.active && !c.S.vote, waitingMove: () => false, active: true, placedOf: () => c.draft,
     placementError, wordsMade, checkMove, isWord: w => w === 'at', canApprove, canExchange,
     t, esc, document, ERR: { line: 'tiles.err.line', gap: 'tiles.err.gap', alone: 'tiles.err.touch', centre: 'tiles.err.centre', single: 'tiles.err.single' },
     moveError: element(), say: element(), dock: element(), reactionLink: null,

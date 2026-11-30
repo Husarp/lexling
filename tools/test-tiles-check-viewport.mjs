@@ -13,24 +13,8 @@ window.innerWidth = 390;
 window.innerHeight = 800;
 const viewport = Object.assign(new window.EventTarget(), { height: 800, offsetTop: 0 });
 window.visualViewport = viewport;
-Object.defineProperty(root, 'clientHeight', { get: () => window.innerHeight - 20 });
 
-let now = 0, nextId = 0;
-const timers = new Map();
-window.setTimeout = (fn, ms) => {
-  timers.set(++nextId, { fn, at: now + ms });
-  return nextId;
-};
-window.clearTimeout = id => timers.delete(id);
-function advance(ms) {
-  now += ms;
-  for (const [id, { fn, at }] of timers) {
-    if (at > now) continue;
-    timers.delete(id);
-    fn();
-  }
-}
-const height = () => root.style.getPropertyValue('--safe-height');
+const lockedHeight = () => root.style.getPropertyValue('--safe-height');
 const resize = px => {
   viewport.height = px;
   viewport.dispatchEvent(new window.Event('resize'));
@@ -72,17 +56,12 @@ try {
   root.querySelector('.tl-bwrap').getBoundingClientRect = () => ({ bottom: 460 });
   assert.equal(document.activeElement, input);
   assert.deepEqual(focusOptions, { preventScroll: true });
-  assert.equal(height(), '780px');
+  assert.equal(panel.querySelector('button[type=submit] svg').outerHTML, root.querySelector('[data-open=check] svg').outerHTML);
 
-  // The visible viewport can shrink with or without a WebView layout resize.
+  // A keyboard that overlaps the board only caps the panel.
   resize(420);
   assert.equal(panel.style.maxHeight, '290px');
-  window.innerHeight = 390;
-  event('resize');
-  resize(390);
-  advance(3000);
-  assert.equal(panel.style.maxHeight, '260px');
-  assert.equal(height(), '780px');
+  assert.equal(lockedHeight(), '');
 
   // Background word data repaints the moves while the check field has focus.
   input.value = 'at';
@@ -100,43 +79,30 @@ try {
   assert.equal(input.selectionStart, 1);
   assert.equal(panel.querySelector('.res'), result);
 
-  // Android Back can leave the input focused and return a shorter viewport while the bar is visible.
-  window.innerHeight = 752;
-  resize(752);
-  advance(2000);
-  assert.equal(height(), '780px');
-  event('ota-window-insets');
-  advance(1000);
-  assert.equal(height(), '780px');
-  window.innerHeight = 800;
+  // Android Back can dismiss the keyboard while the input keeps focus.
   resize(800);
-  advance(2500);
-  assert.equal(height(), '');
   assert.equal(panel.style.maxHeight, '');
+  assert.equal(lockedHeight(), '');
   assert.equal(document.activeElement, input);
 
-  // Older WebViews only send window resize. Closing the panel or leaving the game clears the hold.
+  // Older WebViews only send window resize.
   cleanup();
   delete window.visualViewport;
   cleanup = await tilesGameScreen(root, game.id);
   openCheck();
+  const legacyPanel = root.querySelector('.tl-check-panel');
+  legacyPanel.getBoundingClientRect = () => ({ top: 130 });
+  root.querySelector('.tl-bwrap').getBoundingClientRect = () => ({ bottom: 460 });
   window.innerHeight = 400;
   event('resize');
-  assert.equal(height(), '780px');
-  root.querySelector('.tl-check-panel [data-act=close]').click();
-  window.innerHeight = 765;
-  event('resize');
-  advance(2500);
-  assert.equal(height(), '');
-  window.innerHeight = 800;
-  openCheck();
-  assert.equal(height(), '780px');
+  assert.equal(legacyPanel.style.maxHeight, '270px');
+  assert.equal(lockedHeight(), '');
   cleanup();
   cleanup = null;
-  assert.equal(height(), '');
-  assert.equal(timers.size, 0);
+  event('resize');
+  assert.equal(legacyPanel.style.maxHeight, '');
 } finally {
   if (cleanup) cleanup();
   window.close();
 }
-console.log('4 Tiles check-word cases passed (keyboard resize, repaint, transient navigation bar, legacy resize and cleanup)');
+console.log('4 Tiles check-word cases passed (keyboard resize, repaint, keyboard dismissal, legacy resize and cleanup)');

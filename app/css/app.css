@@ -91,6 +91,7 @@ button:focus-visible,input:focus-visible,summary:focus-visible{outline:none;box-
 .seg{display:flex;gap:4px;padding:4px;background:var(--surface);border:1px solid var(--line-soft);border-radius:14px}
 .seg button{flex:1 1 0;min-width:0;min-height:42px;padding:0 var(--space-3);border-radius:10px;font:600 12px/1 var(--font-body);letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);transition:background var(--dur) var(--ease),color var(--dur) var(--ease)}
 .seg button:hover{color:var(--text)}
+.seg.diff-seg button{flex:1 0 auto;padding:0 5px;white-space:nowrap}
 .seg button.on{background:var(--accent);color:var(--on-accent)}
 .chips{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .chip{min-height:40px;padding:0 var(--space-4);border:1.5px solid var(--line);border-radius:var(--radius-sm);font:500 14px/1 var(--font-body);color:var(--text);transition:border-color var(--dur) var(--ease),background var(--dur) var(--ease)}
@@ -131,7 +132,8 @@ input[type=range]{width:100%;accent-color:var(--accent);height:28px}
 [data-screen=games] .save{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--space-3) var(--space-4);padding:var(--space-4);transition:transform var(--dur) var(--ease),border-color var(--dur) var(--ease)}
 [data-screen=games] .save > div:first-child{flex:1 1 240px;min-width:0}
 [data-screen=games] .save-best,[data-screen=games] .save-last{flex:1 1 100%}
-[data-screen=games] .save:hover{transform:translateY(-3px);border-color:var(--line)}
+[data-screen=games] .save:hover{border-color:var(--line)}
+[data-screen=games][data-game=tiles] .save:hover{transform:translateY(-3px)}
 [data-screen=games] .save-name{font:700 clamp(20px,4vw,24px)/1.1 var(--font-display);letter-spacing:-.01em;overflow-wrap:anywhere}
 [data-screen=games] .save-meta{display:flex;flex-wrap:wrap;gap:0 var(--space-2);font-size:calc(13px * var(--text-scale));color:var(--text-muted);margin-top:var(--space-1)}
 [data-screen=games] .save-best{grid-column:1/-1;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--space-3);font-size:calc(13px * var(--text-scale));color:var(--text-muted)}
@@ -144,7 +146,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:28px}
 .save-icon svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 [data-screen=games] .save-icon[data-armed]{background:var(--error);color:#fff;box-shadow:0 0 0 2px var(--error)}
 [data-screen=games] .empty{padding:clamp(32px,8vw,64px) var(--space-6);display:grid;justify-items:center;text-align:center;gap:var(--space-4)}
-[data-screen=games] .empty .display{font-size:clamp(32px,8vw,56px);color:var(--text-dim)}
+[data-screen=games] .empty .display{font-size:clamp(32px,8vw,56px);color:var(--text)}
 
 /* new-game.html */
 [data-screen=new] .form{display:grid;gap:var(--space-8)}
@@ -224,6 +226,8 @@ input[type=range]{width:100%;accent-color:var(--accent);height:28px}
 @media (max-width:480px){[data-screen=settings] .row .seg{max-width:none}}
 [data-screen=settings] .about{display:grid;gap:var(--space-3);padding:var(--space-5);font-size:calc(14px * var(--text-scale));color:var(--text-muted)}
 [data-screen=settings] .about strong{color:var(--text)}
+.about-sources ul{display:grid;grid-gap:var(--space-2);margin:0 0 var(--space-2);padding-left:1.2em}
+.about-sources a{text-decoration:underline}
 [data-screen=settings] .kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-1) var(--space-4)}
 [data-screen=settings] .kv dt{color:var(--text-dim)}[data-screen=settings] .kv dd{overflow-wrap:anywhere}
 
@@ -262,14 +266,19 @@ input[type=range]{width:100%;accent-color:var(--accent);height:28px}
 .help.err{color:var(--error)}
 .help.ok{color:var(--success)}
 /* theme-colour picker in Settings */
-.swatches{display:flex;flex-wrap:wrap;gap:var(--space-2)}
-.swatches button{width:32px;height:32px;border-radius:var(--radius-pill);background:var(--swatch);border:2px solid transparent;box-shadow:0 0 0 1px var(--line-soft) inset;transition:transform var(--dur) var(--ease)}
-.swatches button:hover{transform:scale(1.12)}
-.swatches button.on{border-color:var(--text);box-shadow:none}
+.swatches{display:grid;grid-template-columns:repeat(6, minmax(0, 1fr));grid-gap:var(--space-1);width:100%;max-width:290px}
+.swatches button{width:100%;max-width:44px;height:44px;background:none;position:relative}
+.swatches button::before{content:"";position:absolute;top:50%;left:50%;width:30px;height:30px;transform:translate(-50%,-50%);border-radius:var(--radius-pill);background:var(--swatch);border:2px solid transparent;box-shadow:0 0 0 1px var(--line-soft) inset;transition:transform var(--dur) var(--ease)}
+[data-theme=dark] .swatches button::before{background:var(--swatch-dark)}
+.swatches button:hover::before{transform:translate(-50%,-50%) scale(1.12)}
+.swatches button.on::before{border-color:var(--text);box-shadow:none}
 /* PL · EN in the menu top bar is the app-language switch */
 /* topbar game name must never push the brand out */
 .topbar .eyebrow{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-screen=games] .save-name .input{font:inherit;min-height:40px;padding:0 var(--space-3)}
+[data-screen=games]:not([data-game=tiles]) .save-name{position:relative}
+[data-screen=games] .save-rename-label{visibility:hidden}
+[data-screen=games]:not([data-game=tiles]) .save-name .input{position:absolute;top:0;left:0;height:100%;min-height:0}
 /* the fills are strong enough now that white needs a little separation on the bright (amber) end */
 [data-screen=game] .guess .word,[data-screen=game] .guess .rank{text-shadow:0 1px 3px rgba(0,0,0,.55)}
 [data-theme=light] [data-screen=game] .guess .word,[data-theme=light] [data-screen=game] .guess .rank{text-shadow:none}
@@ -665,24 +674,24 @@ html:not([data-kb]) [data-screen=letters].fit.kbon .play{flex:1 1 auto;min-heigh
 [data-screen=connect] .play{flex:1;min-height:0;display:flex;flex-direction:column;gap:var(--space-2)}
 
 /* ── crossword ── */
-[data-screen=connect] .cw-wrap{flex:1 1 0;min-height:calc(76px + 20px * var(--spacing));container-type:size;display:grid;place-items:center}
-.cw{--g:3px;--box:min(var(--max,46px),calc((100cqw - (var(--cols) - 1) * var(--g)) / var(--cols)),calc((100cqh - (var(--rows) - 1) * var(--g)) / var(--rows)));display:grid;grid-template-columns:repeat(var(--cols),var(--box));grid-template-rows:repeat(var(--rows),var(--box));gap:var(--g)}
+[data-screen=connect] .cw-wrap{flex:1 1 0;min-height:calc(76px + 20px * var(--spacing));contain:size;display:grid;place-items:center}
+.cw{--g:3px;--box:var(--max,40px);display:grid;grid-template-columns:repeat(var(--cols),var(--box));grid-template-rows:repeat(var(--rows),var(--box));grid-gap:var(--g)}
 .cw-flow{container-type:inline-size;display:grid;justify-items:center}
 .cw-flow .cw{--box:min(var(--max,46px),calc((100cqi - (var(--cols) - 1) * var(--g)) / var(--cols)))}
-:is(.cw,.cw-legend) .c{min-width:0;display:grid;place-items:center;border:2px solid var(--line);border-radius:min(6px,calc(var(--box) * .14));background:var(--surface);font:600 calc(var(--box) * .54)/1 var(--font-body);text-transform:uppercase;color:var(--text);transition:background var(--dur) var(--ease),border-color var(--dur) var(--ease),color var(--dur) var(--ease)}
-[data-theme=light] :is(.cw,.cw-legend) .c{background:var(--lt-empty);border-color:var(--lt-edge)}
+.cw .c,.cw-legend .c{min-width:0;display:grid;place-items:center;border:2px solid var(--line);border-radius:5px;background:var(--surface);font:600 calc(var(--box) * .54)/1 var(--font-body);text-transform:uppercase;color:var(--text);transition:background var(--dur) var(--ease),border-color var(--dur) var(--ease),color var(--dur) var(--ease)}
+[data-theme=light] .cw .c,[data-theme=light] .cw-legend .c{background:var(--lt-empty);border-color:var(--lt-edge)}
 /* found by the player: the Letters green */
-:is(.cw,.cw-legend) .c.hit{background:var(--lt-hit);border-color:var(--lt-hit);color:#fff}
+.cw .c.hit,.cw-legend .c.hit{background:var(--lt-hit);border-color:var(--lt-hit);color:#fff}
 /* a hinted letter in a word that is complete: the hint's own look - no fill, dashed edge - with the letter and the edge
    in green (owner, 2026-09-26: "the same way as not guessed, but green - no green background") */
-:is(.cw,.cw-legend) .c.hit.hinted{background:transparent;border-style:dashed;border-color:var(--lt-hit);color:var(--lt-hit)}
-[data-theme=light] :is(.cw,.cw-legend) .c.hit.hinted{background:transparent;border-color:#5E9E3A;color:#3F7A22}
+.cw .c.hit.hinted,.cw-legend .c.hit.hinted{background:transparent;border-style:dashed;border-color:var(--lt-hit);color:var(--lt-hit)}
+[data-theme=light] .cw .c.hit.hinted,[data-theme=light] .cw-legend .c.hit.hinted{background:transparent;border-color:#5E9E3A;color:#3F7A22}
 /* shown by a hint: no fill, dashed edge, muted letter — the same "the game did this for you" look
    Guess gives a hint row (.guess.tip). Never green, so it can't be read as found. */
-:is(.cw,.cw-legend) .c.hint{background:transparent;border-style:dashed;border-color:var(--text-muted);color:var(--text-muted)}
-[data-theme=light] :is(.cw,.cw-legend) .c.hint{background:transparent;border-color:var(--text-dim);color:var(--text-muted)}
+.cw .c.hint,.cw-legend .c.hint{background:transparent;border-style:dashed;border-color:var(--text-muted);color:var(--text-muted)}
+[data-theme=light] .cw .c.hint,[data-theme=light] .cw-legend .c.hint{background:transparent;border-color:var(--text-dim);color:var(--text-muted)}
 /* after giving up: the words that were left, in the "you gave up" red, outlined */
-:is(.cw,.cw-legend) .c.left{background:transparent;border-color:var(--error);color:var(--error)}
+.cw .c.left,.cw-legend .c.left{background:transparent;border-color:var(--error);color:var(--error)}
 /* the word chosen for the next hint: the theme colour, outline only — as the Letters caret */
 .cw .c.pick{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 [data-theme=light] .cw .c.pick{border-color:var(--accent)}
@@ -706,6 +715,8 @@ html:not([data-kb]) [data-screen=letters].fit.kbon .play{flex:1 1 auto;min-heigh
 /* Tap controls use the space above the dock, keeping the ring in reach (owner, 2026-11-26). */
 .cn-entry{flex:none}
 .cn-tap-actions{display:flex;justify-content:center;gap:var(--space-2);margin-top:var(--space-1)}
+.cn-tap-actions[hidden]{display:flex!important;visibility:hidden}
+[data-screen=connect] .practice-hint[hidden]{display:block!important;visibility:hidden}
 .say .w{display:flex;gap:4px;justify-content:center}
 .say .w i{font-style:normal;width:30px;height:36px;display:grid;place-items:center;border-radius:6px;background:var(--accent);color:var(--on-accent);font:600 18px/1 var(--font-body);text-transform:uppercase}
 .say.bad .w i{background:var(--error);color:#fff}
@@ -715,7 +726,8 @@ html:not([data-kb]) [data-screen=letters].fit.kbon .play{flex:1 1 auto;min-heigh
 
 /* ── the dock: circle in the middle, Shuffle bottom-left, Hint bottom-right, bonus top-right ── */
 [data-screen=connect] .dock{flex:none;position:relative;container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);grid-template-rows:1fr 1fr;align-items:end}
-.cn-ring{--d:clamp(110px,calc(100cqi - 104px - 64px * (1 - var(--spacing))),276px);grid-column:2;grid-row:1/3;position:relative;width:var(--d);height:var(--d);border-radius:50%;background:var(--surface);border:1px solid var(--line-soft);touch-action:none;user-select:none;-webkit-user-select:none}
+.cn-ring{--d:clamp(110px,calc(100cqi - var(--ring-gutters,104px) - 64px * (1 - var(--spacing))),276px);grid-column:2;grid-row:1/3;position:relative;width:var(--d);height:var(--d);border-radius:50%;background:var(--surface);border:1px solid var(--line-soft);touch-action:none;user-select:none;-webkit-user-select:none}
+@media (max-width:480px){.cn-ring{--ring-gutters:128px}}
 [data-theme=light] .cn-ring{border-color:var(--lt-edge)}
 .cn-ring.n4{--k:calc(var(--d) * .28)}.cn-ring.n5{--k:calc(var(--d) * .26)}.cn-ring.n6{--k:calc(var(--d) * .24)}.cn-ring.n7{--k:calc(var(--d) * .215)}
 /* 8-10 letters (owner, 2026-09-25): smaller letters on the same ring, with room between neighbours */
@@ -818,7 +830,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
 [data-screen=tiles].fit .main{min-height:0;padding-top:var(--space-3);padding-bottom:var(--space-3);gap:var(--space-2)}
 /* one grid, two layouts: phone = a column (status, board, message, rack, buttons);
    from 900px the board on the left and everything else in a 360px column beside it */
-[data-screen=tiles] .tl-play{flex:1;min-height:0;position:relative;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(min(56cqi,180px),1fr) auto auto auto;grid-template-areas:"status" "board" "say" "rack" "dock";gap:var(--space-2)}
+[data-screen=tiles] .tl-play{flex:1;min-height:0;position:relative;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(120px,1fr) auto auto auto;grid-template-rows:auto minmax(min(56cqi,180px),1fr) auto auto auto;grid-template-areas:"status" "board" "say" "rack" "dock";gap:var(--space-2)}
 @container (min-width:900px){
   [data-screen=tiles] .main{max-width:1180px}
   [data-screen=tiles].fit .main{padding-top:var(--space-6);padding-bottom:var(--space-6)}
@@ -1137,7 +1149,6 @@ input,textarea{-webkit-user-select:text;user-select:text}
 /* Voting occupies its own flow in the status area, outside board and rack (owner, 2026-11-14). */
 .tl-messages{grid-area:say;min-width:0;display:grid;align-content:start;gap:6px}
 .tl-messages .tl-moves{grid-area:auto}
-.tl-messages:has(.tl-vote:not([hidden])) .tl-moves{display:none}
 .rule .seg output{align-self:center;padding:0 12px}
 .tl-vote{min-width:0;display:grid;align-content:start;gap:6px;padding:var(--space-3);border:1px solid var(--accent);border-radius:var(--radius-md);background:var(--surface);box-shadow:var(--shadow-md)}
 .tl-vote[hidden]{display:none}
@@ -1210,8 +1221,9 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .tl-prow .rm{min-height:36px;padding:0 var(--space-2)}
 .tl-prow .kind{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2)}
 /* Match the folded setup rows (owner, 2026-11-26). */
-:is(.tl-rules,.tl-assists,#colours)>summary{min-height:48px}
-:is(.tl-rules,.tl-assists,#colours){padding:0 var(--space-4)}
+.tl-rules>summary,.tl-assists>summary,#colours>summary{min-height:48px}
+.tl-rules,.tl-assists,#colours{padding:0 var(--space-4)}
+#colours:not([open]){display:block}
 #colours[open]{padding-bottom:var(--space-4)}
 :is(.tl-rules,.tl-assists) summary .state{margin-inline-start:auto;text-align:end;color:var(--text-muted);font-size:12px;font-weight:500;line-height:1.25}
 :is(.tl-rules,.tl-assists)>summary::after{margin-left:0}
@@ -1251,7 +1263,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
 /* statistics: language and level filters above the Tiles numbers */
 .tl-look{padding:var(--space-4) var(--space-5)}
 .tl-check form .input{flex:1;min-width:0}
-.tl-check form .btn{flex:none}
+.tl-check form .btn{flex:none;gap:0}
 .tl-prow .kind .seg{flex:1 1 220px}
 /* new game: move a player up / down the order of play; who starts (0.36.0, owner) */
 .tl-prow .acts{display:flex;gap:4px}
@@ -1286,7 +1298,8 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .tl-dock .lvl~.btn-ghost.wide{flex:1 1 100%;min-height:44px}
 /* 0.38.0: "check a word" from a small magnifier at the end of the Save & exit / Give up row (owner) */
 [data-screen=tiles] .status-actions .tl-find{margin-left:auto;min-width:40px;padding:0}
-.tl-find svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.tl-find svg,.tl-check .btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.tl-check .btn svg{flex:none;margin-right:var(--space-2)}
 @container (max-width:480px){[data-screen=tiles] .status-actions .tl-find{min-width:36px}}
 /* on phones the row stays one line - the labels give up their tracking first (fit.js) - unless Undo is there too */
 @container (max-width:600px){
@@ -1296,9 +1309,9 @@ input,textarea{-webkit-user-select:text;user-select:text}
 }
 /* 0.38.0: bonus squares without their colours (a setting): one quiet grey, the label kept - so the players' colours
    are the only strong ones on the board (owner, 2026-09-25: "too many colours") */
-:root{--tb-mono:#383838;--tb-mono-ink:#CFCFCF}
-[data-theme=light]{--tb-mono:#DADDE5;--tb-mono-ink:#3A3F4B}
-.tb.mono .q:is(.l2,.l3,.w2,.w3){background:var(--tb-mono);color:var(--tb-mono-ink)}
+:root{--tb-mono:#383838;--tb-mono-ink:#CFCFCF;--tb-mono-outline:#888}
+[data-theme=light]{--tb-mono:#DADDE5;--tb-mono-ink:#3A3F4B;--tb-mono-outline:#858A96}
+.mono .q.l2,.mono .q.l3,.mono .q.w2,.mono .q.w3{background:var(--tb-mono);color:var(--tb-mono-ink)}
 /* the palette beside the magnifier: player colours on / off in one tap; lit while they are on */
 [data-screen=tiles] .status-actions .tl-find+.tl-find{margin-left:0}
 .tl-paint.on{color:var(--accent)}
@@ -1318,9 +1331,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .first-language .btn:focus-visible{outline:2px solid var(--text-muted);outline-offset:3px;box-shadow:none}
 .gs-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);margin-bottom:var(--space-2)}
 .gs-head>.eyebrow:has(.app-icon){display:flex;align-items:center;gap:8px}
-.gs-close{min-width:40px;padding:0}
-.gs-guide{justify-content:space-between;width:100%;min-height:48px;padding:0 12px;margin-bottom:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);color:var(--text)}
-.gs-guide:hover,.gs-guide:focus-visible{border-color:var(--accent)}
+.gs-close{--close-size:44px;flex:none;width:var(--close-size);min-width:var(--close-size);height:var(--close-size);min-height:var(--close-size);padding:0}
 .gs-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);padding:var(--space-3) 0;border-top:1px solid var(--line-soft)}
 .gs-row .row-text{display:grid;gap:4px}
 .gs-row strong{font-weight:600}
@@ -1365,17 +1376,19 @@ input,textarea{-webkit-user-select:text;user-select:text}
    deeper on light, so it reads) */
 :root{--tb-2l-txt:#8CC8EA;--tb-3l-txt:#6FA5EE;--tb-2w-txt:#F29B55;--tb-3w-txt:#F2665F}
 [data-theme=light]{--tb-2l-txt:#2B80B5;--tb-3l-txt:#1F5FA8;--tb-2w-txt:#C2621A;--tb-3w-txt:#C0302A}
-.tb.tint .q:is(.l2,.l3,.w2,.w3){background:var(--tb-sq)}
-.tb.tint .q.l2{color:var(--tb-2l-txt)}.tb.tint .q.l3{color:var(--tb-3l-txt)}.tb.tint .q.w2{color:var(--tb-2w-txt)}.tb.tint .q.w3{color:var(--tb-3w-txt)}
+.tint .q.l2,.tint .q.l3,.tint .q.w2,.tint .q.w3{background:var(--tb-sq)}
+.tint .q.l2{color:var(--tb-2l-txt)}.tint .q.l3{color:var(--tb-3l-txt)}.tint .q.w2{color:var(--tb-2w-txt)}.tint .q.w3{color:var(--tb-3w-txt)}
 /* A quieter board, in every palette and theme; tile faces keep their colours (owner, 2026-11-14). */
 .tb.muted{--board-grid:color-mix(in srgb,var(--tb-grid) 35%,var(--tb-sq))}
-.tb.muted .q.l2{--bonus:var(--tb-2l);--bonus-label:var(--tb-2l-txt)}
-.tb.muted .q.l3{--bonus:var(--tb-3l);--bonus-label:var(--tb-3l-txt)}
-.tb.muted .q.w2{--bonus:var(--tb-2w);--bonus-label:var(--tb-2w-txt)}
-.tb.muted .q.w3{--bonus:var(--tb-3w);--bonus-label:var(--tb-3w-txt)}
-.tb.muted .q:is(.l2,.l3,.w2,.w3):not(.cur,.drop){background:color-mix(in srgb,var(--bonus) 15%,var(--tb-sq));color:color-mix(in srgb,var(--bonus-label) 45%,var(--text))}
-.tb.muted.tint .q:is(.l2,.l3,.w2,.w3):not(.cur,.drop){background:var(--tb-sq)}
-.tb.muted.mono .q:is(.l2,.l3,.w2,.w3):not(.cur,.drop){background:color-mix(in srgb,var(--tb-mono) 20%,var(--tb-sq));color:var(--text-muted)}
+.muted .q.l2{--bonus:var(--tb-2l);--bonus-label:var(--tb-2l-txt)}
+.muted .q.l3{--bonus:var(--tb-3l);--bonus-label:var(--tb-3l-txt)}
+.muted .q.w2{--bonus:var(--tb-2w);--bonus-label:var(--tb-2w-txt)}
+.muted .q.w3{--bonus:var(--tb-3w);--bonus-label:var(--tb-3w-txt)}
+.muted .q:is(.l2,.l3,.w2,.w3):not(.cur,.drop){background:color-mix(in srgb,var(--bonus) 15%,var(--tb-sq));color:color-mix(in srgb,var(--bonus-label) 45%,var(--text))}
+.muted.tint .q:is(.l2,.l3,.w2,.w3):not(.cur,.drop){background:var(--tb-sq)}
+.muted.mono .q:is(.l2,.l3,.w2,.w3):not(.cur,.drop){background:color-mix(in srgb,var(--tb-mono) 20%,var(--tb-sq));color:var(--text-muted)}
+.q > svg{display:block;position:absolute;top:0;right:0;bottom:0;left:0;margin:auto;width:91%;height:91%;pointer-events:none}
+.mono.symbols .q.l3:not(.cur):not(.drop),.mono.symbols .q.w3:not(.cur):not(.drop){box-shadow:inset 0 0 0 1px var(--tb-mono-outline)}
 /* Bonus kind without colour: letter = circle, word = diamond, double = outline, triple = filled (owner, 2026-11-14).
    Corner marks scale with the square, leaving the label clear on both board sizes and in the guide. */
 .q .bonus-mark{display:none;position:absolute;top:8%;right:8%;width:max(3px,calc(var(--cs) * .18));height:max(3px,calc(var(--cs) * .18));border:1px solid currentColor;border-radius:50%;pointer-events:none}
@@ -1383,12 +1396,14 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .q:is(.w2,.w3) .bonus-mark{border-radius:0;rotate:45deg}
 .q:is(.l3,.w3) .bonus-mark{background:currentColor}
 .tb.cb .q.st:is(.l2,.l3,.w2,.w3)::before{display:none}
+.tb.cb.symbols .q.st::before{display:block}
 .tb.cb .q.cur:is(.l2,.l3,.w2,.w3)::after{inset:auto;left:4%;bottom:4%;width:calc(var(--cs) * .24);height:calc(var(--cs) * .24)}
 .tl-legend{--cs:22px}
+.tl-legend.symbols > span{white-space:nowrap}
 /* a choice of three, on its own line under its label (History, the gear) */
 .tl-row.col,.gs-row.col{flex-direction:column;align-items:stretch;gap:var(--space-2)}
 .gs-row .seg button,.tl-row .seg button{min-height:38px;font-size:11px;padding:0 6px;letter-spacing:.03em;white-space:normal;line-height:1.15}
-#bonus{margin-top:var(--space-2)}
+#bonus,#bonus-marks{margin-top:var(--space-2)}
 /* raised tiles (a setting, owner 2026-09-26: "true 3D - over the tiles above, the letter centred"): the tile's face is
    lifted a sixth of a square, over the square above; below it the tile's thickness - its own colour, darker - fills down
    to its square, then its shadow on the board. The face is the whole box, so the letter sits centred on it. Lower rows
@@ -1493,7 +1508,6 @@ input,textarea{-webkit-user-select:text;user-select:text}
 }
 /* a named game in the top bar: the name gives way ("…"), its number stays (owner, 2026-09-26) */
 .topbar .eyebrow.gname{display:flex;align-items:center;gap:.45em}
-.topbar .gname svg.glyph{width:1em;height:1em;transform:none}
 .topbar .gname .nm{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .topbar .gname .no{flex:none}
 /* the board's frame (owner, 2026-09-26: "grey is boring"): warm wood, lit along its inner edge */
@@ -1798,7 +1812,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
 }
 /* Main menu: equal option-C cards with palette-aware outline badges. */
 [data-screen=menu] .menu.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:calc(10px * var(--spacing));max-width:none}
-[data-screen=menu] .menu.cards a{--menu-link-size:calc((var(--menu-link-height,80px) + 16px * (var(--button-scale) - 1.3)) * var(--menu-link-ratio,1) * var(--menu-scale,1));box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-width:0;min-height:var(--menu-link-size);padding:var(--space-2) 6px;border:1px solid var(--line-soft);border-radius:12px;background:var(--surface);box-shadow:var(--shadow-md);color:var(--text);font:700 calc(17px * var(--text-scale) * var(--menu-scale,1))/1.1 var(--font-display);letter-spacing:.025em;text-transform:uppercase;text-align:center;overflow-wrap:anywhere;transition:background var(--dur) var(--ease),border-color var(--dur) var(--ease)}
+[data-screen=menu] .menu.cards a{--menu-link-size:calc((var(--menu-link-height,80px) + 16px * (var(--button-scale) - 1.3)) * var(--menu-link-ratio,1) * var(--menu-scale,1));box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-width:0;min-height:var(--menu-link-size);padding:var(--space-2) 6px;border:1px solid var(--line-soft);border-radius:12px;background:var(--surface);box-shadow:var(--shadow-md);color:var(--text);font:700 calc(16px * var(--text-scale))/1.1 var(--font-display);letter-spacing:.025em;text-transform:uppercase;text-align:center;overflow-wrap:anywhere;transition:background var(--dur) var(--ease),border-color var(--dur) var(--ease)}
 [data-screen=menu] .menu.cards a:hover{background:var(--accent-soft);border-color:var(--accent)}
 [data-screen=menu] .menu.cards a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .menu-badge{width:32px;height:32px;border-radius:50%}
@@ -1834,10 +1848,8 @@ h1>.menu-badge :is(svg,svg.glyph){width:.9em;height:.9em}
 [data-screen=last-games] .main{gap:var(--space-4)}
 .last-games-segments button,.last-games-modes button{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid transparent}
 .last-games-segments button{gap:6px;font-size:13px;letter-spacing:0;text-transform:none}
-.last-games-segments button[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
 .last-games-segments button svg.keep-star,.last-games-segments button svg.app-icon{width:18px;height:18px}
 .last-games-modes button .glyph{width:23px;height:23px}
-.last-games-modes button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}
 [data-screen=last-games] .empty{min-height:184px;display:grid;align-content:center;justify-items:center;gap:12px;text-align:center}
 [data-screen=last-games] .empty .menu-badge{width:52px;height:52px}
 [data-screen=last-games] .empty .menu-badge svg{width:30px;height:30px}
@@ -2088,59 +2100,53 @@ canvas.co-dots{display:block;width:100%}
 
 .word-meaning{max-height:60vh;overflow:auto;line-height:1.6}
 .word-meaning ol{padding-left:24px}.word-meaning li+li{margin-top:8px}
+.def-loading{display:flex;align-items:center;margin:0;color:var(--text-muted)}
+.def-loading span{flex:none;width:16px;height:16px;margin-right:8px;border:2px solid var(--line);border-top-color:currentColor;border-radius:50%;animation:tl-vote-spin .8s linear infinite}
+@media(prefers-reduced-motion:reduce){.def-loading span{animation:none}}
 .meaning-notice{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:1000;max-width:90vw;padding:12px 18px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:var(--radius-md);box-shadow:0 4px 20px #0003;display:flex;align-items:center;gap:8px}
 
 /* Tiles: keep the board's controls outside the playable squares. */
 [data-screen=tiles] .tl-moves{min-height:0}
 .tl-moves .mc-bag:empty{display:none}
 .tl-moves button.pt{background:none;border:0;padding:4px;cursor:pointer;text-decoration:underline;text-underline-offset:4px;min-height:36px}
+.tl-moves .live button.pt{text-decoration:none}
 .tl-moves button.pt:disabled{text-decoration:none;cursor:default}
 .ps .nm{white-space:normal;overflow-wrap:anywhere;overflow:visible}
 .tl-moves .who{max-width:none;white-space:normal;overflow-wrap:anywhere;overflow:visible}
 .tl-moves .w,.tl-moves .bw{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+.tl-moves .mw{max-width:100%;overflow-wrap:break-word;white-space:normal}
 .tl-points-dialog.game-settings{width:400px;padding:11px}
 .tl-points-dialog .gs-head{margin-bottom:4px}
 .tl-points-dialog .gs-head .eyebrow{font-size:10px;letter-spacing:.09em}
-.tl-points-dialog .gs-close{min-height:32px;font-size:16px}
-.tl-calculation{display:grid;grid-template-columns:minmax(0,1fr);grid-gap:9px}
-.tl-calc-letters{display:grid;grid-template-columns:repeat(var(--letters),minmax(calc(33px * var(--text-scale)),1fr));grid-gap:3px;
-  max-width:calc(7px + 45px * var(--letters) * var(--text-scale));overflow-x:auto;padding:5px;border-radius:7px;background:#111}
-.tl-calc-letter{display:grid;grid-gap:4px;min-width:0;text-align:center;white-space:nowrap;color:var(--text);font:800 calc(20px * var(--text-scale))/1 var(--font-display)}
+.tl-points-dialog .gs-close{--close-size:32px}
+.tl-points-dialog .gs-close .app-icon{width:16px;height:16px}
+.tl-calculation{display:grid;grid-template-columns:minmax(0,1fr);grid-gap:8px}
+.tl-calc-row{display:flex;flex-wrap:wrap;align-items:center;padding:1px 0 6px}
+.tl-calc-row+.tl-calc-row{border-top:1px solid var(--line-soft)}
+.tl-calc-letters{display:flex;flex-wrap:wrap;align-items:flex-start;max-width:100%;margin:2px 5px 0 0}
+.tl-calc-letter{display:grid;grid-gap:3px;justify-items:center;width:calc(26px * var(--text-scale));margin:3px 3px 0 0;
+  text-align:center;white-space:nowrap;font:800 calc(13px * var(--text-scale))/1 var(--font-display)}
 .tl-calc-letter.l2{--bonus:var(--tb-2l);--bonus-ink:var(--tb-2l-ink)}
 .tl-calc-letter.l3{--bonus:var(--tb-3l);--bonus-ink:var(--tb-3l-ink)}
 .tl-calc-letter.w2{--bonus:var(--tb-2w);--bonus-ink:var(--tb-2w-ink)}
 .tl-calc-letter.w3{--bonus:var(--tb-3w);--bonus-ink:var(--tb-3w-ink)}
-.tl-calc-face{position:relative;padding-top:100%;border-radius:4px;background:var(--bonus,var(--tl-tile));color:var(--bonus-ink,var(--tl-ink));
-  box-shadow:inset 0 -2px 0 rgba(0,0,0,.2);font:700 calc(18px * var(--text-scale))/1 var(--font-display)}
-.tl-calc-face span{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center}
-.tl-calc-bonus{display:flex;align-items:center;justify-content:center;min-height:16px;border-radius:4px;
-  color:var(--bonus);font:600 calc(9px * var(--text-scale))/1 var(--font-body)}
-.tl-calc-letter.l3 .tl-calc-bonus,.tl-calc-letter.w3 .tl-calc-bonus{color:var(--bonus-ink);background:var(--bonus)}
-.tl-calc-equation,.tl-calc-bingo,.tl-calc-total{display:flex;justify-content:space-between;align-items:baseline;
+.tl-calc-face{display:flex;align-items:center;justify-content:center;width:100%;height:calc(26px * var(--text-scale));border-radius:4px;
+  background:var(--bonus,var(--tl-tile));color:var(--bonus-ink,var(--tl-ink));box-shadow:inset 0 -2px 0 rgba(0,0,0,.2);font:700 calc(17px * var(--text-scale))/1 var(--font-display)}
+.tl-calc-bonus{min-width:18px;padding:1px 3px;border-radius:3px;background:var(--bonus);color:var(--bonus-ink);
+  font:600 calc(9px * var(--text-scale))/1.2 var(--font-body)}
+.tl-calc-bonus > svg{display:block;width:calc(14px * var(--text-scale));height:calc(14px * var(--text-scale));margin:auto}
+.tl-calc-result,.tl-calc-bingo,.tl-calc-total{display:flex;justify-content:space-between;align-items:baseline;
   font:500 calc(11px * var(--text-scale))/1.4 var(--font-body);font-variant-numeric:tabular-nums}
-.tl-calc-equation{align-items:center;padding:5px 7px;border-radius:8px;background:var(--surface-2)}
-.tl-calc-equation span small{font:inherit;color:var(--text-muted)}
-.tl-calc-equation strong,.tl-calc-total strong{margin-left:auto;padding-left:4px;white-space:nowrap;font:800 calc(23px * var(--text-scale))/1 var(--font-display)}
-.tl-calc-equation strong small,.tl-calc-total strong small,.tl-calc-bingo strong small{font:600 calc(10px * var(--text-scale))/1 var(--font-body)}
+.tl-calc-result{margin:5px 0 0 auto;color:var(--text-muted);white-space:nowrap}
+.tl-calc-result strong,.tl-calc-total strong,.tl-calc-bingo strong{white-space:nowrap;font:800 calc(23px * var(--text-scale))/1 var(--font-display)}
+.tl-calc-result strong{color:var(--text)}
+.tl-calc-result span+strong,.tl-calc-total strong,.tl-calc-bingo strong{margin-left:4px}
+.tl-calculation strong small{font:600 calc(10px * var(--text-scale))/1 var(--font-body)}
 .tl-calc-bingo{padding:0 2px}
-.tl-calc-bingo strong{margin-left:4px;color:#A5CF82;white-space:nowrap}
+.tl-calc-bingo strong{color:#A5CF82;font-size:calc(18px * var(--text-scale))}
 .tl-calc-total{padding:5px 8px;border-radius:8px;background:var(--accent-soft);font-weight:600}
 .tl-calc-total strong{font-size:calc(28px * var(--text-scale))}
-[data-theme=light] .tl-calc-letters{background:var(--surface-2)}
-[data-theme=light] .tl-calc-letter.l2 .tl-calc-bonus{color:var(--tb-2l-txt)}
-[data-theme=light] .tl-calc-letter.w2 .tl-calc-bonus{color:var(--tb-2w-txt)}
 [data-theme=light] .tl-calc-bingo strong{color:var(--notice-success)}
-@media(max-width:380px){
-  .tl-calc-letters{grid-template-columns:repeat(var(--letters),minmax(calc(28px * var(--text-scale)),1fr))}
-  .tl-calc-letter{font-size:calc(16px * var(--text-scale))}
-}
-@media(max-width:899px){
-  .tl-moves .mcards{grid-template-columns:minmax(0,1fr) auto auto}
-  .tl-moves .who{grid-column:1 / -1;font-size:10px}
-  .tl-moves .msg,.tl-moves .bw{grid-column:1 / -1}
-  .tl-moves .mc{padding:4px 8px}
-}
-
 .tl-dock .play:has(#tl-play-reason){flex-direction:column;gap:2px;padding:4px 8px}
 #tl-play-reason{font:500 11px/1.2 var(--font-body);letter-spacing:0;text-transform:none}
 
@@ -2178,8 +2184,6 @@ canvas.co-dots{display:block;width:100%}
 .cat-about{height:7rem;overflow:auto}
 #level-help{height:3.2em;overflow:auto}
 #check{min-width:150px}
-[data-screen=tiles] .tl-messages{height:152px;overflow:auto;position:relative;align-content:start}
-[data-screen=tiles] .tl-vote{position:absolute;inset:0;overflow:auto;z-index:5}
 .tl-move-cards{display:grid;grid-gap:4px}
 .tl-reaction-lane{display:grid;grid-template-columns:minmax(0,1fr);align-items:center}
 .tl-reaction-lane.has-reactions{grid-template-columns:minmax(0,1fr) 36px;grid-template-rows:36px;grid-column-gap:5px;align-items:stretch}
@@ -2216,39 +2220,49 @@ canvas.co-dots{display:block;width:100%}
 [data-screen=tiles] .tl-dock .lvl~.btn-ghost.wide{min-height:48px}
 .ps .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
 .ps-row.many .ps{flex-basis:calc((100% - 24px) / 2.2)}
-@media(max-height:780px) and (max-width:480px){
-  [data-screen=tiles] .tl-messages{height:116px}
-}
-
 /* Column layout: the note owns one fixed line plus clearance for lifted rack
    tiles. It never borrows space from the cards or changes height when shown. */
 @container (max-width:899px){
   [data-screen=tiles] .tl-rack-area{grid-template-rows:26px auto;row-gap:6px}
   [data-screen=tiles] .tl-move-error{height:26px}
 }
-/* The phone board and move list share the available space. Keep a playable board
-   and a visible part of the scrollable move list even at large settings. */
-@container (max-width:480px){
-  [data-screen=tiles] .tl-messages{height:clamp(48px,calc(var(--safe-height) - 560px),116px);min-height:0;overflow:hidden;grid-template-rows:minmax(0,1fr)}
-  [data-screen=tiles] .tl-messages .tl-moves{min-height:0;overflow:auto}
+/* On short phones the board gives up space as the cards wrap. */
+@media(max-height:560px) and (max-width:480px){
+  [data-screen=tiles] .tl-play{grid-template-rows:auto minmax(120px,1fr) auto auto auto}
 }
 
 .practice-badge{display:inline-block;font-size:.7rem;line-height:1.4;padding:.1rem .4rem;margin-inline-start:.4rem;border:1px solid var(--text-muted);border-radius:.4rem;color:var(--text-muted);white-space:nowrap}
 
 /* Tiles decisions: one tile family, selectable frame, quiet tools and player rails. */
 .tl-board{background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line)}
-:root[data-tileframe=frameless] .tl-board{background:var(--tb-sq);box-shadow:none;border-radius:2px}
-:root[data-tileframe=frameless] .tb{--fr:1px;box-shadow:none}
-:root[data-tileframe=orange] .tl-board{background:var(--surface);box-shadow:inset 0 0 0 2px var(--accent)}
+:root[data-tileframe=wood] .tl-board{background:var(--surface-2) url(../img/board-frame-wood.svg) center/100% 100% no-repeat;box-shadow:none}
+:root[data-tileframe=carved] .tl-board{
+  --carved-art:url(../img/board-frame-carved.svg);--carved-edge:#392920;--carved-bead:#9e7350;--carved-cut:#35241b;
+  background:var(--carved-cut) var(--carved-art) center/100% 100% no-repeat;box-shadow:none
+}
+:root[data-theme=light][data-tileframe=carved] .tl-board{
+  --carved-art:url(../img/board-frame-carved.svg#light);--carved-edge:#765435;--carved-bead:#c0986f;--carved-cut:#573923
+}
+/* The inner moulding follows the grid as it zooms and sits behind raised tiles. */
+:root[data-tileframe=carved] .tb{
+  --fr:4.55%;top:var(--fr);right:var(--fr);bottom:var(--fr);left:var(--fr);
+  box-shadow:0 0 0 1px var(--carved-edge),0 0 0 2px var(--carved-bead),0 0 0 3px var(--carved-cut)
+}
+@supports (width:1cqi){
+  :root[data-tileframe=wood] .tb{--fr:3.2cqi}
+  :root[data-tileframe=carved] .tb{--fr:4.55cqi}
+}
 .t.new.hint{color:var(--tl-ink);outline-color:var(--ring);box-shadow:inset 0 0 0 var(--rw) var(--ring),inset 0 calc(var(--cs) * -.07) 0 rgba(0,0,0,.2)}
 .t.new.hint .p{color:inherit}
 .t.last{--ring:#9461c9;--rw:2px;background:color-mix(in srgb,var(--tl-tile) 78%,#b99ae4)}
 .pb{background:none;box-shadow:none;color:var(--face,var(--text-muted));border-radius:0}
 .pb svg,.tl-moves .who svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.pb .bot-level-icon,.tl-moves .mc-link .bot-level-icon{width:100%;height:100%}
 .ps.on{background:var(--surface);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .ps .tm.low{color:var(--error)}
 [data-screen=tiles] .status-actions{align-items:center;gap:4px;flex-wrap:nowrap}
-[data-screen=tiles] .status-actions .btn{background:transparent;border-color:transparent;box-shadow:none;padding:0 5px}
+[data-screen=tiles] .status-actions .btn,.status-actions .save-exit{background:transparent;border-color:transparent;box-shadow:none;padding:0 5px}
+.status-actions .save-exit{margin-right:auto;justify-content:flex-start;text-align:left;gap:4px}
 [data-screen=tiles] .status-actions .btn.tl-find{margin-left:0;min-width:30px;width:30px;flex:none;padding:0}
 .tl-find svg{flex:none}
 [data-screen=tiles] .status-actions .tl-exit{font-size:12px;white-space:nowrap;gap:4px;min-width:0}
@@ -2265,9 +2279,12 @@ canvas.co-dots{display:block;width:100%}
 /* Subgrid includes the card's 10px left inset: leave 24px for the icon (owner, 2026-11-20). */
 .tl-moves .mcards{grid-template-columns:34px minmax(0,1fr) auto auto;gap:4px 7px}
 .tl-moves .mc{min-height:60px;padding:6px 9px;align-content:center;row-gap:3px;border-color:var(--line-soft);border-radius:6px;background:var(--surface)}
+@supports not (grid-template-columns:subgrid){
+  .tl-moves .mc{grid-template-columns:24px minmax(0,1fr) auto auto;grid-column-gap:7px}
+}
 .tl-moves .who{grid-column:auto;display:flex;align-items:center;justify-content:center;align-self:center;color:var(--pt)}
 /* Readable beside the 14px turn prompt, including on short screens (owner, 2026-11-20). */
-.tl-moves .who svg{width:24px;height:24px;flex:none}
+.tl-moves .who svg,.tl-moves .who .bot-level-icon{width:24px;height:24px;flex:none}
 [data-theme=light] .tl-moves .who{color:var(--pc)}
 .tl-moves .w{font-size:19px;line-height:1.2}
 .tl-moves .msg,.tl-moves .bw{grid-column:2 / -1}
@@ -2276,13 +2293,24 @@ canvas.co-dots{display:block;width:100%}
 .tl-moves .rr .rate{border-radius:4px;padding:3px 5px;font-size:10px;line-height:1.3}
 .tl-moves .rate .bn{display:inline}
 .tl-moves button.pt{min-height:28px;padding:2px;line-height:1.2}
-@media(max-height:780px){
-  .tl-moves .mc{min-height:44px;padding:3px 8px;row-gap:2px}
+@media(max-height:780px), (max-width:430px){
+  /* Reserve two prompt lines so recall doesn't shift the next move card. */
+  .tl-moves .mc{min-height:calc(8px + 36.4px * var(--text-scale));padding:3px 8px;row-gap:2px}
   .tl-moves .w{font-size:17px}
   .tl-moves .rr .rate{font-size:9px;padding:2px 4px}
   .tl-moves .rate .bn{display:none}
   .tl-moves .rr .rare{font-size:9px;padding:1px 3px}
   .tl-moves .bw{font-size:10px}
+}
+@media(max-width:430px){
+  .tl-moves .multiword .w{grid-column:1 / -1;grid-row:1}
+  .tl-moves .multiword .who{grid-column:1;grid-row:2}
+  .tl-moves .multiword .bw{grid-column:2;grid-row:2}
+  .tl-moves .multiword .pt{grid-column:3;grid-row:2}
+  .tl-moves .multiword .rr{grid-column:4;grid-row:2}
+}
+@media(max-width:430px) and (max-height:560px){
+  .tl-moves .multiword .w{font-size:16px;line-height:1.1}
 }
 .tl-bcard{background:var(--surface);border-radius:8px}
 .tl-bcard.on{background:var(--surface);box-shadow:inset 0 0 0 2px var(--accent)}
@@ -2293,7 +2321,6 @@ canvas.co-dots{display:block;width:100%}
 .tl-options .gs-head{flex:none}
 .op-tabs{display:flex;gap:3px;padding:4px;background:var(--bg);border-radius:12px;flex:none}
 .op-tabs button{flex:1;min-width:0;min-height:44px;border-radius:8px;font:600 12px/1.3 var(--font-body);color:var(--text-muted)}
-.op-tabs [aria-selected=true]{background:var(--accent);color:var(--on-accent);box-shadow:0 2px 7px #0002}
 .op-content{flex:1;min-height:0;overflow:auto;scrollbar-width:none;overscroll-behavior:contain;padding:8px 3px}
 .op-content::-webkit-scrollbar{display:none}
 .op-content [hidden]{display:none}
@@ -2335,6 +2362,7 @@ canvas.co-dots{display:block;width:100%}
 .tl-panel .seg{border-radius:4px}
 .tl-panel .seg button.on{background:var(--text);color:var(--bg);border-radius:3px}
 .tl-panel-head{box-shadow:0 2px var(--line)}
+.tl-check-panel .tl-panel-head{box-shadow:none}
 .tl-hist .w{color:var(--accent);font-size:calc(15px * var(--text-scale))}
 .tl-hist .who{font-size:10px;letter-spacing:0}
 .tl-hist .rate{border-radius:3px}
@@ -2377,6 +2405,8 @@ details>summary :is(.arrow,.category-arrow){display:none}
 .settings-section .row-text strong{font-size:14px}
 .settings-section .row-text span{font-size:calc(11px * var(--text-scale));line-height:1.5}
 .settings-section .row>.seg,.settings-section .palette-swatches{width:100%;flex:none}
+.settings-section .seg[aria-labelledby=text-size-label]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-gap:4px}
+.settings-section .seg[aria-labelledby=text-size-label] button{padding-left:4px;padding-right:4px}
 #sound-volume{width:min(150px,38%);margin:0}
 .settings-section .input{max-width:100%}
 /* Shared, transparent SVG mode icons retain the proposal's colours in both themes. */
@@ -2403,7 +2433,7 @@ svg.glyph.guess,svg.glyph.letters,svg.glyph.connect,svg.glyph.tiles,svg.glyph.al
 [data-screen=menu] .game[href="#/games/guess"] .menu-art{--art-position:67%}
 [data-screen=menu] .game[href="#/games/letters"] .menu-art{--art-position:75%}
 [data-screen=menu] .game[href="#/games/tiles"] .menu-art{--art-position:53%;mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);height:calc((var(--game-card-height,88px) - 18px) * var(--menu-scale,1));width:calc(clamp(128px,40cqi,184px) * var(--menu-scale,1))}
-[data-screen=menu] .games.tight .g-name{grid-column:1;grid-row:1;z-index:1;font:600 calc(22px * var(--text-scale) * var(--menu-scale,1))/1.1 var(--font-body);letter-spacing:0;text-transform:none;color:#fff3e9;text-shadow:0 2px 8px #000}
+[data-screen=menu] .games.tight .g-name{grid-column:1;grid-row:1;z-index:1;font:600 calc(20px * var(--text-scale))/1.1 var(--font-body);letter-spacing:0;text-transform:none;color:#fff3e9;text-shadow:0 2px 8px #000}
 [data-screen=menu] .game>.arrow{grid-column:3;grid-row:1;z-index:1;color:#ED754C;text-shadow:0 2px 8px #000;font-size:calc(22px * var(--menu-scale,1))}
 @media(max-width:480px) and (max-height:760px), (min-width:600px) and (max-height:540px) and (orientation:landscape){
   [data-screen=menu]{--game-card-height:72px;--menu-link-height:64px;--menu-badge-size:27px}
@@ -2434,12 +2464,11 @@ svg.glyph.guess,svg.glyph.letters,svg.glyph.connect,svg.glyph.tiles,svg.glyph.al
 }
 /* Selected Rules A: a centred card, one stable chapter area, dots and arrows. */
 [data-screen=new] button.howto{display:flex;align-items:center;justify-content:space-between;min-height:48px;width:100%;color:var(--text);text-align:left;cursor:pointer}
-.rules-window.game-settings{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:0;padding:var(--space-5);margin:auto;width:min(380px,calc(100% - 32px));height:min(650px,calc(var(--safe-height) - 24px));background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:20px;overflow:auto;box-shadow:0 18px 90px #0006}
+.rules-window.game-settings{display:grid;grid-template-rows:auto auto minmax(0,auto) auto;gap:0;padding:var(--space-5);margin:auto;width:calc(100vw - var(--safe-l) - var(--safe-r) - 32px);max-width:380px;max-height:calc(var(--safe-height) - 24px);background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:20px;overflow:auto;box-shadow:0 18px 90px #0006}
 .rules-window::backdrop{background:#0009}
 .rules-window .gs-head{border-bottom:1px solid var(--line-soft);padding-bottom:14px;margin:0;gap:8px}
 .rules-window .gs-head>.eyebrow{display:flex;align-items:center;gap:7px;font-size:11px}
-.rules-window .gs-close{width:44px;height:44px;flex:none}
-.chapter-title{margin:24px 0 22px;max-width:270px;min-height:84px}
+.chapter-title{margin:18px 0 14px;max-width:270px}
 .chapter-count{font-size:12px;letter-spacing:.12em;color:var(--accent);font-weight:600}
 .chapter-title h2{font:700 30px/1.08 var(--font-display);text-transform:uppercase;margin-top:8px}
 .chapter-body{overflow:auto;overscroll-behavior:contain}
@@ -2465,7 +2494,9 @@ svg.glyph.guess,svg.glyph.letters,svg.glyph.connect,svg.glyph.tiles,svg.glyph.al
 .tl-find:disabled{opacity:.3;cursor:default}
 
 /* Keep the original game colours readable on a neutral selected marker in either theme. */
-[data-screen=achievements] .st-tabs button.on{background:var(--surface-2);color:var(--text);box-shadow:inset 0 0 0 2px var(--accent)}
+.seg.st-tabs button.on,.op-tabs [aria-selected=true],.last-games-segments button[aria-pressed=true],
+.last-games-modes button[aria-pressed=true],.tl-end-history .seg button[aria-pressed=true],
+.tl-options .op-filter button[aria-pressed=true]{background:var(--surface-2);color:var(--text);box-shadow:inset 0 0 0 2px var(--accent)}
 /* "All" is always white (the text colour), selected or not (owner, 2026-11-26). */
 .st-tabs svg.glyph.all [stroke]{stroke:var(--text)}.st-tabs svg.glyph.all path[stroke]{opacity:.55}
 
@@ -2479,7 +2510,9 @@ svg.glyph.guess,svg.glyph.letters,svg.glyph.connect,svg.glyph.tiles,svg.glyph.al
 [data-screen=games] .games-actions .btn{flex:1}
 [data-screen=games] .games-actions .new-game-action{min-height:66px}
 [data-screen=games] .empty{padding:20px 16px;gap:12px}
-[data-screen=games] .empty-art{width:150px;max-height:175px;margin-bottom:4px}
+[data-screen=games] .empty-art{width:300px;max-width:100%;max-height:350px;margin-bottom:4px}
+[data-screen=games] .empty-art-light,[data-theme=light] [data-screen=games] .empty-art:not(.empty-art-light){display:none}
+[data-theme=light] [data-screen=games] .empty-art-light{display:block}
 .scroll-fade{position:fixed;z-index:6;height:28px;pointer-events:none;background:linear-gradient(transparent,var(--fade-surface,var(--surface)))}
 
 /* Top-layer windows and body-level banners share the same viewport bounds as the app. */
@@ -2511,6 +2544,7 @@ dialog{position:fixed;top:var(--safe-t);right:var(--safe-r);left:var(--safe-l);
 #root :is([data-screen=game],[data-screen=letters],[data-screen=connect],[data-screen=tiles]) .status-actions .btn{min-height:calc(var(--tool-height) * var(--button-scale));min-width:calc(40px * var(--button-scale));max-width:100%;padding:0 calc(8px * var(--button-scale));font-size:calc(13px * var(--text-scale));white-space:normal;overflow-wrap:anywhere}
 /* The exit label can wrap inside its share of the toolbar. */
 #root [data-screen=tiles] .status-actions .btn{padding:0 3px;min-height:max(40px,calc(var(--tool-height) * var(--button-scale)))}
+#root .status-actions .save-exit.btn{font-size:calc(12px * var(--text-scale));padding:0 3px;gap:3px}
 #root [data-screen=tiles] .status-actions .tl-exit{flex:1 1 calc(90px * var(--button-scale));min-width:40px;font-size:calc(12px * var(--text-scale));padding:0 3px;gap:3px;white-space:nowrap;overflow-wrap:normal}
 #root [data-screen=tiles] .status-actions .tl-exit span{min-width:0}
 #root [data-screen=tiles] .status-actions :is(.tl-find,.tl-opts){width:max(40px,calc(30px * var(--button-scale)));min-width:max(40px,calc(30px * var(--button-scale)));padding:0}
@@ -2521,6 +2555,9 @@ dialog{position:fixed;top:var(--safe-t);right:var(--safe-r);left:var(--safe-l);
 svg.app-icon{display:inline-block;flex:none;width:20px;height:20px;vertical-align:middle}
 .category-icon :is(.app-icon,svg.glyph.tiles){width:18px;height:18px}
 #root .status-actions .app-icon{width:calc(18px * var(--button-scale));height:calc(18px * var(--button-scale))}
+.give-up-label{display:grid;align-items:center;justify-items:center;min-width:0}
+.give-up-label>span{grid-area:1/1}
+[data-confirm-label]:not([data-armed]) .give-up-sure,[data-confirm-label][data-armed] .give-up-idle{visibility:hidden}
 [data-screen=new] :is(.howto .eyebrow,.friend strong,#only-new strong){display:flex;align-items:center;gap:8px}
 [data-screen=new] .app-icon{color:var(--accent)}
 /* Tiles setup uses plain card borders (owner, 2026-11-26). */
@@ -2597,7 +2634,7 @@ svg.app-icon{display:inline-block;flex:none;width:20px;height:20px;vertical-alig
 }
 #root [data-screen=tiles] .status-actions .tl-exit.wrapped{white-space:normal;overflow-wrap:anywhere}
 [data-screen=menu] .games.tight .game{position:relative}
-[data-screen=menu] .game .menu-art{position:absolute;top:0;bottom:0;margin:auto;max-height:100%}
+[data-screen=menu] .game .menu-art{position:absolute;top:0;bottom:0;margin:auto;max-height:100%;transform:translateX(calc(-16px * var(--menu-scale,1)))}  /* a little away from the arrow (owner, 2026-11-30) */
 .gs-row strong,.settings-section .row-text strong{font-size:calc(14px * var(--text-scale))}
 
 .ota-banner[data-notice="installing"]{align-items:center}

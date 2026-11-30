@@ -5,7 +5,7 @@ import { t, plural, esc } from './i18n.js';
 import { settings, getSave, getFinished, putSave, recordLettersMove, recordLettersEnd, playClock, collect } from './store.js';
 import { loadWords, resolve } from './engine.js';
 import { feedback, typeLetter, eraseLetter, skipTile, keyStates, MARKED, isLetterKey } from './letters.js';
-import { UI_ICONS, topbar, backToResults, keepButton, wireKeep, resultHref, modeTag, confirmClick, TILE, outcome, gearButton, wireGear, meaningButton, gameTitle } from './ui.js';
+import { UI_ICONS, topbar, backToResults, keepButton, wireKeep, resultHref, modeTag, saveExitButton, TILE, outcome, gearButton, wireGear, meaningButton, gameTitle } from './ui.js';
 import { fitAll } from './fit.js';
 import { playCue } from './sound.js';
 import { offensive } from './offensive.js';
@@ -42,7 +42,10 @@ export async function lettersGameScreen(root, id, archived = false) {
 </div>`;
   const app = root.firstElementChild, main = app.querySelector('main');
   // the phone's own keyboard: a Letters choice, so in its gear (owner, 2026-09-26) - read at each tap, nothing to repaint
-  if (!archived) wireGear(root, 'letters', [['phoneKb', t('set.phoneKb'), t('set.phoneKbDesc')], ['lettersContrast', t('set.lettersContrast'), '']]);
+  if (!archived) wireGear(root, 'letters', {
+    extra: [['phoneKb', t('set.phoneKb'), t('set.phoneKbDesc')], ['lettersContrast', t('set.lettersContrast'), '']],
+    onGiveUp: () => playing() && finish('gaveup'),
+  });
   const $ = sel => main.querySelector(sel);
   const refit = () => fitAll(root);
   let board, sink, kb;
@@ -120,9 +123,7 @@ export async function lettersGameScreen(root, id, archived = false) {
       + stat(t('lt.length'), n, false)
       + stat(t('game.category'), t('cat.' + game.cat))
       + stat(t('game.language'), game.lang.toUpperCase())
-      + `<div class="status-actions"><a class="btn btn-ghost" href="#/games/letters">${UI_ICONS.saveExit}${t('game.saveExit')}</a><button class="btn btn-ghost btn-danger" type="button" id="give-up">${UI_ICONS.giveUp}${t('game.giveUp')}</button>${gearButton('gs-inrow')}</div>`;
-    confirmClick($('#give-up'), () => playing() && finish('gaveup'), refit);
-    $('#give-up').addEventListener('pointerdown', e => e.preventDefault());
+      + `<div class="status-actions">${saveExitButton('letters')}${gearButton('gs-inrow')}</div>`;
   }
 
   // ── typing: the keys on screen, a computer's keyboard, and (with the setting) the phone's own ──

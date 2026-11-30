@@ -100,7 +100,7 @@
     <string name="ota_wait_before_restart">Dokończ to, co robisz, przed ponownym uruchomieniem.</string>
     <string name="ota_wait_for_download">Poczekaj na zakończenie pobierania.</string>
     <string name="ota_no_startup_fix">Nie ma dostępnej poprawki błędu uruchamiania.</string>
-    <string name="ota_check_offline">Brak połączenia z internetem</string>
+    <string name="ota_stale_check">Nie sprawdzaliśmy aktualizacji od dawna. Połącz się z internetem, by pobrać nowości.</string>
     <string name="ota_check_unreachable">Nie można połączyć się z serwerem aktualizacji</string>
     <string name="ota_check_timeout">Serwer aktualizacji zbyt długo nie odpowiadał.</string>
     <string name="ota_check_tls">Nie udało się nawiązać bezpiecznego połączenia z serwerem aktualizacji.</string>

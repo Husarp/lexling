@@ -35,7 +35,7 @@ export const settings = {
   // colours on the board")
   tilesBonus: 'text',        // labels only - the default since 0.51.3 (owner)
   // Classic / muted board and bonus shapes as well as colour (owner, 2026-11-14).
-  tilesBoardStyle: 'classic', tilesCb: false, tilesLast: true, tilesFrame: 'graphite',
+  tilesBoardStyle: 'classic', tilesCb: false, tilesLast: true,
   // Tiles: after each of your moves, how good it was - its points against the best move there was (owner, 2026-09-26)
   tilesRate: true,
   tilesReactions: true,
@@ -60,6 +60,8 @@ export const settings = {
   // Settings → Time (owner, 2026-09-28): the current time on screen; a reminder of the time played, every remindMin minutes
   showClock: false, playRemind: false, remindMin: 90,
   ...savedSettings,
+  tilesBonusMarks: savedSettings.tilesBonusMarks === 'symbols' ? 'symbols' : 'letters',
+  tilesFrame: ['wood', 'carved'].includes(savedSettings.tilesFrame) ? savedSettings.tilesFrame : 'plain',
 };
 export const saveSettings = () => write('wg.settings', settings);
 // Old saves include the former 100% default without recording whether it was chosen.

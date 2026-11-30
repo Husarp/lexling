@@ -115,6 +115,7 @@ function mount(ota) {
   let launch, state, unavailable = false, pendingRefresh, refreshAgain = false;
   let flow, request, actionBusy = false, actionMessage = '', messageTimer, updatedTimer;
   let requestedAt = 0, retryNotice, claiming = false, claimAttempted = false, checkBusy = false;
+  let staleNotice, claimingStale = false;
   let updateNotice, rollbackNotice, releaseNotes, shellUpgrade, firstSnapshot = true;
   let savedTheme, themeTask, safeSent, safeTask;
   let saving, policyRevision = 0, saveError = false;
@@ -218,12 +219,28 @@ function mount(ota) {
     try {
       const failure = await call('claimCheckNotice', { token: launch.token });
       if (!failure?.message && !failure?.code) return;
+      const kind = failureKind(failure.code, failure.message);
+      if (kind === 'offline') return;
       checkClaimed = true;
       write('lx.ota.checkClaimed', '1', true);
-      retryNotice = { type: 'retry', kind: failureKind(failure.code, failure.message), version: VERSION };
+      retryNotice = { type: 'retry', kind, version: VERSION };
       paint();
     } catch { claimAttempted = false; }
     finally { claiming = false; }
+  }
+
+  async function claimStaleNotice() {
+    if (doc.hidden || !canInterrupt() || claimingStale || staleNotice || !state?.updateChecks?.stalePending
+      || (shown && !['available', 'ready'].includes(shown.type))) return;
+    claimingStale = true;
+    try {
+      const result = await call('claimCheckNotice', { token: launch.token, stale: true });
+      const since = result?.staleSince;
+      if (!since || since !== state.updateChecks?.staleSince) return;
+      staleNotice = { type: 'stale', key: 'stale-check:' + since, version: VERSION, since };
+      paint();
+    } catch { /* retry when the next state arrives */ }
+    finally { claimingStale = false; }
   }
 
   function trackRelease(current) {
@@ -271,6 +288,7 @@ function mount(ota) {
       // stays up until the native handoff, even if the bridge already has a new token.
       if (current?.token !== launch.token || current.webVersion !== VERSION) return;
       if (!current.updateChecks?.noticePending) claimAttempted = false;
+      if (staleNotice && staleNotice.since !== current.updateChecks?.staleSince) staleNotice = null;
       state = policy === policyRevision ? current : { ...current, updateSettings: state.updateSettings };
       trackRelease(state);
       paint();
@@ -292,6 +310,7 @@ function mount(ota) {
       flow?.phase === 'downloading' && { ...flow, type: 'downloading' },
       retryNotice,
       canOffer && failureStatus(state) && { type: 'failed', version: flow?.version || VERSION, channel: flow?.channel },
+      canOffer && staleNotice && !staleNotice.dismissed && staleNotice,
       ...(canOffer ? currentOffers().map(item => ({ ...item, type: item.phase })) : []),
     ];
     for (const item of queued) {
@@ -305,7 +324,8 @@ function mount(ota) {
 
   function dismissBanner() {
     if (!shown) return;
-    dismiss(shown.key);
+    if (shown.type === 'stale') staleNotice.dismissed = true;
+    else dismiss(shown.key);
     if (shown.type === 'updated') { updateNotice = null; window.clearTimeout(updatedTimer); }
     if (shown.type === 'rollback') rollbackNotice = null;
     if (shown.type === 'retry') retryNotice = null;
@@ -342,6 +362,8 @@ function mount(ota) {
       label = t('ota.check.' + item.kind);
       if (item.kind === 'blocked') note = t('ota.blockedHint');
       action = button('check', t('ota.retry'), 'primary');
+    } else if (item.type === 'stale') {
+      label = t('ota.staleCheck');
     } else if (item.type === 'message') {
       label = t('ota.' + item.kind);
       if (item.kind === 'finishGame') note = t('ota.finishGameNote');
@@ -600,6 +622,7 @@ function mount(ota) {
     paintBanner();
     if (!doc.hidden && route() === '' && !setup && !setupLater && !updateNotice && !rollbackNotice
       && flow?.phase !== 'installing' && state?.updateSettings?.setupAnswered === false) openSetup();
+    void claimStaleNotice();
     void syncSafety().catch(() => {});
   }
 
@@ -626,7 +649,7 @@ function mount(ota) {
     // A slow phone's first bridge calls can take seconds; giving up here would leave a working start unacknowledged.
     const info = await call('info', undefined, 10000);
     if (info?.webVersion !== VERSION || !info.token) throw new Error('OTA launch does not match the rendered version');
-    if (!(await call('appReady', { version: VERSION, token: info.token, checkNotices: true }, 10000))?.accepted) {
+    if (!(await call('appReady', { version: VERSION, token: info.token, checkNotices: true, staleCheckNotice: true }, 10000))?.accepted) {
       throw new Error('OTA readiness was not accepted');
     }
     launch = info;

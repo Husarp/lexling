@@ -4,13 +4,14 @@
 // everyone. Nobody moves while a seat's phone is missing (tiles-game.js sees to that). Bluetooth or Wi-Fi carries the
 // lines (net.js); this file only says what is in them.
 //
-//   host → phone: welcome {seat, id, title, setup, log, here}, act {n, a}, here {here}, names {names}, reject {n},
+//   host → phone: welcome {seat, id, title, setup, log, here, paused}, act {id, n, a}, here {here, paused}, names {names}, reject {id, n},
 //                 refused, full, version, end {why}, draft {id, n, placing}, reaction {id, p, icon}, ping, pong
-//   phone → host: hello {v, name}, move {n, a}, app {open}, draft {id, n, placing}, reaction {id, icon}, ping, pong, bye
+//   phone → host: hello {v, name}, move {id, n, a}, app {open}, draft {id, n, placing}, reaction {id, icon}, ping, pong, bye
 export const PROTOCOL = 2;
 export const QUIET = 15000;   // nothing heard for this long: the connection counts as gone
 // a phone showing another app: Android may pause Lexling there, so its pings can stop - only a closed connection counts
 export const QUIET_AWAY = 300000;
+const MOVE_WAIT = 5000;      // the log or a fresh welcome must answer a submitted move
 export const REACTION_WINDOW = 10000;
 export const REACTION_ICONS = ['joy', 'wink', 'sunglasses', 'exploding-head', 'thinking', 'monocle',
   'pleading', 'rage', 'crying', 'yawning', 'clap', 'snail', 'heart'];
@@ -31,6 +32,7 @@ function reactionLimit() {
 export const seatName = (current, offered) => current || String(offered ?? '').trim().slice(0, 16);
 
 const parse = text => { try { return JSON.parse(text); } catch { return null; } };
+const sameAction = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // The host. players: how many seats; me: the host's own seat. known: per seat, the phone that sat there last
 // ({ address, device }) - that phone goes straight back to its seat. game(): what a joining phone gets
@@ -44,7 +46,7 @@ const parse = text => { try { return JSON.parse(text); } catch { return null; } 
 export function createHost({ players, me = 0, known = [], game, take, send, drop, onChange = () => {}, onAsk = () => {}, usable = () => true, extra = () => ({}), onApp = () => {}, onDraft = () => {}, reactionsOpen = () => true, onReaction = () => {} }) {
   const seats = Array.from({ length: players }, (_, i) => ({ conn: null, heard: 0, address: known[i]?.address ?? null, device: known[i]?.device ?? '' }));
   const waiting = new Map();   // conn → { device, address, name, said } - connected, not seated yet
-  let asking = null, sent = game().log.length;
+  let asking = null, sent = game().log.length, paused = false;
   const say = (conn, m) => send(conn, JSON.stringify(m));
   const others = () => seats.map((s, i) => i).filter(i => i !== me);
   const seatOf = conn => others().find(i => seats[i].conn === conn) ?? -1;
@@ -60,8 +62,13 @@ export function createHost({ players, me = 0, known = [], game, take, send, drop
   }
   const empty = () => others().filter(i => !seats[i].conn && usable(i));
   const free = () => empty()[0] ?? -1;
-  const welcome = (conn, seat) => say(conn, { t: 'welcome', v: PROTOCOL, seat, ...game(), here: here(), ...extra() });
-  const announce = () => everyone({ t: 'here', here: here(), ...extra() });
+  const welcome = (conn, seat) => say(conn, { t: 'welcome', v: PROTOCOL, seat, ...game(), here: here(), paused, ...extra() });
+  const announce = () => everyone({ t: 'here', here: here(), paused, ...extra() });
+  const heartbeat = t => ({ t, id: game().id, n: sent, paused });
+  function restart() {
+    sent = game().log.length;
+    others().forEach(i => { if (seats[i].conn) welcome(seats[i].conn, i); });
+  }
   function sit(conn, seat) {
     const w = waiting.get(conn);
     waiting.delete(conn);
@@ -123,8 +130,13 @@ export function createHost({ players, me = 0, known = [], game, take, send, drop
         w.said = true;
         review();
       } else if (i < 0) return;
-      else if (m.t === 'move') { if (!take(i, m.n, m.a)) say(conn, { t: 'reject', n: m.n }); }
-      else if (m.t === 'ping') say(conn, { t: 'pong' });
+      else if (m.t === 'move') {
+        const { id } = game();
+        if (paused || (m.id !== undefined && m.id !== id)) return welcome(conn, i);
+        if (m.id !== undefined && m.a && m.a.type !== 'vote' && m.n !== sent) return welcome(conn, i);
+        if (!m.a || !take(i, m.n, m.a)) say(conn, { t: 'reject', id, n: m.n });
+      }
+      else if (m.t === 'ping') say(conn, heartbeat('pong'));
       else if (m.t === 'app') { seats[i].bg = !m.open; onApp(i, !!m.open); }
       else if (m.t === 'draft' && typeof m.placing === 'boolean') onDraft(i, { id: m.id, n: m.n, placing: m.placing });
       else if (m.t === 'reaction' && m.id === game().id) reaction(i, m.id, m.icon);
@@ -143,13 +155,21 @@ export function createHost({ players, me = 0, known = [], game, take, send, drop
     },
     // the host's game moved on (its own move, or one it took from a phone): everyone gets it
     flush(log) {
-      for (let n = sent; n < log.length; n++) everyone({ t: 'act', n, a: log[n] });
+      const { id } = game();
+      for (let n = sent; n < log.length; n++) everyone({ t: 'act', id, n, a: log[n] });
       sent = log.length;
     },
     // A fresh round uses the same welcome as reconnecting: old apps already understand it.
-    restart() {
-      sent = game().log.length;
-      others().forEach(i => { if (seats[i].conn) welcome(seats[i].conn, i); });
+    restart,
+    app(open) {
+      if (paused === !open) return;
+      paused = !open;
+      if (paused) announce();
+      else {
+        // Both ends may have missed heartbeats while Android suspended the WebView.
+        for (const s of seats) s.heard = Date.now();
+        restart();
+      }
     },
     names: names => everyone({ t: 'names', names }),
     draft: ({ id, n, placing }) => everyone({ t: 'draft', id, n, placing }),
@@ -157,36 +177,98 @@ export function createHost({ players, me = 0, known = [], game, take, send, drop
     end: why => everyone({ t: 'end', why }),
     // every few seconds: a ping keeps the line alive; a phone quiet for too long is let go
     tick() {
+      if (paused) return;
       const now = Date.now();
       for (const i of others()) {
         const s = seats[i];
         if (!s.conn) continue;
-        if (now - s.heard > (s.bg ? QUIET_AWAY : QUIET)) { const conn = s.conn; gone(conn); drop(conn); } else say(s.conn, { t: 'ping' });
+        if (now - s.heard > (s.bg ? QUIET_AWAY : QUIET)) { const conn = s.conn; gone(conn); drop(conn); } else say(s.conn, heartbeat('ping'));
       }
     },
   };
 }
 
-// A phone in someone else's game. on: the host's messages by type (welcome, act, names, here, reject, refused, full,
-// version, end, reaction). flush(log) sends this phone's own new actions; the host's copy of each comes back as an `act`.
+// A phone in someone else's game. Only the host's log commits an action. Keep one move across pauses and reconnects.
 export function createGuest({ name, send, on = {} }) {
-  let up = false, heard = 0, sent = 0, relaxed = false;
-  let round = null, seat = -1, players = 0;
+  let up = false, heard = 0, syncAt = null, paused = false, pending = null;
+  let round = null, seat = -1, players = 0, host = 0, log = [];
   const allowReaction = reactionLimit();
   const say = m => { if (up) send(JSON.stringify(m)); };
+  const ready = () => up && syncAt === null && round !== null && !paused;
+  const sync = () => {
+    if (!up || syncAt !== null) return;
+    syncAt = Date.now();
+    say({ t: 'hello', v: PROTOCOL, name });
+    if (on.sync) on.sync();
+  };
+  function sendMove() {
+    if (!ready() || !pending) return;
+    pending.sentAt = Date.now();
+    say({ t: 'move', id: pending.id, n: pending.n, a: pending.a });
+  }
+  function resolveMove(reason) {
+    const { a } = pending;
+    pending = null;
+    if (reason && on.moveRejected) on.moveRejected(reason, a);
+  }
   return {
     get up() { return up; },
-    connected() { up = true; round = null; heard = Date.now(); say({ t: 'hello', v: PROTOCOL, name }); },
-    disconnected() { up = false; round = null; },
+    get ready() { return ready(); },
+    get seated() { return round !== null; },
+    get paused() { return paused; },
+    get pending() { return !!pending; },
+    connected() { up = true; heard = Date.now(); syncAt = null; sync(); },
+    disconnected() { up = false; syncAt = null; },
     message(text) {
       const m = parse(text);
-      if (!m) return;
+      if (!m || !up) return;
       heard = Date.now();
       if (m.t === 'welcome') {
-        sent = m.log.length;
-        round = m.id; seat = m.seat; players = Array.isArray(m.here) ? m.here.length : 0;
+        if (pending) {
+          const { id, n, a } = pending;
+          const sameBase = id === m.id && seat === m.seat && n <= m.log.length
+            && log.slice(0, n).every((entry, i) => sameAction(entry, m.log[i]));
+          if (!sameBase) resolveMove('changed');
+          else if (n < m.log.length) resolveMove(sameAction(m.log[n], a) ? '' : 'changed');
+        }
+        round = m.id; seat = m.seat; host = m.host === undefined ? 0 : m.host;
+        players = Array.isArray(m.here) ? m.here.length : 0;
+        log = m.log.slice();
+        paused = m.paused === true || !!(m.away && m.away[host]);
+        syncAt = null;
+        if (on.welcome) on.welcome(m);
+        sendMove();
+        return;
       }
-      if (m.t === 'ping') return say({ t: 'pong' });
+      if (m.t === 'act') {
+        if (syncAt !== null || round === null) return;
+        if ((m.id !== undefined && m.id !== round) || m.n > log.length) return sync();
+        if (m.n < log.length) {
+          if (!sameAction(log[m.n], m.a)) sync();
+          return;
+        }
+        if (m.n !== log.length) return sync();
+        if (pending) resolveMove(sameAction(pending.a, m.a) ? '' : 'changed');
+        log.push(m.a);
+        if (on.act && on.act(m) === false) sync();
+        return;
+      }
+      if (m.t === 'reject') {
+        if (pending && m.n === pending.n && (m.id === undefined || m.id === pending.id)) {
+          resolveMove('rejected');
+          sync();
+        }
+        return;
+      }
+      if (m.t === 'ping' || m.t === 'pong' || m.t === 'here') {
+        const wasPaused = paused;
+        if (typeof m.paused === 'boolean') paused = m.paused;
+        else if (m.t === 'here' && m.away) paused = !!m.away[host];
+        if (m.t === 'ping') say({ t: 'pong' });
+        if (!paused && (wasPaused || (round !== null && m.n !== undefined && (m.id !== round || m.n !== log.length)))) sync();
+        if (wasPaused !== paused && on.sync) on.sync();
+        if (m.t !== 'here') return;
+      }
       if (m.t === 'reaction') {
         const { p, id, icon } = m;
         if (up && round != null && id === round && Number.isInteger(p) && p >= 0 && p < players && p !== seat
@@ -197,30 +279,31 @@ export function createGuest({ name, send, on = {} }) {
       }
       on[m.t]?.(m);
     },
-    flush(log) {
-      for (let n = sent; n < log.length; n++) say({ t: 'move', n, a: log[n] });
-      sent = Math.max(sent, log.length);
+    move(n, a) {
+      if (round === null || pending || n !== log.length) return false;
+      pending = { id: round, n, a, sentAt: null };
+      sendMove();
+      return true;
     },
-    synced: length => { sent = Math.max(sent, length); },
-    // Votes wait for the host's log; proposing one does not advance our sent actions (owner, 2026-11-14).
-    propose: (n, a) => say({ t: 'move', n, a }),
-    resync: () => say({ t: 'hello', v: PROTOCOL, name }),
+    // Concurrent votes are tied to the proposal and may arrive after another vote advances the log.
+    propose: (n, a) => { if (ready()) say({ t: 'move', id: round, n, a }); },
+    resync: sync,
     // this phone shows Lexling again, or another app
     app: open => say({ t: 'app', open }),
-    draft: ({ id, n, placing }) => say({ t: 'draft', id, n, placing }),
+    draft: ({ id, n, placing }) => { if (ready()) say({ t: 'draft', id, n, placing }); },
     react(icon) {
-      if (!up || round == null || !Number.isInteger(seat) || seat < 0 || seat >= players || !REACTION_ICONS.includes(icon)) return false;
+      if (!ready() || !Number.isInteger(seat) || seat < 0 || seat >= players || !REACTION_ICONS.includes(icon)) return false;
       say({ t: 'reaction', id: round, icon });
       on.reaction?.(icon);
       return true;
     },
-    // the host's phone shows another app: its silence counts for less
-    relax: on => { relaxed = on; },
-    // every few seconds: true when the host has gone quiet
     tick() {
       if (!up) return false;
+      const now = Date.now();
+      if (now - heard > (paused ? QUIET_AWAY : QUIET) || (syncAt !== null && now - syncAt > QUIET)) return true;
+      if (ready() && pending && now - pending.sentAt >= MOVE_WAIT) sync();
       say({ t: 'ping' });
-      return Date.now() - heard > (relaxed ? QUIET_AWAY : QUIET);
+      return false;
     },
     leave() { say({ t: 'bye' }); up = false; },
   };

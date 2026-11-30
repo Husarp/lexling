@@ -1,5 +1,18 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
 export const whatsnew = [
+  { version: '0.76.0', date: '2026-11-30', en: [
+    'Tiles: swap a selected letter with one you placed, tiles fly back to your rack, a compact points window, and the wrong word is named.',
+    'New looks for Tiles: computer owls by level, wood and carved board frames, and star and plus bonus marks (in Settings).',
+    'Games with other phones show when the host is away and keep your word until the host confirms it.',
+    'Same Save & exit and Give up in every game, 12 colour themes, more text sizes, and clearer How to play guides.',
+    'Android: a steadier screen with the keyboard and the navigation bar, a start screen that lingers a moment, and no more false "no internet" notices.',
+  ], pl: [
+    'Kafelki: zamień wybraną literę z położoną, płytki wracają na ławkę z animacją, zwięzłe okno punktów, a komunikat podaje błędne słowo.',
+    'Nowy wygląd Kafelków: sowy komputera według poziomu, drewniana i rzeźbiona rama planszy oraz gwiazdki i plusy na premiach (w Ustawieniach).',
+    'Gry na kilku telefonach pokazują, gdy gospodarz jest nieobecny, i trzymają Twoje słowo, aż gospodarz je potwierdzi.',
+    'Ten sam Zapisz i wyjdź oraz Poddaj się w każdej grze, 12 kolorów motywu, więcej rozmiarów tekstu i czytelniejsze poradniki Jak grać.',
+    'Android: stabilny ekran przy klawiaturze i pasku nawigacji, ekran startowy zostaje chwilę dłużej i koniec fałszywych komunikatów o braku internetu.',
+  ] },
   { version: '0.75.0', date: '2026-11-27', en: [
     'Tiles: points fly from your letters into your score, new tiles come out of the bag one by one, and the opponent\'s last move lands tile by tile with its score.',
     'Tiles online: send quick reactions to the other players. You can turn them off in Settings.',
@@ -17,19 +30,6 @@ export const whatsnew = [
     'Fixes a crash on the Android start screen. If Lexling ever has trouble starting, it now opens a safe screen with ways to recover.',
   ], pl: [
     'Naprawia zamykanie się aplikacji na ekranie startowym Androida. Gdy Lexling ma problem z uruchomieniem, otwiera bezpieczny ekran z opcjami naprawy.',
-  ] },
-  { version: '0.74.0', date: '2026-11-27', en: [
-    'Tiles: tap a tile you just placed to return it to the rack. Valid words show in green and invalid words in red.',
-    'Screens fit around camera cutouts and shrink to fit when needed. You can change text size in Settings.',
-    'Saved games are all in one list, where you can delete them.',
-    'Android has new artwork on the start screen and a new notification icon.',
-    'Android checks for updates every time you open Lexling. App and game updates can download together, with clearer notices.',
-  ], pl: [
-    'Kafelki: dotknij właśnie położonej płytki, by wróciła na ławkę. Poprawne słowa są zielone, a błędne czerwone.',
-    'Ekrany omijają wycięcie na aparat i w razie potrzeby zmniejszają się, by wszystko się zmieściło. Rozmiar tekstu zmienisz w Ustawieniach.',
-    'Zapisane gry są na jednej liście, z której możesz je usuwać.',
-    'Na Androidzie pojawiły się nowa grafika na ekranie startowym i nowa ikona powiadomień.',
-    'Android sprawdza aktualizacje przy każdym otwarciu gry. Aktualizacje aplikacji i gry można pobrać razem, a komunikaty są czytelniejsze.',
   ] },
 ];
 

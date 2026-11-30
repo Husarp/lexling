@@ -13,14 +13,14 @@ import { load, loadWords, preload, resolve, pickSecret, secretPool, secretWords,
 import { feedback, pool, pick, LEN_MIN, LEN_MAX, TRIES_MAX } from './letters.js';
 import { makePuzzle, RANGE, RING_MIN, RING_MAX, WORD_MIN, visible, isDone } from './connect.js';
 import { BOARDS, STANDARD, LEVEL_ORDER, levelKey, PLAYERS_MAX, newGame as tilesGame, apply as tilesApply, loadTileWords, valueOf, fullBag } from './tiles.js';
-import { nameOf, topics, LABEL, bonusSeg, bonusOf, boardStyleSeg, tileSeg, applyTileLook } from './tiles-game.js';
-import { UI_ICONS, playerIcon, TILE_SETUP_ICONS, topbar, fillColor, confirmClick, applyTheme, applyAccent, applyButtonSize, applyTextSize, applyLettersContrast, ACCENTS, PALETTES, GLYPH, modeTag, TILE, squares, remindBt, practiceBadge, openDialog, openRules, KEEP_STAR, keepButton, wireKeep, resultHref } from './ui.js';
-import { fitAll } from './fit.js';
+import { nameOf, topics, LABEL, bonusSeg, bonusOf, BONUS_MARKS, bonusMarksSeg, boardStyleSeg, FRAME_LOOKS, boardFrameSeg, tileSeg, applyTileLook } from './tiles-game.js';
+import { UI_ICONS, playerIcon, TILE_SETUP_ICONS, topbar, fillColor, confirmClick, applyTheme, applyAccent, applyButtonSize, applyTextSize, applyLettersContrast, ACCENTS, DARK_ACCENTS, PALETTES, GLYPH, modeTag, TILE, squares, remindBt, practiceBadge, openDialog, openRules, KEEP_STAR, keepButton, wireKeep, resultHref } from './ui.js';
+import { fitAll, TEXT_SCALES } from './fit.js';
 import { soundVolume, syncSound } from './sound.js';
 import { VERSION, REPO } from './version.js';
 import { cleanCode, isCode } from './net-web.js';
 import { paintClock } from './playtime.js';
-import { checkUpdate, updateWaiting, recentUpdateShown, closeRecentUpdate, updateShown, closeUpdate, updateUrl, openUrl, getUpdate, downloadState, installUpdate } from './update.js';
+import { checkUpdate, updateWaiting, recentUpdateShown, closeRecentUpdate, updateShown, closeUpdate, updateUrl, openUrl, getUpdate, downloadState, installUpdate, updateReminderShown, closeUpdateReminder } from './update.js';
 import { whatsnew, changesFor } from './whatsnew.js';
 import { otaActive, renderOtaSettings, otaReleaseNotes } from './ota.js';
 import { botLevelIcon } from './bot-level-icons.js';
@@ -114,20 +114,22 @@ export function menu(root, _, refresh) {
       : d.phase === 'running' ? `<div class="upd" role="status"><span class="upd-text">${t('upd.getting', { v, pct: d.pct })}</span><span class="upd-bar"><i style="width:${d.pct}%"></i></span></div>`
       : d.phase === 'done' ? `<div class="upd" role="status"><span class="upd-text">${t(d.asked === 'allow' ? 'upd.allow' : d.asked === 'notAllowed' ? 'upd.notAllowed' : 'upd.confirm', { v })}</span><div class="upd-acts">${btn('upd-install', 'upd.install')}</div></div>`
       : d.phase === 'starting' ? `<div class="upd" role="status"><span class="upd-text">${t('upd.starting', { v })}</span></div>`
-      : d.phase === 'failed' ? `<div class="upd" role="status"><span class="upd-text">${t(d.why === 'offline' ? 'upd.offline' : 'upd.failed')}</span><div class="upd-acts">${btn('upd-get', 'upd.again')}<span class="upd-pair"><button class="btn btn-outline upd-gh" type="button">GitHub</button>${x}</span></div></div>`
+      : d.phase === 'failed' ? `<div class="upd" role="status"><span class="upd-text">${t('upd.failed')}</span><div class="upd-acts">${btn('upd-get', 'upd.again')}<span class="upd-pair"><button class="btn btn-outline upd-gh" type="button">GitHub</button>${x}</span></div></div>`
       : `<div class="upd upd-release" role="status"><span class="upd-text">${t('upd.available', { v })}</span><div class="upd-acts">${btn('upd-get', 'upd.get')}${x}</div>${
-        handed ? `<span class="upd-note">${t(navigator.onLine === false ? 'upd.offline' : 'upd.opened')}</span>` : ''}</div>`;
+        handed ? `<span class="upd-note">${t('upd.opened')}</span>` : ''}</div>`;
+    if (updateReminderShown()) slot.innerHTML += `<div class="upd" role="status"><span class="upd-text">${t('ota.staleCheck')}</span><button class="btn btn-ghost upd-reminder-close" type="button" aria-label="${t('upd.close')}">✕</button></div>`;
     if (recentUpdateShown()) slot.innerHTML += `<div class="upd" role="status"><a class="upd-text" href="#/whatsnew">${t('wn.updated', { v: VERSION })}</a><button class="btn btn-ghost wn-close" type="button" aria-label="${t('upd.close')}">✕</button>${settings.lastCheck
       ? `<time class="upd-note" datetime="${new Date(settings.lastCheck).toISOString()}">${checkTime(settings.lastCheck, 'ota.lastCheck')}</time>` : ''}</div>`;
   };
   menuUpdate();
   slot.addEventListener('click', async e => {
+    if (e.target.closest('.upd-reminder-close')) { closeUpdateReminder(); return menuUpdate(); }
     if (e.target.closest('.wn-close')) { closeRecentUpdate(); return menuUpdate(); }
     if (e.target.closest('.upd-x')) { closeUpdate(); return menuUpdate(); }
     if (e.target.closest('.upd-gh')) return openUrl(`https://github.com/${REPO}/releases/latest`);
     if (e.target.closest('.upd-install')) return installUpdate();
     if (!e.target.closest('.upd-get')) return;
-    if (navigator.onLine === false) { handed = true; return menuUpdate(); }
+    if (navigator.onLine === false) return;
     handed = !(await getUpdate());
     menuUpdate();
   });
@@ -349,7 +351,7 @@ export function games(root, mode, refresh) {
   <main class="main">
     ${saves.length ? `<div class="head">${screenTitle(mode, 'games.title')}</div>` : ''}
     <div class="games-scroll">${saves.length ? `<div class="saves">${saves.map(card).join('')}</div>` : `<div class="empty">
-      <img class="empty-art" src="img/empty.webp" alt=""><p class="display">${t('games.emptyTitle')}</p>
+      <img class="empty-art" src="img/empty.webp" alt=""><img class="empty-art empty-art-light" src="img/empty-light.webp" alt=""><p class="display">${t('games.emptyTitle')}</p>
       <p class="help" style="max-width:36ch">${t('games.emptyText')}</p>
     </div>`}</div>
     <div class="games-actions">${join}${start()}</div>
@@ -358,7 +360,7 @@ export function games(root, mode, refresh) {
   root.querySelectorAll('.save').forEach(el => {
     const id = el.dataset.id;
     confirmClick(el.querySelector('[data-act=delete]'), () => { deleteSave(id); refresh(); }, () => fitAll(el), true);
-    el.querySelector('[data-act=rename]').addEventListener('click', () => rename(el, getSave(id), refresh));
+    el.querySelector('[data-act=rename]').addEventListener('click', () => rename(el, getSave(id), refresh, mode !== 'tiles'));
   });
 }
 
@@ -371,11 +373,12 @@ const nameField = () => `<div class="field">
       </div>`;
 const typedName = () => document.querySelector('#game-name')?.value.trim() ?? '';
 
-function rename(el, game, refresh) {
+function rename(el, game, refresh, keepTitleSpace) {
   const title = el.querySelector('.save-name');
   if (title.querySelector('input')) return;
-  title.innerHTML = `<input class="input" type="text" maxlength="30" aria-label="${t('games.nameLabel')}">`;
-  const input = title.firstChild;
+  const label = keepTitleSpace ? `<span class="save-rename-label">${title.innerHTML}</span>` : '';
+  title.innerHTML = `${label}<input class="input" type="text" maxlength="30" aria-label="${t('games.nameLabel')}">`;
+  const input = title.querySelector('input');
   input.value = game.name;
   input.placeholder = t('games.defaultName', { n: game.auto ?? 1 });
   input.focus();
@@ -438,7 +441,7 @@ export function newGameScreen(root, _, refresh) {
       </div>
       <div class="field">
         <span class="eyebrow">${t('new.diff')}</span>
-        <div class="seg" role="radiogroup">${DIFFS.map(d => `<button type="button" data-k="diff" data-v="${d}">${t('diff.' + d)}</button>`).join('')}</div>
+        <div class="seg diff-seg" role="radiogroup">${DIFFS.map(d => `<button type="button" data-k="diff" data-v="${d}">${t('diff.' + d)}</button>`).join('')}</div>
         <p class="help"><span class="arrow">→</span> ${t('new.diffHelp')}</p>
       </div>
       <div class="card friend">
@@ -581,7 +584,7 @@ export function lettersNewScreen(root, _, refresh) {
       <div class="field">
         <span class="eyebrow">${t('new.diff')}</span>
         <div class="tries">
-          <div class="seg" role="radiogroup" id="diff">${DIFFS.map(d => `<button type="button" data-k="diff" data-v="${d}">${t('diff.' + d)}</button>`).join('')}</div>
+          <div class="seg diff-seg" role="radiogroup" id="diff">${DIFFS.map(d => `<button type="button" data-k="diff" data-v="${d}">${t('diff.' + d)}</button>`).join('')}</div>
         </div>
         <p class="help"><span class="arrow">→</span> ${t('lt.diffHelp')}</p>
       </div>
@@ -748,7 +751,7 @@ export function connectNewScreen(root, _, refresh) {
       <div class="field">
         <div class="field-head"><span class="eyebrow">${t('cn.level')}</span><span class="help">${t('cn.levelWhat')}</span></div>
         <div class="tries">
-          <div class="seg" role="radiogroup" id="diff">${DIFFS.map(d => `<button type="button" data-k="diff" data-v="${d}">${t('diff.' + d)}</button>`).join('')}</div>
+          <div class="seg diff-seg" role="radiogroup" id="diff">${DIFFS.map(d => `<button type="button" data-k="diff" data-v="${d}">${t('diff.' + d)}</button>`).join('')}</div>
         </div>
         <p class="help"><span class="arrow">→</span> <span id="level-help"></span></p>
       </div>
@@ -847,7 +850,7 @@ const TL_RULES = [['dictionary', ['full', 'familiar']], ['premiums', ['once', 'a
   ['open', [false, true]]];
 // Assists, a section of their own (owner, 2026-10-12: the settings behind the "this game leaves the records" warning were
 // "hidden in the rules ... the user might not know where they are"): hints, undo, move ratings
-const TL_ASSISTS = [['undo', [false, true]], ['veto', [false, true]], ['wordsVote', [false, true]], ['rating', [true, 'score', false]]];
+const TL_ASSISTS = [['undo', [false, true]], ['veto', [false, true]], ['wordsVote', [false, true]], ['rating', [false, 'score', true]]];
 const TL_RULE_KEYS = [...TL_RULES.map(([k]) => k), 'time'];
 // hints: how many of each level a player may take (null = no limit, 0 = that level off)
 const TL_HINT_MAX = [0, 1, 3, 5, 10, null];
@@ -914,9 +917,13 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
         <div class="row"><div class="row-text"><strong>${t('tiles.bonus')}</strong></div></div>
         <div id="bonus">${bonusSeg()}</div>
         <p class="help"><span class="arrow">→</span> ${t('tiles.bonusHelp')}</p>
+        <div class="row"><div class="row-text"><strong id="bonus-marks-label">${t('tiles.bonusMarks')}</strong></div></div>
+        <div id="bonus-marks">${bonusMarksSeg()}</div>
         <div class="row"><div class="row-text"><strong>${t('tiles.boardStyle')}</strong></div></div>
         <div id="board-style">${boardStyleSeg()}</div>
         <p class="help"><span class="arrow">→</span> ${t('tiles.boardStyleHelp')}</p>
+        <div class="row"><div class="row-text"><strong id="board-frame-label">${t('tiles.frame')}</strong></div></div>
+        <div id="board-frame">${boardFrameSeg()}</div>
         <div class="row"><div class="row-text"><strong>${t('tiles.cb')}</strong><span>${t('tiles.cbHelp')}</span></div>
           <button type="button" id="tiles-cb" class="toggle" role="switch" aria-label="${t('tiles.cb')}"></button></div>
       </details>
@@ -971,7 +978,7 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
   // Hints, a section of its own (owner, 2026-09-26): on or off, and how many of each level every player may take
   function paintHints() {
     const allowed = o.rules.hints !== false, max = o.rules.hintMax ?? {};
-    $('#hints').innerHTML = `<div class="rule"><span class="eyebrow">${t('tiles.r.hints')}</span><div class="seg">${[true, false].map(v =>
+    $('#hints').innerHTML = `<div class="rule"><span class="eyebrow">${t('tiles.r.hints')}</span><div class="seg">${[false, true].map(v =>
       `<button type="button" data-hints="${v}" class="${on(o.rules.hints !== false === v)}">${t('tiles.r.hints.' + v)}</button>`).join('')}</div></div>${allowed ? `
       <div class="rule"><span class="eyebrow">${t('tiles.hints.max')}</span>${['small', 'big', 'master'].map(l => `<div class="hint-max"><span>${t('tiles.hint.' + l)}</span><div class="seg">${
         TL_HINT_MAX.map(v => `<button type="button" data-level="${l}" data-max="${v}" class="${on((max[l] ?? null) === v)}">${v === null ? '∞' : v}</button>`).join('')}</div></div>`).join('')}
@@ -1048,7 +1055,9 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
   root.querySelectorAll('[data-board]').forEach(b => b.addEventListener('click', () => { o.board = b.dataset.board; sync(); }));
   $('#tile-looks').addEventListener('click', e => { const b = e.target.closest('[data-tc]'); if (b) { settings.tilesTile = b.dataset.tc; saveSettings(); applyTileLook(); $('#tile-looks').innerHTML = tileSeg(); } });
   $('#bonus').addEventListener('click', e => { const b = e.target.closest('[data-bonus]'); if (b) { settings.tilesBonus = bonusOf(b.dataset.bonus); saveSettings(); sync(); } });
+  $('#bonus-marks').addEventListener('click', e => { const b = e.target.closest('[data-bonus-marks]'); if (b) { settings.tilesBonusMarks = b.dataset.bonusMarks; saveSettings(); $('#bonus-marks').innerHTML = bonusMarksSeg(); } });
   $('#board-style').addEventListener('click', e => { const b = e.target.closest('[data-board-style]'); if (b) { settings.tilesBoardStyle = b.dataset.boardStyle; saveSettings(); sync(); } });
+  $('#board-frame').addEventListener('click', e => { const b = e.target.closest('[data-board-frame]'); if (b) { settings.tilesFrame = b.dataset.boardFrame; saveSettings(); applyTileLook(); $('#board-frame').innerHTML = boardFrameSeg(); } });
   $('#tiles-cb').addEventListener('click', () => { settings.tilesCb = !settings.tilesCb; saveSettings(); sync(); });
   $('.tl-rules').addEventListener('toggle', e => { o.rulesOpen = e.target.open; });
   $('.tl-assists').addEventListener('toggle', e => { o.assistsOpen = e.target.open; });
@@ -1638,6 +1647,8 @@ export async function settingsScreen(root, _, refresh) {
 <div class="row"><div class="row-text"><strong>${t('set.remember')}</strong><span>${t('set.rememberDesc')}</span></div><button type="button" class="toggle ${on(settings.rememberSetup)}" data-toggle="rememberSetup" role="switch" aria-checked="${!!settings.rememberSetup}" aria-label="${t('set.remember')}"></button></div>
 
       <h2 class="title">${t('set.tiles')}</h2>
+      <div class="row"><div class="row-text"><strong id="tiles-frame-label">${t('tiles.frame')}</strong></div>${seg('tilesFrame', FRAME_LOOKS, v => t('tiles.frame.' + v), 'tiles-frame-label')}</div>
+      <div class="row"><div class="row-text"><strong id="tiles-bonus-marks-label">${t('tiles.bonusMarks')}</strong></div>${seg('tilesBonusMarks', BONUS_MARKS, v => t('tiles.bonusMarks.' + v), 'tiles-bonus-marks-label')}</div>
       <div class="row"><div class="row-text"><strong>${t('tiles.reactions')}</strong><span>${t('tiles.reactionsHelp')}</span></div><button type="button" class="toggle ${on(settings.tilesReactions)}" data-toggle="tilesReactions" role="switch" aria-checked="${!!settings.tilesReactions}" aria-label="${t('tiles.reactions')}"></button></div>
       <div class="row"><div class="row-text"><strong>${t('tiles.under')}</strong><span>${t('tiles.underHelp')}</span></div>${seg('tilesUnder', ['rating', 'rarity', 'both'], v => t('tiles.under.' + v))}</div>
       <div class="row"><div class="row-text"><strong>${t('set.rareTiers')}</strong><span id="rare-help">${t('set.rareTiersHelp', { pl: num(dataIndex.counts.pl), en: num(dataIndex.counts.en) })}</span></div>
@@ -1647,11 +1658,11 @@ export async function settingsScreen(root, _, refresh) {
     </div></details>
     <details class="settings-section" data-section="display"${settingsSections.has('display') ? ' open' : ''}><summary><span class="category-icon" aria-hidden="true">${UI_ICONS.display}</span><span>${t('set.section.display')}</span><span class="category-arrow" aria-hidden="true">⌄</span></summary><div class="section-content">
 <div class="row"><div class="row-text"><strong>${t('set.buttonSize')}</strong></div>${seg('buttonSize', ['100', '115', '130', '150', '175'], v => t('set.buttonSizePercent', { n: v }))}</div>
-<div class="row"><div class="row-text"><strong id="text-size-label">${t('set.textSize')}</strong></div>${seg('textSize', ['100', '115', '130'], v => t('set.textSize.' + v), 'text-size-label')}</div>
+<div class="row"><div class="row-text"><strong id="text-size-label">${t('set.textSize')}</strong></div>${seg('textSize', TEXT_SCALES.map(scale => String(Math.round(scale * 100))), v => t('set.textSize.' + v), 'text-size-label')}</div>
 <div class="row"><div class="row-text"><strong>${t('set.theme')}</strong></div>${seg('theme', ['dark', 'light', 'system'], v => t('theme.' + v))}</div><div class="row"><div class="row-text"><strong>${t('set.palette')}</strong><span>${t('set.paletteDesc')}</span></div>
         <div class="palette-swatches">${Object.keys(PALETTES).map(id => `<button type="button" data-palette-choice="${id}" class="${on((settings.palette ?? 'classic') === id)}" aria-label="${t('palette.' + id)}" aria-pressed="${(settings.palette ?? 'classic') === id}"><span class="palette-preview" data-preview="${id}" aria-hidden="true"><i>Aa</i></span><span>${t('palette.' + id)}</span></button>`).join('')}</div></div><div class="row"><div class="row-text"><strong>${t('set.accent')}</strong><span>${t('set.accentDesc')}</span></div>
         <div class="swatches">${Object.entries(ACCENTS).map(([name, hex]) =>
-    `<button type="button" data-accent="${name}" class="${on(settings.accent === name)}" style="--swatch:${hex}" aria-label="${name}"></button>`).join('')}</div></div><div class="row"><div class="row-text"><strong>${t('set.sound')}</strong><span>${t('set.soundDesc')}</span></div><button type="button" class="toggle ${on(settings.sound)}" data-toggle="sound" role="switch" aria-checked="${settings.sound}" aria-label="${t('set.sound')}"></button></div>
+    `<button type="button" data-accent="${name}" class="${on(settings.accent === name)}" style="--swatch:${hex};--swatch-dark:${DARK_ACCENTS[name] || hex}" aria-label="${t('accent.' + name)}" title="${t('accent.' + name)}" aria-pressed="${settings.accent === name}"></button>`).join('')}</div></div><div class="row"><div class="row-text"><strong>${t('set.sound')}</strong><span>${t('set.soundDesc')}</span></div><button type="button" class="toggle ${on(settings.sound)}" data-toggle="sound" role="switch" aria-checked="${settings.sound}" aria-label="${t('set.sound')}"></button></div>
       <div class="row"><div class="row-text"><label for="sound-volume"><strong>${t('set.volume')}</strong></label></div><input id="sound-volume" type="range" min="0" max="100" value="${soundVolume()}"${settings.sound ? '' : ' disabled'}></div>
       <div class="row"><div class="row-text"><strong>${t('set.vibration')}</strong><span>${t('set.vibrationDesc')}</span></div><button type="button" class="toggle ${on(settings.vibration)}" data-toggle="vibration" role="switch" aria-checked="${settings.vibration}" aria-label="${t('set.vibration')}"></button></div>
       <div class="row"><div class="row-text"><strong>${t('set.lettersContrast')}</strong></div><button type="button" class="toggle ${on(settings.lettersContrast)}" data-toggle="lettersContrast" role="switch" aria-checked="${!!settings.lettersContrast}" aria-label="${t('set.lettersContrast')}"></button></div>
@@ -1688,9 +1699,13 @@ export async function settingsScreen(root, _, refresh) {
         <dl class="kv">
           <dt>${t('set.vocab')}</dt><dd>${t('set.vocabText', { pl: num(dataIndex.counts.pl), en: num(dataIndex.counts.en) })}</dd>
           <dt>${t('set.saves')}</dt><dd>${t('set.savesText')}</dd>
-          <dt>${t('set.tiles')}</dt><dd>${t('set.credits')} <a href="data/familiar-sources.txt" target="_blank" rel="noopener">${t('set.wordNotices')}</a> · <a href="data/SCOWL-Copyright.txt" target="_blank" rel="noopener">${t('set.scowlNotice')}</a></dd>
-          <dt>${t('tiles.reactions')}</dt><dd><a href="img/reactions/LICENSE.txt" target="_blank" rel="noopener">${t('set.reactionNotice')}</a></dd>
         </dl>
+        <details class="about-sources"><summary>${t('set.licences')}</summary><ul>
+          <li><a href="data/familiar-sources.txt" target="_blank" rel="noopener">${t('set.wordNotices')}</a></li>
+          <li><a href="data/SCOWL-Copyright.txt" target="_blank" rel="noopener">${t('set.scowlNotice')}</a></li>
+          <li><a href="img/reactions/LICENSE.txt" target="_blank" rel="noopener">${t('set.reactionNotice')}</a></li>
+          <li><a href="https://www.wiktionary.org/" target="_blank" rel="noopener">${t('set.wiktionaryCredit')}</a></li>
+        </ul></details>
         <details><summary>${t('set.technical')}</summary><dl class="kv"><dt>${t('set.vectors')}</dt><dd>${t('set.vectorsReal', { d: dataIndex.dims })}</dd></dl></details>
       </div>
 
@@ -1717,6 +1732,7 @@ export async function settingsScreen(root, _, refresh) {
     settings[b.dataset.k] = b.dataset.v;
     saveSettings();
     if (b.dataset.k === 'theme') applyTheme();
+    if (b.dataset.k === 'tilesFrame') applyTileLook();
     if (b.dataset.k === 'buttonSize') applyButtonSize();
     if (b.dataset.k === 'textSize') {
       applyTextSize();
@@ -1752,7 +1768,10 @@ export async function settingsScreen(root, _, refresh) {
     settings.accent = el.dataset.accent;
     saveSettings();
     applyAccent();
-    root.querySelectorAll('[data-accent]').forEach(o => o.classList.toggle('on', o === el));
+    root.querySelectorAll('[data-accent]').forEach(o => {
+      o.classList.toggle('on', o === el);
+      o.setAttribute('aria-pressed', o === el);
+    });
   }));
   root.querySelectorAll('[data-palette-choice]').forEach(el => el.addEventListener('click', () => {
     settings.palette = el.dataset.paletteChoice;
@@ -1811,7 +1830,7 @@ export function whatsnewScreen(root) {
       + (release.version === otaNotes?.version && otaNotes.notes ? `<p class="ota-release-notes">${esc(otaNotes.notes)}</p>` : '');
   };
   root.innerHTML = `<div class="app" data-screen="whatsnew">
-    ${topbar({ left: `<a class="btn btn-ghost" href="#/settings">${t('wn.back')}</a>` })}
+    ${topbar({ left: `<a class="btn btn-ghost" href="#/settings" aria-label="${t('wn.backAria')}">${t('wn.back')}</a>` })}
     <main class="main">${screenTitle('whatsnew', 'wn.title')}
       <section class="wn-panel wn-feature">
         <p class="wn-kicker">${t('wn.latest')}</p>

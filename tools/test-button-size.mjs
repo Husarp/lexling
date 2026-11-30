@@ -39,7 +39,7 @@ const html = new Element();
 globalThis.document = { documentElement: html, addEventListener() {}, createRange: () => ({}) };
 globalThis.fetch = async () => ({ json: async () => ({ counts: { pl: 60000, en: 41158 }, dims: 1 }) });
 const { settings } = await import('../app/js/store.js');
-const { applyButtonSize, settingRows, wireSettingRows } = await import('../app/js/ui.js');
+const { applyButtonSize, applyTextSize, settingRows, wireSettingRows } = await import('../app/js/ui.js');
 const { t, setLang } = await import('../app/js/i18n.js');
 const { settingsScreen } = await import('../app/js/screens.js');
 check('old saves without a size default to 130%', settings.buttonSize, '130');
@@ -69,7 +69,24 @@ for (const lang of ['en', 'pl']) {
     const reloaded = await import(`../app/js/store.js?button-size-${lang}-${size}`);
     check(`${lang}/${size}: fresh store restores the preference`, reloaded.settings.buttonSize, next);
   }
+  const textButtons = root.querySelectorAll('[data-k="textSize"]');
+  const sizes = ['85', '90', '100', '115', '130', '150'];
+  check(`${lang}: Appearance offers all six text sizes`, textButtons.map(b => b.dataset.v), sizes);
+  for (const button of textButtons) button.parentElement = { querySelectorAll: () => textButtons };
+  for (const button of textButtons) {
+    const size = button.dataset.v;
+    const label = t('set.textSize.' + size);
+    check(`${lang}/${size}: translated text-size label`, label !== 'set.textSize.' + size && root.innerHTML.includes(`>${label}</button>`), true);
+    button.fire();
+    check(`${lang}/${size}: text size applies immediately`, html.style['--text-scale'], Number(size) / 100);
+    check(`${lang}/${size}: selected text-size button`, textButtons.filter(b => b.attrs['aria-pressed'] === 'true').map(b => b.dataset.v), [size]);
+    const reloaded = await import(`../app/js/store.js?text-size-${lang}-${size}`);
+    check(`${lang}/${size}: fresh store restores text size`, reloaded.settings.textSize, size);
+  }
 }
+settings.textSize = '80';
+applyTextSize();
+check('invalid text size falls back to 100%', html.style['--text-scale'], 1);
 for (const invalid of [undefined, 'bad', '200', 0]) {
   settings.buttonSize = invalid;
   applyButtonSize();

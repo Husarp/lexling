@@ -101,8 +101,15 @@ export function webLink({ device = async () => '' } = {}) {
   const fns = {};
   const emit = (event, data) => (fns[event] ?? new Set()).forEach(fn => fn(data));
   let room = null, guest = null;
-  // one message after another on each line - two at once could arrive the wrong way round
-  const queue = (line, path, text) => (line.chain = line.chain.then(() => db('POST', path, text)).catch(() => {}));
+  // A reconnect reuses the same mailbox. Finish writes to it in order, including the old connection's BYE.
+  const writes = new Map();
+  function queue(path, text) {
+    const post = (writes.get(path) || Promise.resolve()).catch(() => {}).then(() => db('POST', path, text));
+    writes.set(path, post);
+    const done = () => { if (writes.get(path) === post) writes.delete(path); };
+    post.then(done, done);
+    return post;
+  }
   // read: deleted there, and then no longer remembered here
   const forget = (path, keys, done) => {
     if (!keys.length) return;
@@ -118,7 +125,7 @@ export function webLink({ device = async () => '' } = {}) {
       try { await db('PUT', `rooms/${code}`, { host: { uid: me(), name: String(name).slice(0, 60), at: NOW } }); break; }
       catch (e) { if (e.status !== 401 || i > 4) throw e; code = newCode(); }   // someone else's: another code
     }
-    const r = room = { code, conns: new Map(), seen: new Set() };
+    const r = room = { code, conns: new Set(), seen: new Set() };
     r.stop = listen(`rooms/${code}/up`, (type, path, data) => {
       const read = new Map();
       for (const [[uid, key], v] of leaves(type, path, data, 2)) {
@@ -126,11 +133,11 @@ export function webLink({ device = async () => '' } = {}) {
         r.seen.add(uid + '/' + key);
         (read.get(uid) ?? read.set(uid, []).get(uid)).push(key);
         if (v[0] === HI) {
-          if (!r.conns.has(uid)) { r.conns.set(uid, { chain: Promise.resolve() }); emit('connected', { id: uid, name: v.slice(1), address: uid, role: 'host' }); }
+          if (!r.conns.has(uid)) { r.conns.add(uid); emit('connected', { id: uid, name: v.slice(1), address: uid, role: 'host' }); }
         } else if (v === BYE) {
           if (r.conns.delete(uid)) emit('disconnected', { id: uid });
         } else if (r.conns.has(uid)) emit('message', { id: uid, text: v });
-        else db('POST', `rooms/${code}/down/${uid}`, BYE).catch(() => {});   // not connected here (the host started again): it joins anew
+        else queue(`rooms/${code}/down/${uid}`, BYE).catch(() => {});   // not connected here (the host started again): it joins anew
       }
       for (const [uid, keys] of read) forget(`rooms/${code}/up/${uid}`, keys, k => r.seen.delete(uid + '/' + k));
     });
@@ -154,7 +161,7 @@ export function webLink({ device = async () => '' } = {}) {
     if (!h) throw new Error('no game');
     const inbox = `rooms/${code}/down/${me()}`;
     await db('DELETE', inbox);   // anything left from before
-    const g = guest = { code, name: h.name ?? '', seen: new Set(), chain: Promise.resolve() };
+    const g = guest = { code, name: h.name ?? '', seen: new Set() };
     const lost = () => { if (guest !== g) return; close({ id: code }); emit('disconnected', { id: code }); };
     g.stop = listen(inbox, (type, path, data, first) => {
       if (type === 'put' && path === '/' && data === null && !first) {
@@ -166,20 +173,23 @@ export function webLink({ device = async () => '' } = {}) {
         if (!key || typeof v !== 'string' || g.seen.has(key)) continue;
         g.seen.add(key);
         read.push(key);
-        if (v === BYE) return lost();
+        if (v === BYE) {
+          forget(inbox, read, k => g.seen.delete(k));
+          return lost();
+        }
         if (guest === g) emit('message', { id: code, text: v });
       }
       forget(inbox, read, k => g.seen.delete(k));
     });
-    queue(g, `rooms/${code}/up/${me()}`, HI + String(await device()).slice(0, 40));
+    try { await queue(`rooms/${code}/up/${me()}`, HI + String(await device()).slice(0, 40)); }
+    catch (e) { if (guest === g) { guest = null; g.stop(); } throw e; }
     setTimeout(() => { if (guest === g) emit('connected', { id: code, name: g.name, address: code, role: 'guest' }); });
     return { id: code, name: g.name };
   }
 
   function send({ id, text }) {
-    if (guest?.code === id) return queue(guest, `rooms/${id}/up/${me()}`, text);
-    const c = room?.conns.get(id);
-    return c ? queue(c, `rooms/${room.code}/down/${id}`, text) : Promise.resolve();
+    if (guest?.code === id) return queue(`rooms/${id}/up/${me()}`, text);
+    return room?.conns.has(id) ? queue(`rooms/${room.code}/down/${id}`, text) : Promise.reject(new Error('not connected'));
   }
   // one line (a joined one's, or this one's to the host), or all of them and the hosting
   async function close({ id } = {}) {
@@ -187,14 +197,12 @@ export function webLink({ device = async () => '' } = {}) {
       const g = guest;
       guest = null;
       g.stop?.();
-      queue(g, `rooms/${g.code}/up/${me()}`, BYE);
-      g.chain.then(() => db('DELETE', `rooms/${g.code}/down/${me()}`)).catch(() => {});
+      queue(`rooms/${g.code}/up/${me()}`, BYE).catch(() => {});
     }
     if (room && id && room.conns.has(id)) {
-      const c = room.conns.get(id), code = room.code;
+      const code = room.code;
       room.conns.delete(id);
-      queue(c, `rooms/${code}/down/${id}`, BYE);
-      c.chain.then(() => db('DELETE', `rooms/${code}/up/${id}`)).catch(() => {});
+      queue(`rooms/${code}/down/${id}`, BYE).catch(() => {});
     }
     if (!id) await stopHosting();
   }

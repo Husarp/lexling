@@ -1,5 +1,6 @@
 package com.husarp.ota
 
+import android.animation.ValueAnimator
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
@@ -8,25 +9,38 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ProgressBar
 import com.husarp.lexling.R
 import com.husarp.ota.core.UpdateActivation
 import java.io.ByteArrayInputStream
+import java.time.Duration
+import java.util.concurrent.TimeUnit.MILLISECONDS
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class StartupScreenTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
+
+    @Before fun paceFrames() {
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+    }
 
     @Test fun packagedArtworkFontAndDrawablesLoad() {
         for (id in listOf(R.drawable.startup_scattered, R.drawable.startup_single)) {
@@ -64,8 +78,68 @@ class StartupScreenTest {
         assertEquals(View.VISIBLE, screen.visibility)
     }
 
+    @Test fun minimumStartsWithFirstDrawEvenWhenAnimationsAreDisabled() {
+        setAnimatorScale(0f)
+        try {
+            val screen = StartupScreen(app)
+            screen.show("0.74.0", "Ładowanie")
+            screen.dismiss(keepMinimum = true)
+            assertEquals(progressBar(screen).max, progressBar(screen).progress)
+            advance(300)
+            drawFrame(screen)
+            advance(999)
+            assertEquals(View.VISIBLE, screen.visibility)
+            advance(1)
+            assertEquals(View.GONE, screen.visibility)
+        } finally {
+            setAnimatorScale(1f)
+        }
+    }
+
+    @Test fun progressFillsBeforeHideEvenWithoutTheMinimum() {
+        val screen = StartupScreen(app)
+        val frame = draw(screen)
+        val bar = progressBar(screen)
+        screen.dismiss(keepMinimum = false)
+        assertEquals(60, bar.progress)
+        repeat(9) { advance(16) }
+        assertTrue("Expected partial fill, got ${bar.progress}%", bar.progress in 61..99)
+        assertEquals(View.VISIBLE, screen.visibility)
+        repeat(11) { advance(16) }
+        assertEquals(bar.max, bar.progress)
+        assertEquals(View.VISIBLE, screen.visibility)
+        screen.draw(Canvas(frame))
+        advance(0)
+        assertEquals(View.GONE, screen.visibility)
+    }
+
+    @Test fun artworkFallbackFillsWithoutTheMinimum() {
+        val screen = StartupScreen(withResources(object : DelegatingResources(app.resources) {
+            override fun getFont(id: Int): android.graphics.Typeface = throw NotFoundException()
+        }))
+        val frame = draw(screen)
+        screen.dismiss(keepMinimum = true)
+        repeat(20) { advance(16) }
+        assertEquals(progressBar(screen).max, progressBar(screen).progress)
+        screen.draw(Canvas(frame))
+        advance(0)
+        assertEquals(View.GONE, screen.visibility)
+    }
+
+    private fun advance(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(millis, MILLISECONDS)
+
+    private fun setAnimatorScale(scale: Float) {
+        ReflectionHelpers.callStaticMethod<Unit>(ValueAnimator::class.java, "setDurationScale", ClassParameter.from(Float::class.java, scale))
+    }
+
+    private fun progressBar(screen: StartupScreen) = (screen.getChildAt(0) as ViewGroup).getChildAt(2) as ProgressBar
+
     private fun draw(screen: StartupScreen): Bitmap {
         screen.show("0.74.0", "Ładowanie", UpdateActivation.Progress("0.74.0", UpdateActivation.Step.CHECKING_FILES, 3, 5))
+        return drawFrame(screen)
+    }
+
+    private fun drawFrame(screen: StartupScreen): Bitmap {
         val width = View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY)
         val height = View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY)
         screen.measure(width, height)

@@ -5,7 +5,7 @@ import { counts, getSave, getFinished, putSave, recordMove, noteMove, recordConn
 import { loadWords } from './engine.js';
 import { WORD_MIN, cellsOf, visible, isDone, nextHint, judge } from './connect.js';
 import { isLetterKey } from './letters.js';
-import { UI_ICONS, topbar, backToResults, keepButton, wireKeep, resultHref, modeTag, confirmClick, outcome, gearButton, wireGear, wordLink, gameTitle, flashTap } from './ui.js';
+import { UI_ICONS, topbar, backToResults, keepButton, wireKeep, resultHref, modeTag, saveExitButton, outcome, gearButton, wireGear, wordLink, gameTitle, flashTap } from './ui.js';
 import { fitAll } from './fit.js';
 import { playCue } from './sound.js';
 import { bump, recordAchievementEnd, recordConnectBonus } from './achievements.js';
@@ -26,6 +26,11 @@ const KEY = { 4: .28, 5: .26, 6: .24, 7: .215, 8: .2, 9: .185, 10: .17 };   // a
 const DOT = '<span class="dot">·</span>';
 const SHUFFLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 14 4 4-4 4"></path><path d="m18 2 4 4-4 4"></path><path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-7.6a4 4 0 0 1 3.3-1.7H22"></path><path d="M2 6h1.972a4 4 0 0 1 3.6 2.2"></path><path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45"></path></svg>';
 const BULB = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"></path><path d="M9 18h6"></path><path d="M10 22h4"></path></svg>';
+
+// Leave room for the 3px grid gaps on both axes.
+export function crosswordSize(cols, rows, width, height) {
+  return Math.max(0, Math.floor(Math.min((width + 3) / cols, (height + 3) / rows) - 3));
+}
 
 export async function connectGameScreen(root, id, archived = false) {
   const game = archived ? getFinished(id) : getSave(id);
@@ -63,10 +68,10 @@ export async function connectGameScreen(root, id, archived = false) {
   <main class="main"></main>
 </div>`;
   const app = root.firstElementChild, main = app.querySelector('main');
-  if (!archived) wireGear(root, 'connect');
+  if (!archived) wireGear(root, 'connect', { onGiveUp: () => playing() && finish('gaveup') });
   const $ = sel => main.querySelector(sel);
   const refit = () => fitAll(root);
-  let cells = new Map(), ring, dock, bonusBtn, tapActions, tapSubmit;
+  let cells = new Map(), ring, dock, bonusBtn, tapActions, tapSubmit, boardSize;
 
   // ── the crossword ──
   const boardHtml = max => `<div class="cw" role="grid" aria-label="${t('cn.board')}" style="--cols:${board.cols};--rows:${board.rows};--max:${max}px">${
@@ -107,9 +112,7 @@ export async function connectGameScreen(root, id, archived = false) {
       + stat(t('cn.letters'), n, false)
       + stat(t('cn.level'), t('diff.' + (game.diffRandom ? 'random' : game.diff)))
       + stat(t('game.language'), game.lang.toUpperCase())
-      + `<div class="status-actions"><a class="btn btn-ghost" href="#/games/connect">${UI_ICONS.saveExit}${t('game.saveExit')}</a><button class="btn btn-ghost btn-danger" type="button" id="give-up">${UI_ICONS.giveUp}${t('game.giveUp')}</button>${gearButton('gs-inrow')}</div>`;
-    confirmClick($('#give-up'), () => playing() && finish('gaveup'), refit);
-    noFocus($('#give-up'));
+      + `<div class="status-actions">${saveExitButton('connect')}${gearButton('gs-inrow')}</div>`;
   }
 
   // ── the slot between the board and the circle: the word while dragging, the answer after ──
@@ -152,11 +155,7 @@ export async function connectGameScreen(root, id, archived = false) {
     const pts = path.map(i => POS[n][slots[i]]);
     if (finger && path.length) pts.push(finger);
     ring.querySelector('polyline').setAttribute('points', pts.map(p => p.join(',')).join(' '));
-    const hideActions = !tapped || !path.length;
-    if (tapActions.hidden !== hideActions) {
-      tapActions.hidden = hideActions;
-      if (!hideActions) fitAll(tapActions);
-    }
+    tapActions.hidden = !tapped || !path.length;
     tapSubmit.disabled = path.length < min;
     if (path.length) sayWord(path.map(i => letters[i]).join(''));
   }
@@ -291,7 +290,8 @@ export async function connectGameScreen(root, id, archived = false) {
     noteMove(game, connectRecord());
     const title = app.querySelector('.topbar .side.end');
     if (title) title.innerHTML = gameTitle(game);
-    $('.practice-hint')?.remove();
+    const warning = $('.practice-hint');
+    if (warning) warning.hidden = true;
     flashTap($('.hint-btn'));
     if (finished) sayText(t('cn.msg.byHints', { w: loud(finished.w) }));
     else if (chosen) sayText(t('cn.msg.hint', { k: cellsOf(chosen).filter(k => vis.has(k)).length, n: [...chosen.w].length }));
@@ -344,11 +344,11 @@ export async function connectGameScreen(root, id, archived = false) {
 
   function paintPlay() {
     // While playing, the screen is exactly the window's height: status on top, the circle at the bottom
-    // within reach of a thumb, the board in between - its tiles sized by width AND height (css: .fit).
+    // within reach of a thumb, and the board fits the space in between.
     app.classList.add('fit');
     main.innerHTML = `<div class="status"></div>
     <div class="play">
-      <div class="cw-wrap">${boardHtml(innerWidth > 900 ? 46 : 40)}</div>
+      <div class="cw-wrap">${boardHtml(40)}</div>
       <div class="cn-entry"><div class="say" role="status" aria-live="polite"></div>
         <div class="cn-tap-actions" hidden><button class="btn btn-outline" type="button" data-remove>${t('cn.removeLast')}</button><button class="btn btn-primary" type="button" data-submit>${t('cn.submit')}</button></div>
       </div>
@@ -362,6 +362,12 @@ export async function connectGameScreen(root, id, archived = false) {
       ${counts(game) ? `<p class="help practice-hint">${t('help.firstHintCn')}</p>` : ''}
       ${desk ? `<p class="cn-keys">${t('cn.keys')}</p>` : ''}
     </div>`;
+    const wrap = $('.cw-wrap'), grid = $('.cw');
+    const sizeBoard = () => {
+      grid.style.setProperty('--box', crosswordSize(board.cols, board.rows, wrap.clientWidth, wrap.clientHeight) + 'px');
+    };
+    boardSize = new ResizeObserver(sizeBoard);
+    boardSize.observe(wrap);
     ring = $('.cn-ring');
     dock = $('.dock');
     bonusBtn = $('.cn-bonus');
@@ -429,6 +435,7 @@ export async function connectGameScreen(root, id, archived = false) {
     bonusBtn.addEventListener('click', togglePop);
     [$('.shuf'), $('.hint-btn'), bonusBtn, remove, tapSubmit].forEach(noFocus);
     refit();
+    sizeBoard();
   }
 
   // A computer types as well: each letter lights the first unused one on the circle and draws the path;
@@ -477,6 +484,7 @@ export async function connectGameScreen(root, id, archived = false) {
   }
 
   function paintEnd() {
+    if (boardSize) boardSize.disconnect();
     const won = game.status === 'won', done = doneList(), total = board.words.length;
     const left = board.words.filter(x => !done.includes(x));
     const count = `${done.length}/${total}`;
@@ -507,6 +515,7 @@ export async function connectGameScreen(root, id, archived = false) {
   document.addEventListener('click', onDocClick);
   const stop = playClock(app, game, () => !dock.querySelector('.cn-pop'));
   return () => {
+    if (boardSize) boardSize.disconnect();
     document.removeEventListener('keydown', onKey, true);
     document.removeEventListener('click', onDocClick);
     stop();
