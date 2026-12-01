@@ -15,7 +15,7 @@ globalThis.fetch = async url => { const b = readFileSync(new URL(url, ROOT));
     arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; };
 const { loadWords } = await import('../app/js/engine.js');
 const { buildDawg, toBytes } = await import('../app/js/dawg.js');
-const { letterSet } = await import('../app/js/tiles.js');
+const { letterSet, MAX_WORD } = await import('../app/js/tiles.js');
 const { offensiveWord } = await import('../app/js/offensive.js');
 import { readAff, readDic, suffixed } from './hunspell.mjs';
 
@@ -41,7 +41,7 @@ for (const [lang, file] of Object.entries(SOURCES)) {
   }
   const { letters } = letterSet(lang), abc = new Set(letters);
   const words = list.filter(w => { const n = [...w].length;
-    return n >= 2 && n <= 15 && [...w].every(ch => abc.has(ch)) && !offensiveWord(lang, w) && !banned.has(w); });
+    return n >= 2 && n <= MAX_WORD && [...w].every(ch => abc.has(ch)) && !offensiveWord(lang, w) && !banned.has(w); });
   const t0 = performance.now();
   const d = buildDawg(words, letters);
   const bytes = toBytes(d);

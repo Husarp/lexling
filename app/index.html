@@ -46,6 +46,15 @@ document.querySelector('meta[name=theme-color]').content = palettes[palette][the
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+  <filter id="lx-white-1" x="-40%" y="-40%" width="180%" height="180%" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+    <feMorphology in="SourceAlpha" operator="dilate" radius="1" result="spread"/>
+    <feFlood flood-color="#fff" flood-opacity="1" result="tint"/>
+    <feComposite in="tint" in2="spread" operator="in" result="rim"/>
+    <feMerge><feMergeNode in="rim"/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter></defs>
+</svg>
 <div id="root"></div>
 <script type="module" src="js/main.js"></script>
 </body>

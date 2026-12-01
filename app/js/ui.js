@@ -1,5 +1,5 @@
 import { animateNotice } from './notice.js';
-import { CLOSE_ICON } from './close-icon.js';
+import { BACK_ICON, CLOSE_ICON, MENU_ICON } from './close-icon.js';
 import { achievementDetail } from './achievement-view.js';
 import { settings, saveSettings, gameName, counts, getFinished, getSave, isKept, toggleKept } from './store.js';
 import { t, esc } from './i18n.js';
@@ -32,7 +32,6 @@ export const UI_ICONS = {
   friend: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg>',
   onlyNew: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></svg>',
   resume: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 4 13 8-13 8z"/></svg>',
-  menu: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 9-7 9 7M5 10v10h14V10M10 20v-6h4v6"/></svg>',
   finished: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.801 10A10 10 0 1 1 17 3.335"/><path d="m9 11 3 3L22 4"/></svg>',
   time: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>',
 };
@@ -99,16 +98,23 @@ document.addEventListener('lexling:achievement', e => {
   showAchievement();
 });
 
-// Owner, 2026-11-20: explain the automatic removal without interrupting play.
-document.addEventListener('lexling:save-evicted', () => {
-  document.querySelector('.save-notice')?.remove();
+function showSaveNotice(message, icon) {
+  const previous = document.querySelector('.save-notice');
+  if (previous) previous.remove();
   const notice = document.createElement('div');
   notice.className = 'meaning-notice save-notice';
   notice.setAttribute('role', 'status');
-  notice.innerHTML = `${UI_ICONS.trash}<span>${t('games.limitRemoved')}</span>`;
+  notice.innerHTML = `${icon}<span></span>`;
   document.body.append(notice);
+  notice.querySelector('span').textContent = message;
   animateNotice(notice, true);
-  setTimeout(() => { if (notice.isConnected) animateNotice(notice, false, () => notice.remove()); }, 4000);
+  window.setTimeout(() => { if (notice.isConnected) animateNotice(notice, false, () => notice.remove()); }, 4000);
+  return notice;
+}
+
+// Owner, 2026-11-20: explain the automatic removal without interrupting play.
+document.addEventListener('lexling:save-evicted', () => {
+  showSaveNotice(t('games.limitRemoved'), UI_ICONS.trash);
 });
 
 // A game's name in its top bar (owner, 2026-09-26: "Name (Game 12)"): a long name gives way, its number always shows.
@@ -201,6 +207,18 @@ export function openDialog(title, body, { icon = '', showClose = true } = {}) {
   dlg.showModal();
   return { dlg, close };
 }
+export function openDeleteDialog(title, description, icon) {
+  const { dlg, close } = openDialog(title, `<p class="help" id="delete-description">${description}</p>
+    <p class="help delete-status" role="status"></p>
+    <div class="gs-acts"><button class="btn btn-ghost" type="button" data-cancel autofocus>${t('tiles.cancel')}</button>
+      <button class="btn btn-ghost btn-danger" type="button" data-confirm>${t('games.delete')}</button></div>`,
+  { icon, showClose: false });
+  dlg.classList.add('delete-dialog');
+  dlg.setAttribute('aria-label', title);
+  dlg.setAttribute('aria-describedby', 'delete-description');
+  dlg.querySelector('[data-cancel]').addEventListener('click', close);
+  return { dlg, close };
+}
 // Bluetooth still on after a game on several phones, and Lexling switched it on: say so, with a way to switch it off
 // (owner, 2026-09-27) - Android lets no app do that itself, so the button opens its Bluetooth settings. Settings has a
 // switch for this reminder (on by default). Called on leaving: shown only once the next screen is not a game or joining.
@@ -262,28 +280,29 @@ export function wireSettingRows(el, onChange = () => {}) {
   });
 }
 
+export const menuLink = () => `<a class="game-menu" href="#/"><span>${MENU_ICON}${t('menu')}</span></a>`;
+export const backLink = (href, label = t('back')) => `<a class="game-back" href="${href}" aria-label="${esc(label)}">${BACK_ICON}</a>`;
+export const backToResults = () => backLink('#/last-games');
+
 // Brand centred, whatever sits beside it: back on the left (only when the screen has one), the
 // screen's own note on the right. The side slots are equal columns, so the brand stays centred.
 export const topbar = ({ left = '', right = '', gameMenu = false } = {}) =>
-  `<header class="topbar${gameMenu ? ' game-topbar' : ''}"><span class="side">${gameMenu
-    ? `<a class="game-menu" href="#/">${UI_ICONS.menu}<span>${t('menu')}</span></a>` : left}</span><a class="brand" href="#/">Lex<b>/</b>ling<small class="tb-clock" aria-live="off"></small></a><span class="side end">${right}</span></header>`;
+  `<header class="topbar${gameMenu ? ' game-topbar' : ''}"><span class="side">${gameMenu ? menuLink() : left}</span><a class="brand" href="#/">Lex<b>/</b>ling<small class="tb-clock" aria-live="off"></small></a><span class="side end">${right}</span></header>`;
 export const resultHref = id => `#/result/${id}`;
-export const backToResults = () => `<a class="btn btn-ghost" href="#/last-games">${t('back.lastGames')}</a>`;
 
 export const KEEP_STAR = '<svg class="keep-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.9 3.3Q12 1.8 13.1 3.3L15.4 7.8 20.5 8.5Q22.3 8.8 21 10.2L17.3 13.8 18.2 19Q18.5 20.8 16.9 20L12 17.5 7.1 20Q5.5 20.8 5.8 19L6.7 13.8 3 10.2Q1.7 8.8 3.5 8.5L8.6 7.8Z"/></svg>';
 const keepLabel = on => t(on ? 'lastGames.kept' : 'lastGames.keep');
 export const keepButton = (game, on = game && isKept(game.id), iconOnly = false) =>
   game ? `<span class="keep-game">
   <button class="btn" type="button" data-keep aria-pressed="${on}"${iconOnly ? ` aria-label="${keepLabel(on)}" title="${keepLabel(on)}"` : ''}>${KEEP_STAR}${iconOnly ? '' : `<span>${keepLabel(on)}</span>`}</button>
-  <span class="keep-status help" role="status"></span>
 </span>` : '';
 export function wireKeep(root, game, changed) {
   const button = root.querySelector('[data-keep]');
   if (!button) return;
+  let failureNotice;
   const update = () => {
     const on = toggleKept(game);
     if (on === null) return false;
-    button.nextElementSibling.textContent = '';
     button.setAttribute('aria-pressed', on);
     const label = button.querySelector('span');
     if (label) label.textContent = keepLabel(on);
@@ -291,23 +310,18 @@ export function wireKeep(root, game, changed) {
   };
   button.addEventListener('click', () => {
     if (!isKept(game.id)) {
-      if (!update()) button.nextElementSibling.textContent = t('lastGames.keepFailed');
-      else if (changed) changed();
+      if (!update()) {
+        failureNotice = showSaveNotice(t('lastGames.saveFailed'), KEEP_STAR);
+        return;
+      }
+      if (failureNotice) failureNotice.remove();
+      if (changed) changed();
       return;
     }
-    const title = t('lastGames.unkeepTitle');
-    const { dlg, close } = openDialog(title, `<p class="help" id="unkeep-description">${t('lastGames.unkeepDescription')}</p>
-      <p class="help unkeep-status" role="status"></p>
-      <div class="gs-acts"><button class="btn btn-ghost" type="button" data-cancel autofocus>${t('tiles.cancel')}</button>
-        <button class="btn btn-ghost btn-danger" type="button" data-confirm>${t('games.delete')}</button></div>`,
-    { icon: KEEP_STAR, showClose: false });
-    dlg.classList.add('unkeep-dialog');
-    dlg.setAttribute('aria-label', title);
-    dlg.setAttribute('aria-describedby', 'unkeep-description');
-    dlg.querySelector('[data-cancel]').addEventListener('click', close);
+    const { dlg, close } = openDeleteDialog(t('lastGames.unkeepTitle'), t('lastGames.unkeepDescription'), KEEP_STAR);
     dlg.querySelector('[data-confirm]').addEventListener('click', () => {
       if (isKept(game.id) && !update()) {
-        dlg.querySelector('.unkeep-status').textContent = t('lastGames.keepFailed');
+        dlg.querySelector('.delete-status').textContent = t('lastGames.keepFailed');
         return;
       }
       close();

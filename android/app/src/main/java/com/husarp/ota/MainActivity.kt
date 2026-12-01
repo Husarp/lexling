@@ -98,19 +98,24 @@ class MainActivity : BridgeActivity() {
         if (delay != null) handler.postDelayed(recoveryTick, delay.coerceAtLeast(1))
     }
     private fun renderStartup(trial: Boolean = false) {
+        val overlay = loadingOverlay ?: return
         val phase = updater.activation.current
         when {
             updater.launching && phase != null -> {
-                val step = if (phase.step == UpdateActivation.Step.CHECKING_FILES) strings.getString(R.string.ota_checking_files)
+                val checking = phase.step == UpdateActivation.Step.CHECKING_FILES
+                val stage = if (checking) StartupScreen.Stage.CHECKING_FILES else StartupScreen.Stage.APPLYING
+                val label = if (checking) strings.getString(R.string.ota_checking_files)
                     else strings.getString(R.string.ota_installing_version, versionLabel("web", phase.version))
-                loadingOverlay?.show(phase.version, step, phase)
+                overlay.show(phase.version, label, stage, phase)
             }
-            activityLaunchToken == null -> loadingOverlay?.show(updater.launch.version, strings.getString(R.string.ota_loading_app))
+            activityLaunchToken == null -> overlay.show(updater.launch.version, strings.getString(R.string.ota_loading_app),
+                StartupScreen.Stage.PREPARING)
             !updater.watchdog.showLoading && !updater.launching ->
                 dismissStartup(keepMinimum = updater.watchdog.reason == null)
             trial || !webCommitted -> {
-                val step = strings.getString(if (webCommitted) R.string.ota_starting else R.string.ota_loading_app)
-                loadingOverlay?.show(updater.launch.version, step)
+                val stage = if (webCommitted) StartupScreen.Stage.STARTING else StartupScreen.Stage.LOADING
+                val label = strings.getString(if (webCommitted) R.string.ota_starting else R.string.ota_loading_app)
+                overlay.show(updater.launch.version, label, stage)
             }
             else -> dismissStartup(keepMinimum = true)
         }
@@ -636,8 +641,8 @@ class MainActivity : BridgeActivity() {
         }
         choice("wifiLimitMb", strings.getString(R.string.ota_wifi_limit), listOf("5","20","50","100","-1"), listOf(strings.getString(R.string.ota_megabytes, 5),strings.getString(R.string.ota_megabytes, 20),strings.getString(R.string.ota_megabytes, 50),strings.getString(R.string.ota_megabytes, 100),strings.getString(R.string.ota_no_limit)))
         choice("mobileLimitMb", strings.getString(R.string.ota_mobile_limit), listOf("0","5","20","50","-1"), listOf(strings.getString(R.string.ota_never),strings.getString(R.string.ota_megabytes, 5),strings.getString(R.string.ota_megabytes, 20),strings.getString(R.string.ota_megabytes, 50),strings.getString(R.string.ota_no_limit)))
-        choice("checkFrequency", strings.getString(R.string.ota_check_frequency), listOf("1h","6h","24h"),
-            listOf(strings.getString(R.string.ota_check_hourly),strings.getString(R.string.ota_check_six_hours),strings.getString(R.string.ota_check_daily)))
+        choice("checkFrequency", strings.getString(R.string.ota_check_frequency), CHECK_FREQUENCIES,
+            listOf(R.string.ota_check_open, R.string.ota_check_hourly, R.string.ota_check_six_hours, R.string.ota_check_daily).map(strings::getString))
         box.addView(TextView(theme).apply {
             setText(R.string.ota_check_settings_help); setTextColor(palette.muted); textSize = 13f
             setPadding(0, 8.dp, 0, 8.dp)
@@ -753,14 +758,17 @@ class MainActivity : BridgeActivity() {
     }
     private val nativeSeen = mutableSetOf<String>()
     private var staleCheckSince: Long? = null
-    internal fun setUiTheme(light: Boolean, language: String?) {
+    internal fun setUiTheme(light: Boolean, language: String?, accent: String?) {
         val previousLight = NativeLook.light(this)
         val previousLanguage = NativeStrings.language(this)
-        NativeLook.saveAppearance(this, light, language)
-        if (previousLight == light && previousLanguage == NativeStrings.language(this)) return
-        localizedContext = null
-        refreshRecovery()
-        showNativeMessages()
+        val previousAccent = NativeLook.accent(this)
+        NativeLook.saveAppearance(this, light, language, accent)
+        val appearanceChanged = previousLight != light || previousLanguage != NativeStrings.language(this)
+        if (appearanceChanged) {
+            localizedContext = null
+            refreshRecovery()
+        }
+        if (appearanceChanged || previousAccent != NativeLook.accent(this)) showNativeMessages()
     }
 
     private fun dismissUpdateBanner(key: String) {
@@ -849,7 +857,7 @@ class MainActivity : BridgeActivity() {
                         strings.getString(R.string.ota_banner_install_restart), { restartBundle(startupRecovery = updater.watchdog.reason != null) }, keepOnAction = true,
                         step = UpdateBannerStep("web:$version", UpdateBannerPhase.READY))
                     it.optBoolean("needsShell") -> UpdateBannerItem("app-first:$version", strings.getString(R.string.ota_app_required),
-                        strings.getString(R.string.ota_app_required_text, version), strings.getString(R.string.ota_updates), ::showSettings, symbol = "↓")
+                        strings.getString(R.string.ota_app_required_text), strings.getString(R.string.ota_updates), ::showSettings, symbol = "↓")
                     else -> UpdateBannerItem("offer:$version", updateOfferTitle(strings.getString(R.string.ota_banner_new_update), versionLabel("web", version), it.optLong("size", -1), locale), "", strings.getString(R.string.ota_banner_download), { updater.download(installAfterDownload = false) }, keepOnAction = true,
                         step = UpdateBannerStep("web:$version", UpdateBannerPhase.AVAILABLE))
                 })
@@ -857,9 +865,8 @@ class MainActivity : BridgeActivity() {
             val installing = state.optString("installingVersion").takeIf { it.isNotBlank() }
             if (installing != null) {
                 val target = "${state.optString("installingChannel")}:$installing"
-                val work = updater.activation.current?.takeIf { target == "web:${it.version}" && it.total > 0 }
                 items.add(UpdateBannerItem("installing:$target", strings.getString(R.string.ota_installing_version, versionLabel(state.optString("installingChannel"), installing)), "",
-                    percent = work?.let { it.done * 100 / it.total }, installing = true,
+                    installing = true,
                     step = UpdateBannerStep(target, UpdateBannerPhase.INSTALLING)))
             }
         }

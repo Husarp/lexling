@@ -14,6 +14,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ProgressBar
 import com.husarp.lexling.R
+import com.husarp.ota.StartupScreen.Stage
 import com.husarp.ota.core.UpdateActivation
 import java.io.ByteArrayInputStream
 import java.time.Duration
@@ -66,7 +67,7 @@ class StartupScreenTest {
         assertEquals(Color.BLACK, draw(screen).getPixel(180, 120))
         assertEquals(View.VISIBLE, screen.visibility)
         val brand = screen.getChildAt(0) as ViewGroup
-        assertEquals(3, (brand.getChildAt(2) as ProgressBar).progress)
+        assertEquals(160, (brand.getChildAt(2) as ProgressBar).progress)
     }
 
     @Test fun wordmarkFontLoadFailureKeepsThePlainScreen() {
@@ -82,7 +83,7 @@ class StartupScreenTest {
         setAnimatorScale(0f)
         try {
             val screen = StartupScreen(app)
-            screen.show("0.74.0", "Ładowanie")
+            screen.show("0.74.0", "Ładowanie", Stage.LOADING)
             screen.dismiss(keepMinimum = true)
             assertEquals(progressBar(screen).max, progressBar(screen).progress)
             advance(300)
@@ -96,14 +97,39 @@ class StartupScreenTest {
         }
     }
 
+    @Test fun startupMilestonesAdvanceWithOrWithoutFileCounts() {
+        val screen = StartupScreen(app)
+        val bar = progressBar(screen)
+        val version = "0.74.0"
+        val checking = UpdateActivation.Progress(version, UpdateActivation.Step.CHECKING_FILES)
+        val applying = UpdateActivation.Progress(version, UpdateActivation.Step.APPLYING)
+
+        screen.show(version, "Loading", Stage.PREPARING)
+        assertEquals(0, bar.progress)
+        screen.show(version, "Checking", Stage.CHECKING_FILES, checking)
+        assertFalse(bar.isIndeterminate)
+        assertEquals(100, bar.progress)
+        screen.show(version, "Checking", Stage.CHECKING_FILES, checking.copy(done = 2, total = 4))
+        assertEquals(150, bar.progress)
+        screen.show(version, "Applying", Stage.APPLYING, applying)
+        assertEquals(200, bar.progress)
+        screen.show(version, "Loading", Stage.PREPARING)
+        assertEquals(200, bar.progress)
+        screen.show(version, "Loading", Stage.LOADING)
+        assertEquals(300, bar.progress)
+        screen.show(version, "Starting", Stage.STARTING)
+        assertEquals(400, bar.progress)
+        assertFalse(bar.isIndeterminate)
+    }
+
     @Test fun progressFillsBeforeHideEvenWithoutTheMinimum() {
         val screen = StartupScreen(app)
         val frame = draw(screen)
         val bar = progressBar(screen)
         screen.dismiss(keepMinimum = false)
-        assertEquals(60, bar.progress)
+        assertEquals(160, bar.progress)
         repeat(9) { advance(16) }
-        assertTrue("Expected partial fill, got ${bar.progress}%", bar.progress in 61..99)
+        assertTrue("Expected partial fill, got ${bar.progress} of ${bar.max}", bar.progress in 161 until bar.max)
         assertEquals(View.VISIBLE, screen.visibility)
         repeat(11) { advance(16) }
         assertEquals(bar.max, bar.progress)
@@ -135,7 +161,8 @@ class StartupScreenTest {
     private fun progressBar(screen: StartupScreen) = (screen.getChildAt(0) as ViewGroup).getChildAt(2) as ProgressBar
 
     private fun draw(screen: StartupScreen): Bitmap {
-        screen.show("0.74.0", "Ładowanie", UpdateActivation.Progress("0.74.0", UpdateActivation.Step.CHECKING_FILES, 3, 5))
+        screen.show("0.74.0", "Sprawdzanie", Stage.CHECKING_FILES,
+            UpdateActivation.Progress("0.74.0", UpdateActivation.Step.CHECKING_FILES, 3, 5))
         return drawFrame(screen)
     }
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { newGame, pointsBreakdown } from '../app/js/tiles.js';
-import { animateScoreFlight } from '../app/js/tiles-score-flight.js';
+import { animateScoreFlight, SCORE_TIMING } from '../app/js/tiles-score-flight.js';
 
 const { window } = new JSDOM('<div id="motion"></div><div id="board"><div id="grid"></div></div><b id="score"></b>',
   { pretendToBeVisual: true });
@@ -11,6 +11,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const frames = new Map();
 let next = 0, checks = 0;
 Object.assign(globalThis, { document,
+  performance: { now: () => 0 },
   requestAnimationFrame: fn => { frames.set(++next, fn); return next; },
   cancelAnimationFrame: id => frames.delete(id),
 });
@@ -26,46 +27,75 @@ const placed = (w, r, c, across = true) => [...w].map((ch, k) => ({ ch, r: r + (
 const words = () => $$('.tl-score-word').map(node => Number(node.querySelector('.tl-score-value').textContent));
 const spark = () => $$('.tl-score-spark:not([hidden])').map(node => node.textContent);
 const factor = () => $('.tl-score-factor');
-function run(breakdown) {
+// The fixtures name their arrival lanes in word order so the checkpoints follow
+// timing changes without discovering their own expected states from the DOM.
+function run(breakdown, lanes, timing = SCORE_TIMING) {
+  const T = timing;
+  const { bonus, words } = breakdown;
+  const multi = words.length > 1;
+  const arrival = (word, letter) => {
+    const [first, spacing] = T[lanes[word]];
+    return first + letter * spacing;
+  };
+  const lastLetter = Math.max(...words.map((word, i) => arrival(i, word.letters.length - 1)));
+  const bonusStart = lastLetter + (bonus ? T.bingoBonusWait : T.bonusWait);
+  const bonusDuration = bonus ? T.bingoBonus : T.bonus;
+  const buildDuration = (bonusStart + bonusDuration) / T.buildSpeed;
+  const bingoFlight = T.bingoWait + T.bingoAppear + T.bingoHold;
+  const bingoCount = bingoFlight + T.bingoFlight + T.bingoCountWait;
+  const wordsReady = bonus ? bingoCount + T.bingoCount : 0;
+  const land = index => wordsReady + T.mergeWait + index * T.mergeStagger + T.merge;
+  const ready = multi ? land(words.length - 1) : wordsReady + T.promoteWait + T.promote;
+  const flyWait = multi ? (bonus ? T.bingoFlyWait : T.multiFlyWait) : (bonus ? T.bingoSingleFlyWait : T.flyWait);
+  const cardStart = ready + flyWait + (bonus ? T.bingoFly : T.fly) + T.cardWait;
+  const cardDuration = bonus ? T.bingoCard : T.card;
+
   let gained, finished = false, enabled = true;
-  const start = performance.now();
   const cancel = animateScoreFlight($('#motion'), $('#board'), $('#grid'), 15, breakdown, false, () => $('#score'),
-    value => { gained = value; }, () => { finished = true; cancel(); }, () => enabled);
+    value => { gained = value; }, () => { finished = true; cancel(); }, () => enabled, { timing });
+  function step(ms) {
+    const [[id, fn]] = frames;
+    frames.delete(id);
+    fn(ms);
+    return gained;
+  }
+  const build = ms => step(ms / T.buildSpeed / T.speed);
+  const finish = ms => step((buildDuration + ms * T.finishDuration) / T.speed);
   return {
-    step(ms) {
-      const [[id, fn]] = frames;
-      frames.delete(id);
-      fn(start + ms);
-      return gained;
-    },
+    arrival, build, finish, bonusStart, bingoFlight, bingoCount, wordsReady, land,
+    beforeFly: () => finish(ready + Math.min(flyWait / 2, T.mergeAppear)),
+    tally: () => finish(cardStart + cardDuration / 2),
+    end: () => finish(cardStart + cardDuration + 1),
     get finished() { return finished; },
     reduce() { enabled = false; },
     cancel,
   };
 }
 
-const crazy = run(pointsBreakdown(state, placed('crazy', 7, 3)));
-check(crazy.step(220), 0);
+const T = SCORE_TIMING;
+const crazy = run(pointsBreakdown(state, placed('crazy', 7, 3)), ['across']);
+const premiumStart = crazy.arrival(0, 0) - T.premium.span;
+check(crazy.build(premiumStart + T.premium.reveal / 2), 0);
 check(words(), [0]);
 check(spark(), ['+3']);
-crazy.step(420);
+crazy.build(premiumStart + (T.premium.reveal + T.premium.release) / 2);
 check(spark(), ['3×2']);
-crazy.step(760);
+crazy.build(premiumStart + T.premium.release + (T.premium.span - T.premium.release) / 4);
 check(spark().includes('+6'), true);
-crazy.step(2640);
+crazy.build(crazy.bonusStart - T.bonusWait / 2);
 check(words(), [22]);
 check(factor().style.opacity, '0');
-crazy.step(3000);
+crazy.build(crazy.bonusStart + T.factorAppear);
 check(factor().textContent, '×2');
 check(Number(factor().style.opacity) > 0, true);
-crazy.step(3340);
+crazy.build(crazy.bonusStart + T.bonusCountDelay + (T.bonus - T.bonusCountDelay - T.bonusCountTail) / 2);
 check(words()[0] > 22 && words()[0] < 44, true);
-crazy.step(4010);
+crazy.beforeFly();
 check(factor().style.opacity, '0');
 check($('.tl-score-value').textContent, '+44');
-const middle = crazy.step(4270);
+const middle = crazy.tally();
 check(middle > 0 && middle < 44, true);
-crazy.step(4490);
+crazy.end();
 check([crazy.finished, frames.size, $('.tl-score-flight')], [true, 0, null]);
 
 const withSeeds = seeds => {
@@ -73,46 +103,132 @@ const withSeeds = seeds => {
   for (const tile of seeds) cells[tile.r * 15 + tile.c] = tile;
   return { ...state, cells };
 };
-const clan = run(pointsBreakdown(withSeeds(placed('snow', 3, 6)), placed('cla', 0, 7, false)));
-clan.step(2750);
+const clan = run(pointsBreakdown(withSeeds(placed('snow', 3, 6)), placed('cla', 0, 7, false)), ['down']);
+clan.build(clan.bonusStart + T.factorAppear);
 check([factor().textContent, Number(factor().style.opacity) > 0], ['×3', true]);
 clan.reduce();
-clan.step(2800);
+clan.build(clan.bonusStart + T.factorAppear + 1);
 check([clan.finished, frames.size, $('.tl-score-flight')], [true, 0, null]);
+
+const scale = node => {
+  const match = node.style.transform.match(/scale\(([^)]+)\)/);
+  return match ? Number(match[1]) : 1;
+};
+const pairBreakdown = pointsBreakdown(withSeeds(placed('car', 7, 2, false)), placed('basket', 10, 2));
+const pair = run(pairBreakdown, ['main', 'left']);
+pair.build(T.wordAppear / 2);
+const labels = $$('.tl-score-word-name');
+const labelAnchors = () => labels.map(label => [label.style.left, label.style.top]);
+const anchors = labelAnchors();
+check([scale($('.tl-score-branch')) < 1, labels.every(label => label.parentNode === $('.tl-score-flight'))], [true, true]);
+for (const index of [0, 1]) {
+  const arrival = pair.arrival(index, 0);
+  const earlyHit = (T.letter.span - T.letter.release) * .15;
+  pair.build(arrival - earlyHit / 2);   // the points have arrived, before the spark's nominal end
+  const branch = $$('.tl-score-branch')[index];
+  const number = branch.querySelector('.tl-score-value');
+  check(number.textContent, '+3');
+  check(scale(number) > 1, true);
+  check(labelAnchors(), anchors);
+  pair.build(arrival - earlyHit + T.letterHit / 2);
+  check(scale(number) > 1.2, true);
+  check(labelAnchors(), anchors);
+}
+pair.finish(T.mergeWait + T.merge / 8);
+const labelOpacity = Number(labels[1].style.opacity);
+check([scale($$('.tl-score-branch')[1]) < 1, labelOpacity > 0 && labelOpacity < 1, labelAnchors()], [true, true, anchors]);
+pair.cancel();
+
+const grid = $('#grid');
+const originalGridRect = grid.getBoundingClientRect;
+Object.defineProperty(grid, 'offsetWidth', { value: 344 });
+for (const zoom of [1, 1.75]) {
+  const left = 23 - 87 * (zoom - 1), top = 98 - 133 * (zoom - 1);
+  grid.getBoundingClientRect = () => box(left, top, 344 * zoom, 344 * zoom);
+  const flight = run(pairBreakdown, ['main', 'left']);
+  flight.build(T.wordAppear + 1);
+  const centres = Array.from({ length: 15 }, (_, i) => zoom * ((i + .5) * 345 / 15 - .5));
+  for (const label of $$('.tl-score-word-name')) {
+    check(label.hidden, false);
+    check(centres.some(x => Math.abs(left + x - parseFloat(label.style.left)) <= .5), true);
+    check(centres.some(y => Math.abs(top + y - parseFloat(label.style.top)) <= .5), true);
+  }
+  flight.cancel();
+}
+grid.getBoundingClientRect = originalGridRect;
 
 const seeded = withSeeds([...placed('coiling', 7, 2), ...placed('clan', 6, 5, false), ...placed('car', 7, 2, false)]);
 const breakdown = pointsBreakdown(seeded, placed('basket', 10, 2));
-const multi = run(breakdown);
-multi.step(1200);
+const multi = run(breakdown, ['main', 'left', 'right']);
+multi.build(T.wordAppear + 1);
 check($$('.tl-score-word-name').map(node => node.textContent), ['BASKET', 'CARB', 'CLANK']);
 check($$('.tl-score-spark').length, 15);
-multi.step(4310);
+multi.finish(T.mergeWait / 2);
 check(words(), breakdown.words.map(word => word.score));
-multi.step(4650);
+multi.finish(multi.land(0) + Math.min(T.mergeStagger, T.mergeAppear) / 2);
 // a branch counts the moment it disappears into the total (owner, 2026-11-30), so at least the smallest word is in
 check([$('.tl-score-total').hidden, Number($('.tl-score-total').textContent) >= Math.min(...breakdown.words.map(word => word.score))], [false, true]);
-multi.step(5600);   // the merged total rests ~0.5 s longer before flying
+multi.beforeFly();   // the merged total rests before flying
 check($('.tl-score-total').textContent, '+' + breakdown.score);
 multi.cancel();
 check([frames.size, $('.tl-score-flight')], [0, null]);
 
 const seven = pointsBreakdown(state, placed('planets', 7, 4));
-const bingo = run(seven);
-bingo.step(3760);
+const bingo = run(seven, ['bingo']);
+bingo.finish(bingo.bingoFlight - T.bingoHold / 2);
 check([$('.tl-score-bingo').textContent, $('.tl-score-bingo').hidden, words()[0]], ['+50', false, seven.score - 50]);
-bingo.step(4190);
+bingo.finish(bingo.bingoCount + T.bingoCount / 2);
+check(words()[0] > seven.words[0].score && words()[0] < seven.score, true);
+check([scale($('.tl-score-value')) > 1, scale($('.tl-score-word')), $('.tl-score-value').style.transformOrigin],
+  [true, 1, '50% 100%']);
+bingo.beforeFly();
 check($('.tl-score-value').textContent, '+' + seven.score);
 bingo.cancel();
-const noBingo = run(pointsBreakdown({ ...state, rules: { ...state.rules, bingo: 0 } }, placed('planets', 7, 4)));
+const noBingo = run(pointsBreakdown({ ...state, rules: { ...state.rules, bingo: 0 } }, placed('planets', 7, 4)), ['across']);
 check($('.tl-score-bingo'), null);
 noBingo.cancel();
 
 const sevenWithCross = pointsBreakdown(withSeeds(placed('a', 6, 7)), placed('planets', 7, 4));
-const combined = run(sevenWithCross);
-combined.step(4970);
-check([$('.tl-score-bingo').hidden, Number($('.tl-score-total').textContent)], [false, sevenWithCross.score - 50]);
-combined.step(5850);   // +0.5 s rest of the merged total
+const combined = run(sevenWithCross, ['main', 'right']);
+const [mainScore, crossScore] = sevenWithCross.words.map(word => word.score);
+combined.finish(combined.bingoFlight - T.bingoHold / 2);
+const bonusText = $('.tl-score-bingo'), total = $('.tl-score-total');
+const [mainBranch, crossBranch] = $$('.tl-score-branch');
+const mainNumber = mainBranch.querySelector('.tl-score-value');
+const point = node => node.style.transform.match(/translate3d\(([^,]+)px,([^,]+)px/).slice(1).map(Number);
+const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const mainRest = mainBranch.style.transform, crossRest = crossBranch.style.transform;
+const distanceBeforeFlight = gap(point(bonusText), point(mainBranch));
+check([bonusText.hidden, total.hidden, words()], [false, true, [mainScore, crossScore]]);
+combined.finish(combined.bingoFlight + T.bingoFlight / 3);
+check([bonusText.hidden, gap(point(bonusText), point(mainBranch)) < distanceBeforeFlight], [false, true]);
+combined.finish(combined.bingoCount + T.bingoCount / 2);
+check([bonusText.hidden, total.hidden, words()[1]], [true, true, crossScore]);
+check(words()[0] > mainScore && words()[0] < mainScore + 50, true);
+check([scale(mainNumber) > 1.2, $('.tl-score-word-name').style.opacity,
+  mainBranch.style.transform, crossBranch.style.transform], [true, '1', mainRest, crossRest]);
+combined.finish(combined.wordsReady + T.mergeWait / 2);
+check([total.hidden, words(), mainBranch.style.transform, crossBranch.style.transform],
+  [true, [mainScore + 50, crossScore], mainRest, crossRest]);
+combined.finish(combined.land(0) + Math.min(T.mergeStagger, T.mergeAppear) / 2);
+check([total.hidden, total.textContent], [false, '+' + crossScore]);
+combined.beforeFly();
 check($('.tl-score-total').textContent, '+' + sevenWithCross.score);
-combined.cancel();
+const tally = combined.tally();
+check(tally > 0 && tally < sevenWithCross.score, true);
+combined.end();
+check([combined.finished, frames.size, $('.tl-score-flight')], [true, 0, null]);
+
+const tuned = run(sevenWithCross, ['main', 'right'], { ...T, speed: 2, bingoHold: T.bingoHold + T.bingoFlight + T.bingoCount });
+tuned.finish(combined.bingoCount + T.bingoCount / 2);   // the longer hold overlaps the usual count-up
+check([$('.tl-score-bingo').hidden, $('.tl-score-total').hidden, words()], [false, true, [mainScore, crossScore]]);
+tuned.beforeFly();
+check($('.tl-score-total').textContent, '+' + sevenWithCross.score);
+tuned.cancel();
+
+const instant = run(seven, ['bingo'], { ...T, bingoBonus: 0, bingoAppear: 0, bingoFlight: 0, bingoCount: 0 });
+instant.finish(instant.bingoCount + 1);
+check([words(), $('.tl-score-bingo').hidden], [[seven.score], true]);
+instant.cancel();
 window.close();
 console.log('Tiles score flight: ' + checks + ' checks passed');

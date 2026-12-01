@@ -104,7 +104,10 @@ for (const [game, screen, mode, result] of [
   const cleanup = await screen(root, game.id, true);
   assert.ok(root.querySelector(`[data-screen="${mode}"] ${result}`));
   if (game === letters) assert.equal(root.querySelector('.lt-board .lt-row:last-child').textContent, 'stare');
-  assert.equal(root.querySelector('.topbar a[href="#/last-games"]').textContent, '← Saved games');
+  const back = root.querySelector('.topbar .game-back[href="#/last-games"]');
+  assert.equal(back.textContent, '');
+  assert.equal(back.getAttribute('aria-label'), 'Back');
+  assert.equal(back.querySelector('svg').getAttribute('aria-hidden'), 'true');
   assert.equal(root.querySelector('input, #give-up, .tl-play, [href^="#/new"], [data-rematch]'), null);
   assert.equal(star().getAttribute('aria-pressed'), 'false');
   assert.equal(star().textContent, t('lastGames.keep'));
@@ -151,13 +154,13 @@ for (const [game, screen, mode, result] of [
     assert.equal(history.querySelector('h2').textContent, t('tiles.history'));
     assert.equal(history.querySelector('[data-share]').textContent, t('tiles.share'));
     const moveRows = () => [...history.querySelectorAll('.tl-hist li:not(.head) .w')].map(el => el.textContent);
-    assert.deepEqual(moveRows(), [t('tiles.hist.passed'), 'at']);
+    assert.deepEqual(moveRows(), [t('tiles.hist.passed'), 'at H8']);
     history.querySelector('[data-filter="1"]').click();
     assert.deepEqual(moveRows(), [t('tiles.hist.passed')]);
     history.querySelector('[data-filter="0"]').click();
-    assert.deepEqual(moveRows(), ['at']);
+    assert.deepEqual(moveRows(), ['at H8']);
     history.querySelector('[data-filter=""]').click();
-    assert.deepEqual(moveRows(), [t('tiles.hist.passed'), 'at']);
+    assert.deepEqual(moveRows(), [t('tiles.hist.passed'), 'at H8']);
     const canvas = window.HTMLCanvasElement.prototype;
     const noop = () => {};
     canvas.getContext = () => ({
@@ -183,12 +186,33 @@ assert.deepEqual({ ...localStorage }, before);
 assert.deepEqual(fetches.sort(), ['data/en/tiles-familiar.bin', 'data/en/tiles.bin']);
 
 // A resumable game still has its section heading and card (owner, 2026-11-26).
-const resumable = newGame({ lang: 'en', cat: 'all', diff: 'normal' });
-games(root, 'guess', () => {});
-assert.equal(root.querySelector('h1').textContent, t('games.title'));
-assert.ok(root.querySelector('.save'));
-assert.equal(root.querySelector('.empty'), null);
-deleteSave(resumable.id);
+for (const [lang, warning] of [['en', 'You will lose this game forever.'], ['pl', 'Ta gra zniknie na zawsze.']]) {
+  setLang(lang);
+  const resumable = newGame({ lang, cat: 'all', diff: 'normal' });
+  const refresh = () => games(root, 'guess', refresh);
+  const trash = () => root.querySelector('.save [data-act="delete"]');
+  refresh();
+  assert.equal(root.querySelector('h1').textContent, t('games.title'));
+  assert.equal(root.querySelector('.empty'), null);
+  trash().click();
+  assert.equal(document.getElementById(dialog().getAttribute('aria-describedby')).textContent, warning);
+  assert.equal(dialog().getAttribute('aria-label'), t('games.deleteTitle'));
+  assert.equal(dialog().querySelector('[data-confirm].btn-danger').textContent, t('games.delete'));
+  assert.equal(dialog().querySelector('[data-cancel][autofocus]').textContent, t('tiles.cancel'));
+  assert.equal(getSave(resumable.id), resumable);
+  cancelRemove();
+  assert.equal(dialog(), null);
+  assert.equal(getSave(resumable.id), resumable);
+  trash().click();
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+  assert.equal(dialog(), null);
+  assert.equal(getSave(resumable.id), resumable);
+  trash().click();
+  confirmRemove();
+  assert.equal(dialog(), null);
+  assert.equal(getSave(resumable.id), undefined);
+  assert.equal(trash(), null);
+}
 
 for (const lang of ['en', 'pl']) {
   setLang(lang);
@@ -293,8 +317,8 @@ setLang('pl');
 lastGamesScreen(root);
 star().click();
 assert.equal(dialog().getAttribute('aria-label'), 'Usunąć gwiazdkę?');
-assert.equal(dialog().querySelector('#unkeep-description').textContent,
-  'Gra zostanie usunięta z zapisanych gier. Tej operacji nie można cofnąć.');
+assert.equal(document.getElementById(dialog().getAttribute('aria-describedby')).textContent,
+  'Gra zostanie usunięta z zapisanych gier. Jeśli jest też w ostatnich grach, pozostanie tam.');
 assert.equal(dialog().querySelector('svg path').getAttribute('d'), starShape);
 cancelRemove();
 assert.deepEqual(rows(), [tiles.id]);
@@ -315,7 +339,8 @@ for (const [game, screen] of [[connect, connectGameScreen], [letters, lettersGam
   assert.ok(root.querySelector('.topbar a[href="#/last-games"]'));
   assert.equal(star().textContent, t('lastGames.kept'));
   star().click();
-  assert.ok(dialog().textContent.includes(t('lastGames.unkeepDescription')));
+  assert.equal(document.getElementById(dialog().getAttribute('aria-describedby')).textContent,
+    'The game will be removed from Saved games. If it’s also in Recent, it will stay there.');
   assert.equal(star().getAttribute('aria-pressed'), 'true');
   cancelRemove();
   assert.equal(star().getAttribute('aria-pressed'), 'true');
@@ -333,7 +358,27 @@ modeTab('guess').click();
 const newestId = later.at(-1).id;
 const latestGuessIds = later.slice(-3).reverse().map(g => g.id);
 assert.deepEqual(rows(), latestGuessIds);
+
+// A rejected storage write shows one app notice and leaves the star available for a retry.
+const storage = window.Storage.prototype;
+const setItem = storage.setItem;
+storage.setItem = function (key, value) {
+  if (key === 'wg.kept') throw new window.DOMException('Storage full', 'QuotaExceededError');
+  return setItem.call(this, key, value);
+};
+try {
+  star().click();
+  star().click();
+  const notices = document.querySelectorAll('.meaning-notice.save-notice[role="status"]');
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].textContent, t('lastGames.saveFailed'));
+  assert.equal(star().getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(listKept(), []);
+} finally {
+  storage.setItem = setItem;
+}
 star().click();
+assert.equal(document.querySelector('.save-notice'), null);
 assert.deepEqual(rows(), latestGuessIds);
 assert.equal(star().getAttribute('aria-pressed'), 'true');
 star().click();

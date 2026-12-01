@@ -251,15 +251,19 @@ public class BluetoothLinkPlugin extends Plugin {
     }
 
     /** Hosts a game: takes every phone that joins ("connected" for each) until stopHosting. Resolves once listening. */
+    @SuppressLint("MissingPermission")
     @PluginMethod
     public void host(PluginCall call) {
         if (adapter == null || !allowed()) { call.reject("permission"); return; }
-        if (hosting) { call.resolve(); return; }
-        String why = listen(false);
-        if (why != null) { call.reject("cannot host: " + why); return; }
-        hosting = true;
-        listen(true);   // the paired service too - not a reason to fail when only it will not open
-        call.resolve();
+        if (!hosting) {
+            String why = listen(false);
+            if (why != null) { call.reject("cannot host: " + why); return; }
+            hosting = true;
+            listen(true);   // the paired service too - not a reason to fail when only it will not open
+        }
+        JSObject result = new JSObject();
+        try { result.put("name", adapter.getName()); } catch (SecurityException e) { /* permission changed */ }
+        call.resolve(result);
     }
 
     // Listens under one of the two services, on a thread of its own. When the listening breaks while still hosting

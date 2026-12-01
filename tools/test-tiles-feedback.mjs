@@ -12,6 +12,7 @@ const element = () => ({
   innerHTML: '', attrs: {}, classes: new Set(),
   get textContent() { return this.innerHTML.replace(/<[^>]*>/g, ''); },
   setAttribute(k, v) { this.attrs[k] = v; },
+  removeAttribute(k) { delete this.attrs[k]; },
   querySelector() { return null; },
   get classList() { return { toggle: (k, on) => on ? this.classes.add(k) : this.classes.delete(k) }; },
 });
@@ -47,7 +48,7 @@ for (const lang of ['en', 'pl']) {
     ICON: {}, hintsOn: () => false, canUndo: false, refit() {},
   };
   c.moveCards = c.say;
-  runInNewContext(fn('judge') + fn('paintSay') + fn('paintDock'), c);
+  runInNewContext(fn('judge') + fn('cardText') + fn('paintSay') + fn('paintDock'), c);
   c.paintSay();
   const neutral = c.say.innerHTML;
   check(`${lang}: initial prompt is translated`, neutral.includes(t('tiles.placeCentre')), true);

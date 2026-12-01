@@ -12,6 +12,7 @@ import java.io.File
 import java.util.Base64
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONArray
 
 internal const val UPDATE_SETTINGS_PREFERENCES = "ota-settings"
 private val Engine.pairedReleaseFile get() = File(root, "paired-web.json")
@@ -101,6 +102,8 @@ class Updater(private val context: Context, val engine: Engine, private val veri
     var onChange: (() -> Unit)? = null
     var onToast: ((Int) -> Unit)? = null
     val eventListeners = CopyOnWriteArrayList<(String, JSObject) -> Unit>()
+    // Read before UpdateChecks creates its own history and the install date is recorded.
+    @Volatile private var settings = readSettings()
     val checks = UpdateChecks(context, engine.log) { changed() }
     val shell = ShellUpdater(context.applicationContext, engine, verifier, checks, { safeToInterrupt }, { changed() }, { updateSettings() }, { unmetered() }, ::canInstallShell)
     private data class WebNoticeSupport(val token: String, val checks: Boolean, val staleCheck: Boolean)
@@ -121,11 +124,15 @@ class Updater(private val context: Context, val engine: Engine, private val veri
             engine.dates.record("shell", BuildConfig.VERSION_CODE.toString(), BuildConfig.SHELL_RELEASED_AT, installedAt = installedAt)
         }.onFailure { engine.log.add("Could not record the app install date: ${it.message}") }
     }
-    @Volatile private var settings = readSettings()
     private fun readSettings(): UpdateSettings {
         val saved = prefs.all
         val defaults = migrateUpdateSettings(saved["automatic"] as? Boolean)
-        val frequency = (saved["checkFrequency"] as? String)?.let(::migrateCheckFrequency)
+        val storedFrequency = saved["checkFrequency"]
+        val frequency = (storedFrequency as? String)?.let(::migrateCheckFrequency)?.takeIf { it in CHECK_FREQUENCIES }
+            ?: if (saved.isNotEmpty() || hasInstallHistory()) LEGACY_CHECK_FREQUENCY else defaults.checkFrequency
+        if (frequency != storedFrequency && !prefs.edit().putString("checkFrequency", frequency).commit()) {
+            engine.log.add("Could not save initial update check frequency")
+        }
         return UpdateSettings(
             smallFixes = saved["smallFixes"] as? Boolean ?: defaults.smallFixes,
             majorUpdates = saved["majorUpdates"] as? Boolean ?: defaults.majorUpdates,
@@ -133,12 +140,21 @@ class Updater(private val context: Context, val engine: Engine, private val veri
             wifiLimitMb = (saved["wifiLimitMb"] as? Int)?.takeIf { it in listOf(5, 20, 50, 100, -1) } ?: defaults.wifiLimitMb,
             mobileLimitMb = (saved["mobileLimitMb"] as? Int)?.takeIf { it in listOf(0, 5, 20, 50, -1) } ?: defaults.mobileLimitMb,
             setupAnswered = saved["setupAnswered"] as? Boolean ?: defaults.setupAnswered,
-            checkFrequency = frequency?.takeIf { it in listOf("1h", "6h", "24h") } ?: defaults.checkFrequency,
+            checkFrequency = frequency,
             waitForUpdates = saved["waitForUpdates"] as? Boolean ?: defaults.waitForUpdates
         )
     }
+    private fun hasInstallHistory(): Boolean {
+        if (engine.root.resolve("state.json").exists() ||
+            context.getSharedPreferences("ota-checks", Context.MODE_PRIVATE).all.isNotEmpty()) return true
+        return runCatching {
+            val installed = context.packageManager.getPackageInfo(context.packageName, 0)
+            installed.lastUpdateTime > installed.firstInstallTime
+        }.getOrDefault(false)
+    }
     fun updateSettings(): UpdateSettings = settings
     fun settingsJson(): JSObject = JSObject(json.toJson(settings))
+        .put("checkFrequencies", JSONArray(CHECK_FREQUENCIES))
         .put("updateNotifications", ShellUpdatedNotification.enabled(context))
     @Synchronized fun setUpdateSettings(partial: JSObject): JSObject {
         val allowed = setOf("smallFixes","majorUpdates","shellUpdates","wifiLimitMb","mobileLimitMb","setupAnswered","checkFrequency","updateNotifications","waitForUpdates")
@@ -736,7 +752,6 @@ class Updater(private val context: Context, val engine: Engine, private val veri
                     engine.resetWebBundle(NativeStrings.context(context).getString(R.string.ota_reset_builtin))
                     offer = null
                     lastWebRelease = null
-                    setUpdateSettings(JSObject().put("setupAnswered",false))
                 }
                 restartLaunch(recovery = startupRecovery)
                 main.post { complete() }

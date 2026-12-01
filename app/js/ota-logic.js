@@ -3,7 +3,7 @@ import { newer } from './whatsnew.js';
 
 export const defaults = {
   smallFixes: true, majorUpdates: false, shellUpdates: true,
-  wifiLimitMb: 20, mobileLimitMb: 5, checkFrequency: '6h', waitForUpdates: true,
+  wifiLimitMb: 20, mobileLimitMb: 5, checkFrequency: 'open', waitForUpdates: true,
 };
 
 const newerVersion = (version, running) => !!version && !!running && newer(version, running);

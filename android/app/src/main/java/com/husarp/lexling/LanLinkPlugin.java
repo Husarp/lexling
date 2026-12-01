@@ -2,6 +2,8 @@ package com.husarp.lexling;
 
 import android.content.Context;
 import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.nsd.NsdManager;
@@ -19,6 +21,8 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.IOException;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -68,10 +72,35 @@ public class LanLinkPlugin extends Plugin {
 
     private boolean onLocalNetwork() {
         ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
-        if (cm == null) return false;
+        return cm != null && localNetwork(cm) != null;
+    }
+
+    private Network localNetwork(ConnectivityManager cm) {
         Network n = cm.getActiveNetwork();
         NetworkCapabilities c = n == null ? null : cm.getNetworkCapabilities(n);
-        return c != null && (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET));
+        return c != null && (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) ? n : null;
+    }
+
+    private JSObject invite(ServerSocket listening) {
+        JSObject result = new JSObject();
+        ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+        Network network = cm == null ? null : localNetwork(cm);
+        LinkProperties properties = network == null ? null : cm.getLinkProperties(network);
+        if (properties == null) return result;
+        InetAddress ip = null;
+        for (LinkAddress link : properties.getLinkAddresses()) {
+            InetAddress candidate = link.getAddress();
+            if (candidate.isAnyLocalAddress() || candidate.isLoopbackAddress() || candidate.isLinkLocalAddress() || candidate.isMulticastAddress()) continue;
+            if (ip == null) ip = candidate;
+            if (candidate instanceof Inet4Address) { ip = candidate; break; }
+        }
+        if (ip != null) {
+            String address = ip.getHostAddress();
+            int scope = address.indexOf('%');
+            if (scope >= 0) address = address.substring(0, scope);
+            result.put("address", address + ":" + listening.getLocalPort());
+        }
+        return result;
     }
 
     private String deviceName() {
@@ -83,7 +112,8 @@ public class LanLinkPlugin extends Plugin {
     /** Hosts a game under `name`: listens, announces it, takes every phone that joins until stopHosting. */
     @PluginMethod
     public void host(PluginCall call) {
-        if (server != null) { call.resolve(); return; }
+        ServerSocket existing = server;
+        if (existing != null) { call.resolve(invite(existing)); return; }
         final ServerSocket listening;
         try { listening = new ServerSocket(0); } catch (IOException e) { call.reject("cannot host: " + e.getMessage()); return; }
         server = listening;
@@ -109,7 +139,7 @@ public class LanLinkPlugin extends Plugin {
             @Override public void onUnregistrationFailed(NsdServiceInfo i, int error) { }
         };
         try { nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, announced); } catch (RuntimeException e) { announced = null; }
-        call.resolve();
+        call.resolve(invite(listening));
     }
 
     /** No more phones taken, the game no longer announced (the phones in stay). */

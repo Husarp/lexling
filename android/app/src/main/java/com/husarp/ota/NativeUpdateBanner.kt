@@ -3,11 +3,14 @@ package com.husarp.ota
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -38,6 +41,7 @@ internal class NativeUpdateBanner(private val host: FrameLayout, private val dis
     private var key: String? = null
     private var light = false
     private var language: String? = null
+    private var accent = NativeLook.accent
     private val Int.dp get() = (this * host.resources.displayMetrics.density + .5f).toInt()
 
     fun clear() {
@@ -81,13 +85,14 @@ internal class NativeUpdateBanner(private val host: FrameLayout, private val dis
         if (item == null) { removePanel(animate = true); return }
         val currentLight = NativeLook.light(host.context)
         val currentLanguage = NativeStrings.language(host.context)
+        val currentAccent = NativeLook.accent(host.context)
         val startMargin = maxOf(left, 12.dp)
         val endMargin = maxOf(right, 12.dp)
         val layout = FrameLayout.LayoutParams(
             minOf(448.dp, host.width.takeIf { it > 0 }?.minus(startMargin + endMargin) ?: 320.dp).coerceAtLeast(1),
             FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL
         ).apply { setMargins(startMargin, top, endMargin, 0) }
-        if (key == item.key && light == currentLight && language == currentLanguage) {
+        if (key == item.key && light == currentLight && language == currentLanguage && accent == currentAccent) {
             val previous = panel?.layoutParams as? FrameLayout.LayoutParams
             if (previous == null || previous.topMargin != layout.topMargin || previous.leftMargin != layout.leftMargin ||
                 previous.rightMargin != layout.rightMargin || previous.width != layout.width) panel?.layoutParams = layout
@@ -100,6 +105,7 @@ internal class NativeUpdateBanner(private val host: FrameLayout, private val dis
         key = item.key
         light = currentLight
         language = currentLanguage
+        accent = currentAccent
         val context = NativeLook.context(NativeStrings.context(host.context, currentLanguage))
         val palette = NativeLook.palette(light)
         // The B notice layout uses an even outline and an accent download icon (owner, 2026-11-26).
@@ -128,11 +134,11 @@ internal class NativeUpdateBanner(private val host: FrameLayout, private val dis
         }
         val icon = if (symbol == "↓") ImageView(context).apply {
             setImageResource(R.drawable.ic_ota_download)
-            setColorFilter(NativeLook.accent)
+            imageTintList = ColorStateList.valueOf(accent)
             setPadding(5.dp, 5.dp, 5.dp, 5.dp)
             background = NativeLook.surface(context, palette.surface2)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        } else NativeLook.noticeMark(context, symbol)
+        } else NativeLook.noticeMark(context, symbol, accent)
         row.addView(icon, LinearLayout.LayoutParams(30.dp, 30.dp).apply { marginEnd = 10.dp })
         val copy = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         row.addView(copy, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -140,18 +146,18 @@ internal class NativeUpdateBanner(private val host: FrameLayout, private val dis
             text = item.title; textSize = 15f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(palette.text); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         })
-        if (item.downloading || item.installing) {
+        if (item.downloading) {
             val bar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 100; isIndeterminate = item.percent == null; progress = item.percent ?: 0
-                contentDescription = if (item.installing) context.getString(R.string.ota_installing_update) else context.getString(R.string.ota_download_progress)
-                val tint = ColorStateList.valueOf(if (item.downloading) NativeLook.accent else NativeLook.noticeColor(context))
+                contentDescription = context.getString(R.string.ota_download_progress)
+                val tint = ColorStateList.valueOf(accent)
                 progressTintList = tint
                 indeterminateTintList = tint
                 progressBackgroundTintList = ColorStateList.valueOf(palette.surface2)
             }
             progress = bar
             copy.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 4.dp).apply { topMargin = 7.dp })
-            if (item.downloading) progressLabel = TextView(context).apply {
+            progressLabel = TextView(context).apply {
                 text = progressText(context, item); textSize = 12f; setTextColor(palette.muted)
                 fontFeatureSettings = "tnum"
                 visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
@@ -175,8 +181,12 @@ internal class NativeUpdateBanner(private val host: FrameLayout, private val dis
             topMargin = if (item.spacedAction) 12.dp else 5.dp
             if (item.spacedAction) gravity = Gravity.END
         })
-        if (!item.installing) row.addView(NativeLook.button(context, ghost = true).apply {
-            text = "✕"; contentDescription = context.getString(R.string.ota_dismiss_notice)
+        if (!item.installing) row.addView(ImageButton(context).apply {
+            setImageResource(R.drawable.ic_ota_close)
+            scaleType = ImageView.ScaleType.CENTER
+            setColorFilter(if (light) 0xFF4E5560.toInt() else 0xFFADB3BA.toInt())
+            background = RippleDrawable(ColorStateList.valueOf(0x22888888), null, NativeLook.surface(context, Color.WHITE))
+            contentDescription = context.getString(R.string.ota_dismiss_notice)
             setPadding(0, 0, 0, 0)
             setOnClickListener { dismissItem() }
         }, LinearLayout.LayoutParams(44.dp, 44.dp))

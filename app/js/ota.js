@@ -11,14 +11,8 @@ const plugin = () => typeof window !== 'undefined' && window.Capacitor?.getPlatf
   ? window.Capacitor.Plugins?.Ota : null;
 export const otaActive = () => !!plugin();
 
-const githubIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .8a11.2 11.2 0 0 0-3.54 21.83c.56.1.77-.24.77-.54v-2.09c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 1.72 2.63 1.22 3.27.93.1-.73.39-1.22.71-1.5-2.5-.28-5.13-1.25-5.13-5.57 0-1.23.44-2.24 1.16-3.03-.12-.28-.5-1.43.11-2.99 0 0 .95-.3 3.08 1.16a10.7 10.7 0 0 1 5.61 0c2.14-1.46 3.08-1.16 3.08-1.16.61 1.56.23 2.71.11 2.99.72.79 1.16 1.8 1.16 3.03 0 4.33-2.64 5.28-5.15 5.56.4.35.76 1.03.76 2.08v3.1c0 .3.21.64.77.53A11.2 11.2 0 0 0 12 .8Z"/></svg>';
 const events = ['updateStateChanged', 'updateAvailable', 'updateStaged', 'updated', 'rolledBack', 'shellUpdateReady', 'updateSettingsChanged'];
-const fields = [
-  ['smallFixes'], ['majorUpdates'], ['shellUpdates'], ['updateNotifications'], ['waitForUpdates'],
-  ['wifiLimitMb', [5, 20, 50, 100, -1]],
-  ['mobileLimitMb', [0, 5, 20, 50, -1]],
-  ['checkFrequency', ['1h', '6h', '24h']],
-];
+const hourlyFrequencies = ['1h', '6h', '24h'];
 const button = (action, label, style = 'outline') =>
   `<button type="button" class="btn btn-${style}" data-ota-action="${action}">${label}</button>`;
 const icons = {
@@ -27,7 +21,9 @@ const icons = {
   installing: '<path d="M20 11a8 8 0 1 0-2 6m2-12v6h-6"/>',
   rollback: '<path d="M9 5l-5 5 5 5m-5-5h10a5 5 0 0 1 0 10"/>',
   warning: '<path d="M12 5v9m0 4h.01"/>',
+  settings: '<path d="m9.5 3-.5 2a7.5 7.5 0 0 0-2 1.2l-2-.6-2 3.4L4.5 10a7.5 7.5 0 0 0 0 4L3 15l2 3.4 2-.6A7.5 7.5 0 0 0 9 19l.5 2h5l.5-2a7.5 7.5 0 0 0 2-1.2l2 .6 2-3.4-1.5-1a7.5 7.5 0 0 0 0-4L21 9l-2-3.4-2 .6A7.5 7.5 0 0 0 15 5l-.5-2z"/><circle cx="12" cy="12" r="3"/>',
 };
+const iconMarkup = name => `<svg class="ota-icon" viewBox="0 0 24 24" aria-hidden="true">${icons[name] || ''}</svg>`;
 const progressMarkup = () => `<div class="ota-progress" hidden>
   <progress max="100" aria-label="${t('ota.progress')}"></progress>
   <span data-ota-transfer></span><p data-ota-keep-playing>${t('ota.keepPlaying')}</p></div>`;
@@ -39,28 +35,43 @@ const apkNote = item => item.phase !== 'available' ? ''
   : item.channel === 'shell' ? apkDownloadNote(item.size)
     : item.channel === 'combined' ? apkDownloadNote(item.apkSize ?? (item.estimatedSize ? undefined : item.size)) : '';
 const actionText = item => item.phase === 'ready' ? t('ota.installRestart') : t('ota.get', { v: updateName(item) });
-const frequencyValue = value => ['open', 'manual'].includes(value) ? defaults.checkFrequency : value;
+const checkFrequencies = values => Array.isArray(values?.checkFrequencies) && values.checkFrequencies.includes('open')
+  ? ['open', ...hourlyFrequencies] : hourlyFrequencies;
+const frequencyValue = (value, frequencies) => {
+  if (frequencies.includes(value)) return value;
+  return value !== 'manual' && frequencies.includes(defaults.checkFrequency) ? defaults.checkFrequency : '6h';
+};
 const route = () => window.location.hash.replace(/^#\/?/, '').split('/')[0];
 const gameOnScreen = () => ['game', 'host', 'join', 'online'].includes(route());
 
-function controlsMarkup() {
-  const rows = fields.map(([key, values]) => {
-    const label = t('ota.' + key);
-    const controls = values ? `<select class="input">${values.map(value => {
-      const title = key === 'checkFrequency' ? t('ota.frequency.' + value)
-        : value === -1 ? t('ota.noLimit') : value === 0 ? t('ota.never') : t('ota.mb', { n: value });
-      return `<option value="${value}">${title}</option>`;
-    }).join('')}</select>` : `<button type="button" class="toggle" role="switch" aria-label="${label}"></button>`;
-    return `<div class="row ota-control" data-ota-field="${key}">${values
-      ? `<label class="ota-select"><span>${label}</span>${controls}</label>`
-      : `<strong class="row-text">${label}</strong>${controls}`}</div>`;
-  });
-  return `${settingsGroup('automatic', rows.slice(0, 5).join(''))}
-    ${settingsGroup('downloads', rows.slice(5).join(''))}<p class="ota-muted">${t('ota.frequencyNote')}</p><p class="ota-muted">${t('ota.limitNote')}</p>`;
+function selectOptions(key, values) {
+  return values.map(value => {
+    const title = key === 'checkFrequency' ? t('ota.frequency.' + value)
+      : value === -1 ? t('ota.noLimit') : value === 0 ? t('ota.never') : t('ota.mb', { n: value });
+    return `<option value="${value}">${title}</option>`;
+  }).join('');
 }
 
-const settingsGroup = (title, contents) => `<section class="ota-group">
-  <h3>${t('ota.group.' + title)}</h3><div class="ota-group-body">${contents}</div></section>`;
+function controlsMarkup() {
+  const select = (key, values, shortLabel) => `<label class="ota-select" data-ota-field="${key}">
+    <span>${t('ota.' + (shortLabel || key))}</span>
+    <select class="input" aria-label="${t('ota.' + key)}">${selectOptions(key, values)}</select></label>`;
+  const switches = keys => keys.map(key => {
+    const label = t(key === 'waitForUpdates' ? 'ota.verifiedReleases' : 'ota.' + key);
+    return `<div class="row ota-control" data-ota-field="${key}"><strong class="row-text">${label}</strong>
+      <button type="button" class="toggle" role="switch" aria-label="${label}"></button></div>`;
+  }).join('');
+  return `${select('checkFrequency', hourlyFrequencies)}
+    ${settingsGroup('automatic', switches(['smallFixes', 'majorUpdates', 'shellUpdates']))}
+    ${settingsGroup('notifications', switches(['updateNotifications', 'waitForUpdates']))}
+    ${settingsGroup('limits', `<div class="ota-limits">
+      ${select('wifiLimitMb', [5, 20, 50, 100, -1], 'wifi')}
+      ${select('mobileLimitMb', [0, 5, 20, 50, -1], 'mobile')}</div>
+      <p class="ota-muted">${t('ota.limitNote')}</p>`)}`;
+}
+
+const settingsGroup = (title, contents) => `<section class="ota-group" data-ota-group="${title}">
+  <h3>${t('ota.group.' + title)}</h3>${contents}</section>`;
 
 function paintControls(container, values, disabled) {
   for (const row of container.querySelectorAll('[data-ota-field]')) {
@@ -72,7 +83,12 @@ function paintControls(container, values, disabled) {
       control.classList.toggle('on', on);
       control.setAttribute('aria-checked', on);
     } else {
-      const value = key === 'checkFrequency' ? frequencyValue(values?.[key]) : values?.[key];
+      let value = values?.[key];
+      if (key === 'checkFrequency') {
+        const frequencies = checkFrequencies(values);
+        if (control.options.length !== frequencies.length) control.innerHTML = selectOptions(key, frequencies);
+        value = frequencyValue(value, frequencies);
+      }
       if (control.value !== String(value ?? '')) control.value = value ?? '';
     }
     control.disabled = disabled || !values;
@@ -117,7 +133,7 @@ function versionLine(channel, state) {
 function mount(ota) {
   const doc = window.document;
   const html = doc.documentElement;
-  let panel, versions, banner, bannerKey, shown, setup, setupRoute, setupDraft, setupLater = false;
+  let panel, versions, banner, bannerKey, shown;
   let launch, state, unavailable = false, pendingRefresh, refreshAgain = false;
   let flow, request, actionBusy = false, actionMessage = '', messageTimer, updatedTimer;
   let requestedAt = 0, retryNotice, claiming = false, claimAttempted = false, checkBusy = false;
@@ -125,6 +141,7 @@ function mount(ota) {
   let updateNotice, rollbackNotice, releaseNotes, shellUpgrade, firstSnapshot = true;
   let savedTheme, themeTask, safeSent, safeTask;
   let saving, policyRevision = 0, saveError = false;
+  let setup, setupChosen = false, configuring = false, openPanel = false;
 
   const dismissed = new Set();
   const read = (key, session = false) => {
@@ -150,7 +167,7 @@ function mount(ota) {
   }
   const call = (method, args, ms) => nativeAwait(method, () => args === undefined ? ota[method]() : ota[method](args), ms);
 
-  const canInterrupt = () => !gameOnScreen() && !setup;
+  const canInterrupt = () => !gameOnScreen();
   function syncSafety() {
     if (!state) return Promise.resolve();
     if (safeTask) return safeTask.then(syncSafety);
@@ -164,10 +181,11 @@ function mount(ota) {
     if (!launch || themeTask) return;
     const theme = html.dataset.theme === 'light' ? 'light' : 'dark';
     const lang = html.lang === 'pl' ? 'pl' : 'en';
-    const pair = theme + ':' + lang;
-    if (savedTheme === pair) return;
-    savedTheme = pair;
-    themeTask = call('setUiTheme', { theme, lang }).catch(() => {}).finally(() => {
+    const accent = window.getComputedStyle(html).getPropertyValue('--accent').trim() || '#DB5126';
+    const appearance = theme + ':' + lang + ':' + accent;
+    if (savedTheme === appearance) return;
+    savedTheme = appearance;
+    themeTask = call('setUiTheme', { theme, lang, accent }).catch(() => {}).finally(() => {
       themeTask = null;
       syncTheme();
     });
@@ -307,7 +325,7 @@ function mount(ota) {
   }
 
   function nextBanner() {
-    if (!state || doc.hidden || setup) return null;
+    if (!state || doc.hidden) return null;
     const canOffer = canInterrupt() && flow?.phase !== 'installing' && flow?.phase !== 'downloading';
     const queued = [
       flow?.phase === 'installing' && { ...flow, type: 'installing' },
@@ -347,7 +365,7 @@ function mount(ota) {
       icon = item.type === 'ready' ? 'ready' : 'download';
       if (item.needsShell) {
         label = t('ota.appRequired');
-        note = t('ota.needsApp', { v: item.version });
+        note = t('ota.needsApp');
         action = button('details', t('ota.details'), 'primary');
       } else {
         label = t(item.type === 'ready' ? 'ota.ready' : 'ota.updateVersion', args);
@@ -451,6 +469,8 @@ function mount(ota) {
     const values = state?.updateSettings;
     paintControls(panel, saving ? { ...values, ...saving } : values, !!saving);
     const find = selector => panel.querySelector(selector);
+    const notifications = find('[data-ota-group=notifications]');
+    notifications.hidden = !notifications.querySelector('.ota-control:not([hidden])');
     const checkButton = find('[data-ota-action="check"]');
     checkButton.disabled = !state || checkBusy;
     const get = find('[data-ota-action="offer"]');
@@ -458,19 +478,25 @@ function mount(ota) {
     get.hidden = !item;
     if (item) setText(get, actionText(item));
     else get.textContent = '';
-    find('[data-ota-action="setup"]').hidden = values?.setupAnswered !== false;
     const status = state && checkStatus(state, requestedAt);
     const label = unavailable ? t('ota.unavailable') : checkBusy ? t('ota.check.checking')
       : status ? t('ota.check.' + status.kind, { v: status.item ? updateName(status.item) : '' }) : '';
-    const time = !status?.last ? '' : status.previousSuccess ? t('ota.lastSuccess', { d: checkTime(status.last) }) : checkTime(status.last, 'ota.lastCheck');
+    const time = status?.last ? t(status.previousSuccess ? 'ota.lastSuccess' : 'ota.checkedAt', { d: checkTime(status.last) }) : '';
     setText(find('[data-ota-check]'), label);
     setText(find('[data-ota-check-time]'), time);
+    const checkState = find('.ota-check-state');
+    const kind = unavailable ? 'warning' : checkBusy ? 'checking' : status?.kind;
+    const symbol = kind ? { upToDate: 'ready', checking: 'installing', available: 'download', neverChecked: '' }[kind] ?? 'warning' : '';
+    checkState.dataset.check = symbol;
+    const icon = checkState.querySelector('.ota-icon');
+    const checkIcon = icons[symbol] || '';
+    if (icon.otaMarkup !== checkIcon) { icon.otaMarkup = checkIcon; icon.innerHTML = checkIcon; }
     setText(find('[data-ota-feedback]'), saveError ? t('ota.saveFailed')
       : actionMessage ? t('ota.' + actionMessage)
       : flow?.phase === 'installing' ? t('ota.installing', { v: updateName(flow) })
         : state && failureStatus(state) ? t('ota.actionFailed') : '');
     const requires = state && currentOffers().find(offer => offer.needsShell);
-    setText(find('[data-ota-needs-app]'), requires ? t('ota.needsApp', { v: requires.version }) : '');
+    setText(find('[data-ota-needs-app]'), requires ? t('ota.needsApp') : '');
     setText(find('[data-ota-apk-note]'), item ? apkNote(item) : '');
     paintProgress(panel, flow);
     const markup = state ? versionLine('web', state) + versionLine('shell', state) : '';
@@ -495,28 +521,40 @@ function mount(ota) {
 
   function showSettings() {
     window.location.hash = '#/settings';
-    if (panel?.isConnected) {
-      panel.closest('details')?.setAttribute('open', '');
-      panel.scrollIntoView?.({ block: 'nearest' });
-    } else {
-      // The Settings route can await its data index before attaching the panel.
-      openPanel = true;
-    }
+    // The Settings route can await its data index before attaching the panel.
+    if (panel?.isConnected) revealPanel();
+    else openPanel = true;
   }
 
-  let openPanel = false;
+  function revealPanel() {
+    const section = panel.closest('details') || panel;
+    section.setAttribute('open', '');
+    // Scroll after the router resets the new screen to the top.
+    window.requestAnimationFrame(() => {
+      if (!section.isConnected || route() !== 'settings') return;
+      section.scrollIntoView?.();
+      const topbar = section.closest('.app')?.querySelector('.topbar');
+      if (topbar) {
+        const overlap = topbar.getBoundingClientRect().bottom - section.getBoundingClientRect().top;
+        if (overlap > 0) doc.getElementById('root').scrollTop -= overlap;
+      }
+    });
+  }
+
   function renderSettings(container, support, installedVersions) {
     panel = container;
     versions = installedVersions;
     panel.classList.add('ota-settings');
-    panel.innerHTML = `<p class="ota-check-state" data-ota-check role="status"></p>
-      <div class="ota-actions">${button('offer', '', 'primary')}${button('check', t('ota.check'))}</div>
+    panel.innerHTML = `<div class="ota-check-state">
+      <div role="status">${iconMarkup()}<div><strong data-ota-check></strong><small class="ota-muted" data-ota-check-time></small></div></div>
+      ${button('check', iconMarkup('installing') + t('set.check'))}</div>
+      ${button('offer', '', 'primary')}
       <p class="ota-muted" data-ota-apk-note></p>
-      <p class="ota-muted" data-ota-check-time></p><p class="ota-muted" data-ota-needs-app></p>
+      <p class="ota-muted" data-ota-needs-app></p>
       ${progressMarkup()}<p class="ota-muted" data-ota-feedback role="status"></p>
-      <div class="ota-actions"><a class="btn btn-ghost" href="#/whatsnew">${t('ota.whatsNew')}</a>
-      <button type="button" class="btn btn-ghost ota-github" data-ota-action="github" aria-label="${t('ota.github')}" title="${t('ota.github')}">${githubIcon}</button></div>
-      ${controlsMarkup()}<div class="ota-actions">${button('setup', t('ota.finishSetup'))}</div>`;
+      ${controlsMarkup()}
+      <div class="ota-actions ota-links"><a class="btn btn-ghost" href="#/whatsnew">${t('ota.whatsNew')}</a>
+      ${button('github', t('ota.github'), 'ghost')}</div>`;
     support.innerHTML = `<div class="row ota-actions">${button('maintenance', t('ota.maintenance'))}${button('logs', t('ota.logs'))}</div>`;
     panel.onchange = event => {
       const patch = controlChange(event.target);
@@ -528,27 +566,42 @@ function mount(ota) {
       const action = event.target.closest('button')?.dataset.otaAction;
       if (action === 'check') void check();
       if (action === 'offer') void activate(panelOffer());
-      if (action === 'setup') openSetup();
       const methods = { github: 'openReleases', maintenance: 'settings', logs: 'logs' };
       if (methods[action]) void call(methods[action]).catch(() => say(action === 'github' ? 'browserUnavailable' : 'actionFailed'));
     };
     if (openPanel) {
       openPanel = false;
-      panel.closest('details')?.setAttribute('open', '');
-      panel.scrollIntoView?.({ block: 'nearest' });
+      revealPanel();
+    }
+    const section = container.closest('details');
+    if (section) {
+      section.addEventListener('toggle', () => {
+        if (section.isConnected && !section.open) finishConfiguration();
+      });
     }
     paintPanel();
   }
 
-  async function savePreferences(patch, finish = false) {
+  function finishConfiguration() {
+    if (!configuring) return;
+    configuring = false;
+    if (state?.updateSettings?.setupAnswered === false && !saving) void savePreferences({ setupAnswered: true });
+  }
+
+  async function savePreferences(patch, recommended = false) {
     if (!state?.updateSettings || saving) return;
+    if (configuring && state.updateSettings.setupAnswered === false) patch.setupAnswered = true;
     if (typeof state.updateSettings.waitForUpdates !== 'boolean') delete patch.waitForUpdates;
+    if ('checkFrequency' in patch) {
+      patch.checkFrequency = frequencyValue(patch.checkFrequency, checkFrequencies(state.updateSettings));
+    }
     saving = patch;
     saveError = false;
     paintPanel();
-    if (setup) setup.querySelectorAll('button, select').forEach(control => { control.disabled = true; });
+    paintSetup();
     try {
-      if (finish) await syncSafety();
+      if (patch.setupAnswered) await syncSafety();
+      if (recommended && state.updateSettings.setupAnswered !== false) return;
       const values = await call('setUpdateSettings', patch);
       ++policyRevision;
       state.updateSettings = { ...state.updateSettings, ...patch, ...values };
@@ -556,89 +609,61 @@ function mount(ota) {
         settings.waitForUpdates = state.updateSettings.waitForUpdates;
         saveSettings();
       }
-      if (finish) closeSetup();
     } catch { saveError = true; }
     finally {
       saving = null;
-      if (setup) paintSetup(!!setupDraft);
       paint();
       void refresh();
     }
   }
 
   function closeSetup() {
+    setup.close();
+    setup.remove();
+    setup = null;
+  }
+
+  function paintSetup() {
+    const unanswered = state?.updateSettings?.setupAnswered === false;
+    if (setup && (!unanswered || gameOnScreen())) closeSetup();
+    if (!setup && unanswered && !setupChosen && !doc.hidden && !gameOnScreen()
+      && !doc.querySelector('dialog[open]') && flow?.phase !== 'installing') {
+      setup = doc.createElement('dialog');
+      setup.className = 'game-settings ota-setup';
+      setup.setAttribute('aria-labelledby', 'ota-setup-title');
+      setup.setAttribute('aria-describedby', 'ota-setup-note');
+      setup.innerHTML = `<div class="ota-setup-head"><span class="ota-symbol">${iconMarkup('download')}</span>
+        <h2 id="ota-setup-title" tabindex="-1">${t('set.section.updates')}</h2></div>
+        <p id="ota-setup-note">${t('ota.setupNote')}</p><p class="ota-muted" data-ota-setup-error role="status"></p>
+        <div class="ota-actions">${button('recommended', iconMarkup('ready') + t('ota.recommended'), 'primary')}
+        ${button('configure', iconMarkup('settings') + t('ota.configure'))}</div>`;
+      setup.addEventListener('cancel', event => event.preventDefault());
+      setup.addEventListener('keydown', event => { if (event.key === 'Escape') event.preventDefault(); });
+      setup.querySelector('[data-ota-action=recommended]').onclick = () => {
+        void savePreferences({ ...defaults, waitForUpdates: settings.waitForUpdates, setupAnswered: true }, true);
+      };
+      setup.querySelector('[data-ota-action=configure]').onclick = () => {
+        setupChosen = configuring = true;
+        closeSetup();
+        showSettings();
+      };
+      doc.body.append(setup);
+      setup.showModal();
+      setup.querySelector('h2').focus();
+    }
     if (!setup) return;
-    const dialog = setup;
-    // Defer the question for this launch only (owner, 2026-11-26).
-    setup = null; setupDraft = null; setupLater = true;
-    dialog.close();
-    dialog.remove();
-    paint();
-  }
-
-  function paintSetup(customize) {
-    setup.innerHTML = `<h2 id="ota-setup-title" tabindex="-1">${t('ota.setupTitle')}</h2>
-      ${customize ? controlsMarkup() : `<p>${t('ota.recommendedNote')}</p><p class="ota-preface">${t('ota.recommendedLimits')}</p>`}
-      ${saveError ? `<p class="ota-muted" role="status">${t('ota.saveFailed')}</p>` : ''}
-      <div class="ota-actions">${customize ? button('save', t('ota.save'), 'primary') + button('back', t('ota.back'))
-        : button('recommended', `<span aria-hidden="true">✓</span> ${t('ota.recommended')}`, 'selected') + button('customize', t('ota.customize'))}
-      ${button('later', t('ota.later'), 'ghost')}</div>`;
-    if (customize) paintControls(setup, setupDraft, !!saving);
-    // Focus the question so the recommended style is visible without a focus ring (owner, 2026-11-26).
-    setup.querySelector('h2').focus();
-  }
-
-  function openSetup() {
-    if (setup || !state?.updateSettings || saving || gameOnScreen()) return;
-    saveError = false;
-    setup = doc.createElement('dialog');
-    setupRoute = route();
-    setup.className = 'game-settings ota-setup';
-    setup.setAttribute('aria-labelledby', 'ota-setup-title');
-    setup.addEventListener('cancel', event => { event.preventDefault(); if (!saving) closeSetup(); });
-    setup.addEventListener('change', event => {
-      const patch = controlChange(event.target);
-      if (!saving && patch) Object.assign(setupDraft, patch);
-    });
-    setup.addEventListener('click', event => {
-      if (saving) return;
-      const patch = event.target.closest('button') && controlChange(event.target);
-      if (patch) {
-        Object.assign(setupDraft, patch);
-        paintControls(setup, setupDraft, false);
-        return;
-      }
-      const action = event.target.closest('button')?.dataset.otaAction;
-      if (action === 'recommended') void savePreferences({ ...defaults, waitForUpdates: settings.waitForUpdates, setupAnswered: true }, true);
-      if (action === 'customize') {
-        setupDraft = { ...defaults };
-        delete setupDraft.waitForUpdates;
-        for (const [key] of fields) {
-          if (state.updateSettings[key] !== undefined) setupDraft[key] = state.updateSettings[key];
-        }
-        setupDraft.checkFrequency = frequencyValue(setupDraft.checkFrequency);
-        paintSetup(true);
-      }
-      if (action === 'later') closeSetup();
-      if (action === 'back') { setupDraft = null; paintSetup(false); }
-      if (action === 'save') void savePreferences({ ...setupDraft, setupAnswered: true }, true);
-    });
-    doc.body.append(setup);
-    setup.showModal();
-    paintSetup(false);
-    paint();
+    setup.querySelectorAll('button').forEach(control => { control.disabled = !!saving; });
+    setText(setup.querySelector('[data-ota-setup-error]'), saveError ? t('ota.saveFailed') : '');
   }
 
   function paint() {
     if (state) {
       flow = selectFlow(state, request, flow);
       if (request) request = flow?.until ? flow : null;
-      if (state.updateSettings?.setupAnswered === true) setupLater = false;
     }
     paintPanel();
     paintBanner();
-    if (!doc.hidden && route() === '' && !setup && !setupLater && !updateNotice && !rollbackNotice
-      && flow?.phase !== 'installing' && state?.updateSettings?.setupAnswered === false) openSetup();
+    paintSetup();
     void claimStaleNotice();
     void syncSafety().catch(() => {});
   }
@@ -670,14 +695,14 @@ function mount(ota) {
       throw new Error('OTA readiness was not accepted');
     }
     launch = info;
-    if (typeof info.updateSettings?.waitForUpdates === 'boolean' && info.updateSettings.waitForUpdates !== settings.waitForUpdates) {
-      await call('setUpdateSettings', { waitForUpdates: settings.waitForUpdates }).catch(() => {});
-    }
-    new window.MutationObserver(syncTheme).observe(html, { attributes: true, attributeFilter: ['data-theme', 'lang'] });
+    new window.MutationObserver(syncTheme).observe(html, { attributes: true, attributeFilter: ['data-theme', 'lang', 'style'] });
     syncTheme();
     window.addEventListener('hashchange', () => {
-      if (setup && route() !== setupRoute && !saving) closeSetup();
-      else paint();
+      if (route() !== 'settings') {
+        openPanel = false;
+        finishConfiguration();
+      }
+      paint();
     });
     doc.addEventListener('visibilitychange', () => { if (!doc.hidden) void refresh(); });
     void refresh();

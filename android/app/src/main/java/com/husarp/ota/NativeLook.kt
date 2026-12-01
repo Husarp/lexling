@@ -17,6 +17,8 @@ import kotlin.math.roundToInt
 
 internal object NativeLook {
     private const val LIGHT = "light"
+    private const val ACCENT = "accent"
+    private val accentHex = Regex("#[0-9a-fA-F]{6}")
     val accent = Color.rgb(219, 81, 38)
     val updateBlue = 0xFF65A9FF.toInt()
     val danger = Color.rgb(192, 57, 43)
@@ -30,9 +32,12 @@ internal object NativeLook {
 
     fun light(context: Context) = prefs(context).getBoolean(LIGHT, false)
 
-    fun saveAppearance(context: Context, light: Boolean, language: String?) {
+    fun accent(context: Context) = prefs(context).getInt(ACCENT, accent)
+
+    fun saveAppearance(context: Context, light: Boolean, language: String?, accent: String?) {
         prefs(context).edit().putBoolean(LIGHT, light).apply {
             NativeStrings.supported(language)?.let { putString(NativeStrings.LANG, it) }
+            if (accent != null && accentHex.matches(accent)) putInt(ACCENT, Color.parseColor(accent))
         }.apply()
     }
 
@@ -44,13 +49,13 @@ internal object NativeLook {
     fun noticeColor(context: Context) = if (light(context)) 0xFF215B9A.toInt() else updateBlue
     fun noticeOutline(context: Context) = if (light(context)) 0xFFC6D6E9.toInt() else 0xFF2A3C52.toInt()
 
-    fun noticeMark(context: Context, symbol: String) = TextView(context).apply {
+    fun noticeMark(context: Context, symbol: String, color: Int = noticeColor(context)) = TextView(context).apply {
         text = symbol
         textSize = 17f
         typeface = Typeface.DEFAULT_BOLD
         gravity = android.view.Gravity.CENTER
-        setTextColor(noticeColor(context))
-        background = surface(context, (noticeColor(context) and 0xFFFFFF) or 0x20000000).apply {
+        setTextColor(color)
+        background = surface(context, (color and 0xFFFFFF) or 0x20000000).apply {
             cornerRadius = context.dp(8).toFloat()
         }
         importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO

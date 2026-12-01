@@ -1,4 +1,4 @@
-const LABELS = '.btn, .seg button, .chip, .topbar .mode-tag';
+const LABELS = '.btn, .seg button, .chip, .topbar .mode-tag, .topbar .game-menu';
 export const BUTTON_SCALES = [1, 1.15, 1.3, 1.5, 1.75];
 export const TEXT_SCALES = [.85, .9, 1, 1.15, 1.3, 1.5];
 let range;
@@ -26,7 +26,9 @@ function fitLabels(root) {
 
 function fitsScreen(screen, viewport) {
   if (screen.scrollWidth > screen.clientWidth + 1) return false;
-  if (screen.matches('[data-screen=menu]')) return screen.scrollHeight <= viewport.clientHeight;
+  if (screen.matches('[data-screen=menu]') || screen.matches('[data-screen=tiles].fit')) {
+    return screen.scrollHeight <= viewport.clientHeight;
+  }
   if (screen.matches('.fit, [data-screen=games]')) {
     return screen.scrollHeight <= viewport.clientHeight + 1;
   }
@@ -50,7 +52,9 @@ function sizeMenu(style, fits, low, high) {
 function fitScope(scope, fits) {
   const style = scope.style;
   const menu = scope.matches('[data-screen=menu]');
+  const tiles = scope.matches('[data-screen=tiles].fit');
   if (menu) style.removeProperty('--menu-scale');
+  if (tiles) scope.classList.remove('compact-tiles');
   style.removeProperty('--spacing');
   style.removeProperty('--button-scale');
   style.removeProperty('--text-scale');
@@ -70,6 +74,7 @@ function fitScope(scope, fits) {
   // else still needs more room, let the safe viewport (or dialog) scroll too.
   if (fitsWithLabels()) return;
   style.setProperty('--spacing', '.6');
+  if (tiles) scope.classList.add('compact-tiles');
   if (fitsWithLabels()) return;
   for (const scale of [...BUTTON_SCALES].reverse().filter(scale => scale < buttonScale)) {
     style.setProperty('--button-scale', scale);
@@ -87,6 +92,7 @@ export function fitAll(root = document.getElementById('root')) {
   const screen = root.firstElementChild;
   if (root.clientWidth && screen?.matches('.app')) {
     fitScope(screen, () => fitsScreen(screen, root));
+    if (screen.matches('[data-screen=tiles].fit')) screen.dispatchEvent(new Event('lexling:fit'));
     const pop = screen.querySelector('.cn-pop');
     if (pop) {
       const room = pop.parentElement.getBoundingClientRect().top - root.getBoundingClientRect().top;

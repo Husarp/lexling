@@ -1,5 +1,5 @@
 // Tiles - the rules, with no screen attached (PLAN.md M13). A game of letter tiles on a board for
-// 2-5 players, people or the computer, in the manner of the classic crossword board game: the boards, the letter
+// 2-10 players, people or the computer, in the manner of the classic crossword board game: the boards, the letter
 // sets, the bag and racks, checking and scoring a move, exchanging, passing, challenges, the clock and the end
 // of the game. Finding moves (the computer, hints, the look-back) is tiles-moves.js; the word list lives in a
 // word graph (dawg.js). "Scrabble" is a trademark - the game never uses the name.
@@ -87,6 +87,31 @@ export const BOARDS = {
     '.D...t...D.',
     'T..d...d..T',
   ],
+  // Big: 21 × 21 (Klasyczna), for a double bag and up to ten players.
+  // 8 T, 25 D, 16 t, 32 d.
+  big: [
+    'T...d.....T.....d...T',
+    '.D.....t.....t.....D.',
+    '..D......d.d......D..',
+    '...D.............D...',
+    'd...D...d...d...D...d',
+    '.....D....t....D.....',
+    '......D...d...D......',
+    '.t.................t.',
+    '....d...t...t...d....',
+    '..d......d.d......d..',
+    'T....td...D...dt....T',
+    '..d......d.d......d..',
+    '....d...t...t...d....',
+    '.t.................t.',
+    '......D...d...D......',
+    '.....D....t....D.....',
+    'd...D...d...d...D...d',
+    '...D.............D...',
+    '..D......d.d......D..',
+    '.D.....t.....t.....D.',
+    'T...d.....T.....d...T',
+  ],
 };
 export const sizeOf = board => BOARDS[board].length;
 export const centre = board => { const n = sizeOf(board); return (n * n - 1) / 2; };
@@ -124,12 +149,13 @@ const QUICK = {
   pl: 'a5 e4 i4 o3 n3 z2 r2 s2 w2 c2 d2 k2 l1 m2 p2 t2 y2 b1 g1 h1 j1 ł1 u1 ą1 ę1 ś1 ż1',
   en: 'a5 e6 i4 o4 u2 n3 r3 s3 t3 l2 d2 g1 b1 c1 m1 p1 f1 h1 w1 y1 k1 j1 x1',
 };
+const BAG_MULTIPLIER = { big: 2 };
 // Every tile a game on `board` starts with, unshuffled.
 export function fullBag(lang, board = 'classic') {
-  const quick = board === 'quick', bag = [];
+  const quick = board === 'quick', factor = BAG_MULTIPLIER[board] || 1, bag = [];
   const counts = quick ? Object.fromEntries(QUICK[lang].split(' ').map(x => [x[0], +x.slice(1)])) : letterSet(lang).counts;
-  for (const [ch, k] of Object.entries(counts)) for (let i = 0; i < k; i++) bag.push(ch);
-  for (let i = 0; i < (quick ? 1 : BLANKS); i++) bag.push(BLANK);
+  for (const [ch, k] of Object.entries(counts)) for (let i = 0; i < k * factor; i++) bag.push(ch);
+  for (let i = 0; i < (quick ? 1 : BLANKS * factor); i++) bag.push(BLANK);
   return bag;
 }
 
@@ -137,6 +163,7 @@ export function fullBag(lang, board = 'classic') {
 // for word games in Polish (3.2 million words and forms, CC BY 4.0) and ENABLE in English (168 000, public
 // domain), 2 to 15 letters, minus slurs and vulgar words. The same promise to every caller.
 const graphs = {};
+export const MAX_WORD = 15;
 export const wordList = rules => rules?.dictionary === 'familiar' ? 'familiar' : 'full';
 export function loadTileWords(lang, rules) {
   const list = wordList(rules), key = `${lang}/${list}`;
@@ -145,11 +172,11 @@ export function loadTileWords(lang, rules) {
 }
 
 // "Check a word" (owner, 2026-09-25: any time, just to see whether a word is allowed): { word, ok, why } -
-// `why` = 'short' (under 2 letters), 'long' (over 15: no board holds it), 'letters' (a letter with no tile,
+// `why` = 'short' (under 2 letters), 'long' (over the dictionary limit), 'letters' (a letter with no tile,
 // such as q, v, x in Polish) or 'unknown'. Capitals and spaces around the word do not matter.
 export function checkWord(dict, lang, text) {
   const word = text.trim().toLowerCase(), chars = [...word], { values } = letterSet(lang);
-  const why = chars.length < 2 ? 'short' : chars.length > 15 ? 'long' : !chars.every(ch => values[ch]) ? 'letters'
+  const why = chars.length < 2 ? 'short' : chars.length > MAX_WORD ? 'long' : !chars.every(ch => values[ch]) ? 'letters'
     : !has(dict, word) ? 'unknown' : null;
   return { word, ok: !why, why };
 }
@@ -181,7 +208,7 @@ const OVERTIME = 10;
 
 // ── A game ───────────────────────────────────────────────────────────────────────────────────────
 // Plain data, so a save is the state itself: `players[p]` = { name, cpu } (`cpu` = the computer's level, or
-// null for a person - 2 to 5 of them, any mix: owner, 2026-09-25), `cells` holds null or { ch, blank, by } per
+// null for a person), `cells` holds null or { ch, blank, by } per
 // square (r * size + c) - `by` = the player who put it there, for the frames in each player's colour that the
 // owner can switch on in a game, `bag` is drawn from the end, `racks[p]` / `scores[p]` / `hints[p]` / `clock[p]`
 // (ms used) per player, `zeros` counts turns in a row that scored nothing, `moves` is the history as it is
@@ -189,7 +216,8 @@ const OVERTIME = 10;
 // `words` the tag of the word list (dawg.js), `seed` the game's own random numbers, `start` what it began with.
 // A placement is a list of { r, c, ch, blank }: `blank` true = a blank tile showing `ch`.
 const PLAYERS_MIN = 2;
-export const PLAYERS_MAX = 5;
+export const PLAYERS_MAX = 10;
+export const boardPlayerLimit = board => board === 'big' ? PLAYERS_MAX : 5;
 
 // The owner's plan: an engine with a seed, so the same seed and the same actions always make the same game -
 // for the look-back after a game, and one day for games between devices, which must draw the same tiles. One
@@ -209,7 +237,8 @@ const draw = (bag, rack) => { const b = [...bag], r = [...rack]; while (r.length
 
 // `first`: who starts - drawn from the seed when not given (the real game draws tiles for it).
 export function newGame({ lang, board = 'classic', players, first, seed = Math.floor(Math.random() * 2 ** 32), words = 0, rules = {} }) {
-  if (players.length < PLAYERS_MIN || players.length > PLAYERS_MAX) throw new Error(`${players.length} players: 2 to 5 play`);
+  const max = boardPlayerLimit(board);
+  if (players.length < PLAYERS_MIN || players.length > max) throw new Error(`${players.length} players: 2 to ${max} play on ${board}`);
   rules = { ...rules, wordsVote: rules.wordsVote === true && rules.check !== 'challenge' && players.filter(p => !p.cpu).length > 1 };
   let { list: bag, seed: s } = shuffle(fullBag(lang, board), seed);
   const racks = [];
@@ -322,6 +351,7 @@ export function checkMove(state, placed, isWord) {
   const error = placementError(state, placed);
   if (error) return { error };
   const made = wordsMade(state, placed);
+  if (made.words.some(x => x.w.length > MAX_WORD)) return { error: 'long' };
   const bad = made.words.map(x => x.w).filter(w => !isWord(w) && !state.moves.some(m => m.kind === 'play' && m.approved?.includes(w)));
   return bad.length ? { error: 'word', bad: [...new Set(bad)] } : made;
 }
@@ -367,13 +397,13 @@ export function apply(state, action, isWord) {
   if (ms) s = { ...s, clock: s.clock.map((t, p) => p === s.turn ? t + ms : t) };
   s = { ...s, log: [...s.log, action] };
   const after = action.type === 'place' ? place(s, action.placed, isWord, action.hint, s.rules?.veto ? vetoVoters(s) : [])
-    : action.type === 'vote' ? closes ? closeVote(s, isWord) : s
-    : action.type === 'voteEnd' ? closeVote(s, isWord)
+    : action.type === 'vote' ? closes ? closeVote(s) : s
+    : action.type === 'voteEnd' ? closeVote(s)
     : action.type === 'exchange' ? swap(s, action.tiles)
     : action.type === 'pass' ? scoreless(s, { p: s.turn, kind: 'pass', ...(action.away ? { away: true } : {}) })
     : action.type === 'timeout' ? scoreless(s.vote ? { ...s, vote: null } : s, { p: s.turn, kind: 'timeout' })
     : action.type === 'challenge' ? challenge(s, isWord)
-    : action.type === 'resign' ? quitVote(s, action.p ?? s.turn, action.removed, isWord)
+    : action.type === 'resign' ? quitVote(s, action.p ?? s.turn, action.removed)
     : action.type === 'end' ? finish(s, 'ended')
     : action.type === 'shuffle' ? reshuffle(s, action.seed)
     : action.type === 'hint' ? tookHint(s, action)
@@ -437,8 +467,7 @@ function place(state, placed, isWord, hint, voters = []) {
   const out = placed.length === state.racks[p].length && !state.bag.length;
   // with challenges on, only the placement is checked now - the words wait for the next player
   const challenged = state.rules?.check === 'challenge' && !out;
-  const error = placementError(state, placed);
-  const made = error ? { error } : challenged ? wordsMade(state, placed) : checkMove(state, placed, isWord);
+  const made = checkMove(state, placed, challenged ? () => true : isWord);
   const approval = made.error === 'word' && canApprove(state) && !hint;
   if (approval) { voters = vetoVoters(state); Object.assign(made, wordsMade(state, placed)); }
   if (made.error && !approval) throw new Error('not a legal move: ' + made.error);
@@ -460,21 +489,22 @@ function place(state, placed, isWord, hint, voters = []) {
 }
 
 // Voting is an extra check; a veto returns the same rack and the same turn (owner, 2026-11-14).
-function closeVote(state, isWord) {
+function closeVote(state) {
   const { p, placed, hint, words, score, voters, votes, approval } = state.vote;
   const vetoes = voters.filter(q => votes[q] === true).length, s = { ...state, vote: null };
+  // The proposal was checked when it opened, possibly before a dictionary update.
   if (approval) {
     if (!voters.length || vetoes < vetoNeed(voters.length, state.rules?.approvalNeed))
       return { ...s, moves: [...s.moves, { p, kind: 'vetoed', placed, words, score, approval }] };
-    const after = place(s, placed, w => approval.includes(w) || isWord(w), hint);
+    const after = place(s, placed, () => true, hint);
     return { ...after, moves: after.moves.map((m, i) => i === s.moves.length ? { ...m, approved: approval } : m) };
   }
   return voters.length && vetoes >= vetoNeed(voters.length, state.rules?.vetoNeed)
     ? { ...s, moves: [...s.moves, { p, kind: 'vetoed', placed, words, score, vetoes, voters: voters.length }] }
-    : place(s, placed, isWord, hint);
+    : place(s, placed, () => true, hint);
 }
 
-function quitVote(state, p, removed, isWord) {
+function quitVote(state, p, removed) {
   let s = quit(state, p, removed);
   if (!state.vote || s.over) return s;
   if (p === state.vote.p) return { ...s, vote: null };
@@ -482,7 +512,7 @@ function quitVote(state, p, removed, isWord) {
   const voters = state.vote.voters.filter(q => q !== p), votes = { ...state.vote.votes };
   delete votes[p];
   s = { ...s, vote: { ...state.vote, voters, votes } };
-  return voteCertain(s) ? closeVote(s, isWord) : s;
+  return voteCertain(s) ? closeVote(s) : s;
 }
 
 function swap(state, tiles) {
@@ -547,14 +577,34 @@ function finish(state, reason, out = -1, resigned = -1) {
     over: { reason, adjust, late, winner: top.length === 1 ? top[0] : -1, by: reason === 'resign' ? resigned : out } };
 }
 
-// The game rebuilt from its start, one action at a time: [the first state, the state after each action] - for
-// the look-back after a game (tiles-moves.js). Throws if the log does not replay (a changed word list can make
-// an old move unplayable: `words` tells which list checked it).
-export function replay(state, isWord) {
+// Read the word verdict from the recorded outcome for this action. The same word can have
+// different verdicts on different turns if the game continued across a dictionary update.
+function rejectedInHistory(state, before, action, at) {
+  const i = before.moves.length;
+  if (action.type === 'challenge') return state.moves[i - 1]?.bad ?? [];
+  if (action.type !== 'place') return [];
+  if (state.vote?.at === at) return state.vote.approval ?? [];
+  // A voter may have resigned before the placement was settled.
+  let next = i;
+  while (state.moves[next]?.kind === 'resign') next++;
+  const move = state.moves[next];
+  if (move?.p === before.turn && JSON.stringify(move.placed) === JSON.stringify(action.placed))
+    return move.approved ?? move.approval ?? [];
+  // With approval as the only vote rule, a proposal interrupted before it made history
+  // must have asked to allow unknown words.
+  return canApprove(before) && !before.rules.veto ? wordsMade(before, action.placed).words.map(w => w.w) : [];
+}
+
+// The game rebuilt from its start, one action at a time, for Undo and the end review.
+export function replay(state, isWord, recordedWords = false) {
   let s = newGame({ lang: state.lang, board: state.board, players: state.players, first: state.start.first,
     seed: state.start.seed, words: state.words, rules: state.rules });
   const out = [s];
-  for (const a of state.log) out.push(s = apply(s, a, isWord));
+  state.log.forEach((action, at) => {
+    const bad = recordedWords ? rejectedInHistory(state, s, action, at) : null;
+    out.push(s = apply(s, action, bad ? w => !bad.includes(w) : isWord));
+  });
+  if (recordedWords && JSON.stringify(s.moves) !== JSON.stringify(state.moves)) throw new Error('the recorded moves did not replay');
   return out;
 }
 
@@ -579,9 +629,14 @@ export function replayBoard(state, moves, at) {
 // back to the last turn a person took, before it - their move and every move after it come off - or null when there
 // is none. The bag is then shuffled again from `seed` (owner: "the draws will be random"), so the next tiles are not
 // the ones that came before; the shuffle is an action of its own, so the game still replays. Hints stay counted.
-export function undo(state, isWord, seed = Math.floor(Math.random() * 2 ** 32)) {
+export function undo(state, isWord, seed = Math.floor(Math.random() * 2 ** 32), recordedWords = false) {
   if (state.over) return null;
-  const states = replay(state, isWord);
+  let states;
+  try { states = replay(state, isWord, recordedWords); }
+  catch (error) {
+    if (recordedWords) return null;
+    throw error;
+  }
   for (let i = state.log.length - 1; i >= 0; i--) {
     const before = states[i];
     if (['shuffle', 'hint'].includes(state.log[i].type) || before.players[before.turn].cpu) continue;

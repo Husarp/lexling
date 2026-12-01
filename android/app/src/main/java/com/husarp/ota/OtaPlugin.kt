@@ -11,7 +11,7 @@ class OtaPlugin : Plugin() {
     override fun handleOnDestroy() { updater.eventListeners.remove(eventSink) }
     @PluginMethod fun setUiTheme(call: PluginCall) {
         activity.runOnUiThread {
-            (activity as MainActivity).setUiTheme(call.getString("theme") == "light", call.getString("lang"))
+            (activity as MainActivity).setUiTheme(call.getString("theme") == "light", call.getString("lang"), call.getString("accent"))
             call.resolve()
         }
     }

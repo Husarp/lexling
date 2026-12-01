@@ -13,9 +13,12 @@ class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context,
         val updater = app.updater
         val start = System.nanoTime()
         return try {
-            val hours = updater.updateSettings().periodicHours
-            updater.engine.log.add("WorkManager started: every $hours hours; no trial start")
-            updater.check()?.get()
+            val check = synchronized(updater) {
+                val hours = updater.updateSettings().periodicHours ?: return Result.success()
+                updater.engine.log.add("WorkManager started: every $hours hours; no trial start")
+                updater.check()
+            }
+            check?.get()
             ShellUpdatedNotification.postWorkerOffers(applicationContext, updater)
             updater.engine.log.add("WorkManager finished", (System.nanoTime() - start) / 1_000_000)
             if (updater.lastCheckSucceeded && updater.shell.lastCheckSucceeded) Result.success() else Result.retry()
@@ -26,7 +29,9 @@ class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context,
     }
 
     companion object {
-        fun schedule(context: Context) {
+        private const val PERIODIC_WORK = "ota-6h"
+
+        @Synchronized fun schedule(context: Context) {
             val updater = (context.applicationContext as OtaApplication).updater
             try {
                 val manager = WorkManager.getInstance(context)
@@ -35,8 +40,12 @@ class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context,
                     manager.cancelUniqueWork(name)
                 }
                 val hours = updater.updateSettings().periodicHours
+                if (hours == null) {
+                    manager.cancelUniqueWork(PERIODIC_WORK)
+                    return
+                }
                 // Download policy applies its own limits. Metadata checks can use any connection.
-                manager.enqueueUniquePeriodicWork("ota-6h", ExistingPeriodicWorkPolicy.UPDATE,
+                manager.enqueueUniquePeriodicWork(PERIODIC_WORK, ExistingPeriodicWorkPolicy.UPDATE,
                     PeriodicWorkRequestBuilder<UpdateWorker>(hours, TimeUnit.HOURS)
                         .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                         .build())

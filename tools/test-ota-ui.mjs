@@ -11,7 +11,7 @@ const update = '9.1.0', appUpdate = '9.2.0';
 const readyWeb = { version: update }, readyApp = { version: appUpdate, versionCode: 9200 };
 const available = { ...readyWeb, size: 1048576 };
 const base = { token: 'launch-token', webVersion: VERSION, shellVersion: VERSION, shellApi: 1, runningShellVersionCode: 7201 };
-const prefs = { ...defaults, setupAnswered: true, url: 'https://example.com/updates.json' };
+const prefs = { ...defaults, checkFrequency: '6h', setupAnswered: true, url: 'https://example.com/updates.json' };
 const summary = items => items.map(({ channel, phase, version }) => [channel, phase, version]);
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const pending = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
@@ -21,6 +21,9 @@ async function boot({ platform = 'android', hasOta = true, snapshot = {}, hash =
   const { window } = new JSDOM('<html lang="en" data-theme="dark"><body><main id="root"></main><section id="support"></section><section data-ota-versions></section></body></html>', {
     pretendToBeVisual: true, url: 'https://localhost/' + hash,
   });
+  // jsdom does not implement the dialog methods.
+  window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+  window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   activeWindow = globalThis.window = window;
   globalThis.document = window.document;
   globalThis.localStorage = window.localStorage;
@@ -35,8 +38,6 @@ async function boot({ platform = 'android', hasOta = true, snapshot = {}, hash =
   const log = [], callbacks = new Map(), frames = [], timers = [], intervals = [];
   let fetched = 0;
   globalThis.fetch = async () => { fetched++; return { ok: true, json: async () => ({ tag_name: update, counts: { pl: 10, en: 10 } }) }; };
-  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
-  window.HTMLDialogElement.prototype.close = function () { this.open = false; };
   window.requestAnimationFrame = callback => { frames.push(callback); };
   const schedule = window.setTimeout.bind(window);
   window.setTimeout = (callback, ms) => ms === 15000 ? (timers.push(callback), null) : schedule(callback, ms);
@@ -440,8 +441,8 @@ test('web flow preserves progress DOM, uses downloadOnly and holds Installing th
 test('APK offers use native APK methods and a web update explains its app requirement', async () => {
   const game = await boot({ snapshot: { available: { ...available, needsShell: true } } });
   await game.ready();
-  assert.equal(game.get('.ota-banner strong').textContent, 'Android app update required');
-  assert.match(game.get('.ota-banner').textContent, /Update the Android app before installing Lexling 9\.1\.0/);
+  assert.equal(game.get('.ota-banner strong').textContent, 'App update required');
+  assert.equal(game.get('[data-ota-note]').textContent, 'This update needs a newer version of the app. Both download together.');
   assert.equal(game.get('.ota-banner [data-ota-action=offer]'), null);
   game.state.shellAvailable = { ...readyApp, size: 20480000 };
   await game.emit();
@@ -484,7 +485,7 @@ test('an older shell checking for updates does not replace a waiting APK with pr
   assert.equal(game.get('[data-ota-needs-app]').textContent, '');
   Object.assign(game.state, { busy: false, status: 'Ready' });
   await game.emit();
-  assert.equal(game.get('.ota-banner strong').textContent, 'Android app update required');
+  assert.equal(game.get('.ota-banner strong').textContent, 'App update required');
 });
 
 test('language labels follow the UI while the chooser keeps self-names', async () => {
@@ -631,13 +632,16 @@ test('Settings renders native fields and sends partials without losing an in-fli
   const host = game.get('#root');
   game.renderSettings();
   const get = selector => game.get('.ota-settings ' + selector);
-  assert.deepEqual([...host.querySelector('.ota-actions').children].map(control => control.textContent), ['Install & restart', 'Check']);
-  assert.ok(get('[data-ota-action=github] svg'));
+  assert.equal(get('[data-ota-action=offer]').textContent, 'Install & restart');
+  assert.equal(get('.ota-check-state [data-ota-action=check]').textContent, 'Check now');
+  assert.deepEqual([...host.querySelector('.ota-links').children].map(control => control.textContent), ['What’s new', 'GitHub releases']);
   assert.equal(get('[data-ota-address]'), null);
   assert.equal(host.querySelectorAll('.toggle').length, 5);
   assert.equal(get('[data-ota-field=updateNotifications]').hidden, false);
   assert.deepEqual([...host.querySelectorAll('h3')].map(heading => heading.textContent),
-    ['Automatic updates', 'Downloads and checks']);
+    ['Automatic updates', 'Notifications and new releases', 'Download limits']);
+  assert.equal(host.querySelector('select'), get('[data-ota-field=checkFrequency] select'));
+  assert.equal(host.querySelectorAll('.ota-limits select').length, 2);
   assert.equal(host.querySelectorAll('select').length, 3);
   assert.equal(get('[data-ota-field=wifiLimitMb] option[value="20"]').textContent, '20 MB');
   assert.ok(game.get('#support [data-ota-action=logs]'));
@@ -676,75 +680,165 @@ test('the delay switch defaults on and saves to localStorage and the OTA bridge'
   store.settings.waitForUpdates = true;
 });
 
-test('setup makes interruption unsafe, Recommended saves defaults, and reset asks again', async () => {
-  const game = await boot({ snapshot: { updateSettings: { ...prefs, setupAnswered: false, mobileLimitMb: 0 } } });
-  await game.ready();
-  const title = game.get('dialog h2');
-  assert.equal(title.textContent, 'How should updates work?');
-  assert.equal(game.window.document.activeElement, title);
-  assert.ok(game.get('dialog [data-ota-action=recommended]').classList.contains('btn-selected'));
-  assert.deepEqual(game.calls('setSafeToInterrupt'), [[{ safe: false }]]);
-  game.click('dialog [data-ota-action=recommended]');
-  await flush();
-  assert.deepEqual(game.calls('setUpdateSettings'), [[{ ...defaults, setupAnswered: true }]]);
-  assert.equal(game.get('dialog'), null);
-  assert.deepEqual(game.calls('setSafeToInterrupt').at(-1), [{ safe: true }]);
-  game.state.updateSettings.setupAnswered = false;
-  await game.emit();
-  assert.ok(game.get('dialog[open]'));
-});
-
-test('Later leaves setup unanswered and Customize keeps its draft through a snapshot refresh', async () => {
-  const game = await boot({ snapshot: { updateSettings: { ...prefs, setupAnswered: false } } });
-  await game.ready();
-  game.click('dialog [data-ota-action=later]');
-  await game.emit();
-  assert.equal(game.calls('setUpdateSettings').length, 0);
-  assert.equal(game.get('dialog'), null);
-  await game.navigate('#/settings');
-  await game.navigate('#/');
-  assert.equal(game.get('dialog'), null);
-  await game.navigate('#/settings');
+test('Settings adds When Lexling opens after the shell advertises it', async () => {
+  const game = await boot({ hash: '#/settings', snapshot: {
+    updateSettings: { ...prefs, checkFrequencies: ['open', '1h', '6h', '24h'] },
+  } });
   game.renderSettings();
-  assert.equal(game.get('[data-ota-field=updateNotifications]').hidden, true);
-  game.click('.ota-settings [data-ota-action=setup]');
-  game.click('dialog [data-ota-action=customize]');
-  const frequency = game.get('dialog [data-ota-field=checkFrequency] select');
-  frequency.value = '24h';
-  frequency.dispatchEvent(new game.window.Event('change', { bubbles: true }));
-  await game.emit('updateSettingsChanged');
-  assert.equal(frequency.value, '24h');
-  game.click('dialog [data-ota-action=save]');
+  const select = game.get('[data-ota-field=checkFrequency] select');
+  const options = () => [...select.options].map(option => option.value);
+  assert.deepEqual(options(), ['1h', '6h', '24h']);
+  await game.ready();
+  assert.deepEqual(options(), ['open', '1h', '6h', '24h']);
+  assert.equal(select.options[0].textContent, 'When Lexling opens');
+  assert.equal(select.value, '6h');
+  select.value = 'open';
+  select.dispatchEvent(new game.window.Event('change', { bubbles: true }));
   await flush();
-  assert.deepEqual(game.calls('setUpdateSettings'), [[{ ...defaults, checkFrequency: '24h', setupAnswered: true }]]);
+  assert.deepEqual(game.calls('setUpdateSettings'), [[{ checkFrequency: 'open' }]]);
+  setLang('pl');
+  game.renderSettings();
+  const pl = game.get('[data-ota-field=checkFrequency] select');
+  assert.deepEqual([...pl.options].map(option => option.textContent),
+    ['Przy otwarciu Lexlinga', 'Także co 1 h', 'Także co 6 h', 'Także co 24 h']);
+  assert.equal(game.get('[data-ota-field=waitForUpdates] strong').textContent, 'Czekaj na sprawdzone wersje (2 h)');
+  assert.equal(game.get('.ota-check-state [data-ota-action=check]').textContent, 'Sprawdź teraz');
+});
+
+test('3A waits for the language chooser and the end of a game, then only Recommended saves the defaults', async () => {
+  const updateSettings = { ...prefs, checkFrequency: '24h', smallFixes: false, setupAnswered: false,
+    checkFrequencies: ['open', '1h', '6h', '24h'] };
+  const game = await boot({ hash: '#/game', snapshot: { updateSettings } });
+  store.settings.waitForUpdates = false;
+  try {
+    await game.ready();
+    assert.equal(game.get('dialog'), null);
+    assert.deepEqual(game.calls('setUpdateSettings'), []);
+    assert.deepEqual(game.calls('setSafeToInterrupt'), [[{ safe: false }]]);
+
+    const language = game.window.document.createElement('dialog');
+    game.window.document.body.append(language);
+    language.showModal();
+    await game.navigate('#/');
+    assert.equal(game.get('.ota-setup'), null);
+    language.close();
+    language.remove();
+    setLang('pl');
+    await game.emit();
+    const dialog = game.get('.ota-setup[open]');
+    assert.equal(dialog.querySelector('h2').textContent, 'Aktualizacje');
+    assert.match(dialog.textContent, /Lexling sprawdza aktualizacje przy otwarciu/);
+    assert.deepEqual([...dialog.querySelectorAll('button')].map(button => button.textContent), ['Zalecane', 'Ustaw']);
+    assert.equal(dialog.dispatchEvent(new game.window.Event('cancel', { cancelable: true })), false);
+    assert.deepEqual(game.calls('setUpdateSettings'), []);
+    game.click('[data-ota-action=recommended]');
+    await flush();
+    assert.deepEqual(game.calls('setUpdateSettings'), [[{ ...defaults, waitForUpdates: false, setupAnswered: true }]]);
+    assert.equal(game.state.updateSettings.checkFrequency, 'open');
+    await game.emit();
+    assert.equal(game.get('dialog'), null);
+  } finally { store.settings.waitForUpdates = true; }
+});
+
+test('older shells omit unsupported OTA settings and Recommended uses a supported frequency', async () => {
+  const { waitForUpdates, ...olderSettings } = prefs;
+  const game = await boot({ snapshot: { updateSettings: { ...olderSettings, setupAnswered: false } } });
+  await game.ready();
+  game.click('[data-ota-action=recommended]');
+  await flush();
+  const { waitForUpdates: delay, ...recommended } = defaults;
+  assert.deepEqual(game.calls('setUpdateSettings'), [[{ ...recommended, checkFrequency: '6h', setupAnswered: true }]]);
+  game.renderSettings();
+  assert.equal(game.get('[data-ota-field=waitForUpdates]').hidden, true);
+  assert.equal(game.get('[data-ota-group=notifications]').hidden, true);
+  assert.equal(game.get('[data-ota-field=checkFrequency] option[value=open]'), null);
   assert.equal(game.get('dialog'), null);
 });
 
-test('an unanswered setup returns on the next app launch after Later', async () => {
-  const updateSettings = { ...prefs, setupAnswered: false };
-  const first = await boot({ snapshot: { updateSettings, available } });
-  await first.ready();
-  first.click('dialog [data-ota-action=later]');
-  await first.emit();
-  assert.equal(first.get('dialog'), null);
-  assert.equal(first.get('.ota-banner [data-ota-action=offer]').textContent, 'Download update');
-  assert.equal(first.calls('download').length, 0);
-  assert.equal(first.calls('downloadShell').length, 0);
-  first.window.close();
-  const next = await boot({ snapshot: { updateSettings, token: 'next-launch' } });
-  await next.ready();
-  assert.equal(next.get('dialog[open] h2').textContent, 'How should updates work?');
+test('answered policies skip setup and keep their settings', async () => {
+  const updateSettings = { ...prefs, smallFixes: false, mobileLimitMb: 0, updateNotifications: false, waitForUpdates: false };
+  const game = await boot({ snapshot: { updateSettings } });
+  await game.ready();
+  assert.deepEqual(game.calls('setUpdateSettings'), []);
+  assert.deepEqual(game.state.updateSettings, updateSettings);
+  assert.equal(game.get('dialog'), null);
 });
 
-test('effective theme and language are forwarded after readiness and on change', async () => {
+for (const completion of ['editing a preference', 'collapsing Updates', 'leaving Settings']) {
+  test('Configure opens Updates and completes setup only after ' + completion, async () => {
+    const updateSettings = { ...prefs, smallFixes: false, setupAnswered: false };
+    const game = await boot({ snapshot: { updateSettings } });
+    await game.ready();
+    game.click('[data-ota-action=configure]');
+    await flush();
+    assert.equal(game.window.location.hash, '#/settings');
+    assert.equal(game.get('dialog'), null);
+    const root = game.get('#root');
+    const section = game.window.document.createElement('details');
+    let scrolled = false;
+    section.scrollIntoView = () => { scrolled = true; };
+    root.before(section);
+    section.append(root);
+    game.renderSettings();
+    assert.equal(section.open, true);
+    await game.frame();
+    assert.equal(scrolled, true);
+    assert.deepEqual(game.calls('setUpdateSettings'), []);
+    assert.equal(game.state.updateSettings.setupAnswered, false);
+
+    if (completion === 'editing a preference') {
+      game.click('[data-ota-field=majorUpdates] button');
+    } else if (completion === 'collapsing Updates') {
+      section.open = false;
+      section.dispatchEvent(new game.window.Event('toggle'));
+    } else {
+      await game.navigate('#/');
+    }
+    await flush();
+    const patch = completion === 'editing a preference' ? { majorUpdates: true, setupAnswered: true } : { setupAnswered: true };
+    assert.deepEqual(game.calls('setUpdateSettings'), [[patch]]);
+    assert.deepEqual(game.state.updateSettings, { ...updateSettings, ...patch });
+    await game.navigate('#/');
+    assert.deepEqual(game.calls('setUpdateSettings'), [[patch]]);
+    assert.equal(game.get('dialog'), null);
+  });
+}
+
+test('a failed Recommended save leaves the choices open and allows a retry', async () => {
+  const updateSettings = { ...prefs, setupAnswered: false };
+  let fail = true;
+  const game = await boot({ snapshot: { updateSettings }, overrides: {
+    setUpdateSettings: patch => {
+      if (fail) throw new Error('disk full');
+      return (game.state.updateSettings = { ...game.state.updateSettings, ...patch });
+    },
+  } });
+  await game.ready();
+  game.click('[data-ota-action=recommended]');
+  await flush();
+  assert.equal(game.state.updateSettings.setupAnswered, false);
+  assert.ok(game.get('dialog[open] [data-ota-setup-error]').textContent);
+  assert.equal(game.get('[data-ota-action=configure]').disabled, false);
+  fail = false;
+  game.click('[data-ota-action=recommended]');
+  await flush();
+  assert.equal(game.state.updateSettings.setupAnswered, true);
+  assert.equal(game.get('dialog'), null);
+});
+
+test('effective theme, language and accent are forwarded after readiness and on change', async () => {
   const game = await boot({ snapshot: { available } });
   assert.equal(game.calls('setUiTheme').length, 0);
   await game.ready();
-  assert.deepEqual(game.calls('setUiTheme'), [[{ theme: 'dark', lang: 'en' }]]);
+  assert.deepEqual(game.calls('setUiTheme'), [[{ theme: 'dark', lang: 'en', accent: '#DB5126' }]]);
+  game.html.style.setProperty('--accent', '#B6C3D4');
+  await flush();
+  assert.deepEqual(game.calls('setUiTheme').at(-1), [{ theme: 'dark', lang: 'en', accent: '#B6C3D4' }]);
   game.html.dataset.theme = 'light';
+  game.html.style.setProperty('--accent', '#49566A');
   setLang('pl');
   await flush();
-  assert.deepEqual(game.calls('setUiTheme').at(-1), [{ theme: 'light', lang: 'pl' }]);
+  assert.deepEqual(game.calls('setUiTheme').at(-1), [{ theme: 'light', lang: 'pl', accent: '#49566A' }]);
   await game.emit();
   assert.equal(game.get('.ota-banner strong').textContent, 'Aktualizacja · Lexling 9.1.0 · 1,0 MB');
   assert.equal(game.get('.ota-banner [data-ota-action=offer]').textContent, 'Pobierz aktualizację');

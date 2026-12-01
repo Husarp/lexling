@@ -75,16 +75,16 @@ class UpdateSettingsTest {
         for(v in listOf(-2,1,100)) assertThrows(IllegalArgumentException::class.java) { defaults.copy(mobileLimitMb=v).validate() }
     }
     @Test fun checkFrequencyDefaultsMigrationAndRouting() {
-        assertEquals("6h",UpdateSettings().checkFrequency)
-        assertEquals("6h",migrateUpdateSettings(false).checkFrequency)
+        assertEquals("open", defaults.checkFrequency)
+        assertNull(defaults.validate().periodicHours)
         for ((frequency,hours) in listOf("1h" to 1L,"6h" to 6L,"24h" to 24L)) {
             val s=defaults.copy(checkFrequency=frequency).validate()
             assertEquals(hours, s.periodicHours)
         }
-        assertEquals("6h", migrateCheckFrequency("open"))
+        assertEquals("open", migrateCheckFrequency("open"))
         assertEquals("6h", migrateCheckFrequency("manual"))
         assertEquals("24h", migrateCheckFrequency("24h"))
-        for (value in listOf("", "15m", "0", "6H", "open", "manual"))
+        for (value in listOf("", "15m", "0", "6H", "manual"))
             assertThrows(IllegalArgumentException::class.java) { defaults.copy(checkFrequency=value).validate() }
     }
     @Test fun completionNoticeRequiresExactUserRequestedReplacement() {

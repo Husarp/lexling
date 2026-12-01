@@ -343,14 +343,16 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
 
 // ── boards ──
 const tally = rows => [...rows.join('')].reduce((o, ch) => (ch === '.' ? o : { ...o, [ch]: (o[ch] || 0) + 1 }), {});
-check('four boards: three full size, and Quick (back in 0.37.0, owner)', Object.keys(BOARDS), ['classic', 'bonus', 'romb', 'quick']);
+check('boards include Quick and Big', Object.keys(BOARDS), ['classic', 'bonus', 'romb', 'quick', 'big']);
 check('classic: 8 T, 17 D, 12 t, 24 d', tally(BOARDS.classic), { T: 8, d: 24, D: 17, t: 12 });
 check('bonus: 8 T, 12 D, 16 t, 28 d', tally(BOARDS.bonus), { t: 16, d: 28, D: 12, T: 8 });
 check('romb: 4 T, 21 D, 12 t, 28 d', tally(BOARDS.romb), { t: 12, d: 28, T: 4, D: 21 });
 check('quick: 4 T, 9 D, 8 t, 16 d', tally(BOARDS.quick), { T: 4, d: 16, D: 9, t: 8 });
+check('big: 8 T, 25 D, 16 t, 32 d', tally(BOARDS.big), { T: 8, D: 25, t: 16, d: 32 });
 for (const [id, b] of Object.entries(BOARDS)) {
   const n = b.length, at = (r, c) => b[r][c];
-  check(`${id}: ${id === 'quick' ? 11 : 15} x ${id === 'quick' ? 11 : 15}`, b.every(row => row.length === n) && n === (id === 'quick' ? 11 : 15), true);
+  const expected = { quick: 11, big: 21 }[id] || 15;
+  check(`${id}: ${expected} × ${expected}`, b.every(row => row.length === n) && sizeOf(id) === expected, true);
   let sym = true;
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
     const v = at(r, c);
@@ -360,12 +362,53 @@ for (const [id, b] of Object.entries(BOARDS)) {
 }
 check('classic centre is a double word', premiums('classic')[112], 'D');
 check('bonus centre has no bonus', premiums('bonus')[112], '.');
+check('Big starts on the centre double word', [T.centre('big'), premiums('big')[T.centre('big')]], [220, 'D']);
 check('classic: the original layout, row 0', BOARDS.classic[0], 'T..d...T...d..T');
 
 // ── letter sets ──
 for (const lang of ['pl', 'en']) {
   check(`${lang}: 100 tiles`, fullBag(lang).length, 100);
   check(`${lang}: two blanks`, fullBag(lang).filter(t => t === BLANK).length, 2);
+  const big = fullBag(lang, 'big');
+  check(`${lang} Big: 200 tiles, four blanks, and twice each classic letter`, [big.length, big.filter(t => t === BLANK).length,
+    Object.entries(letterSet(lang).counts).every(([ch, n]) => big.filter(t => t === ch).length === 2 * n)], [200, 4, true]);
+}
+
+{
+  const g = newGame({ lang: 'en', board: 'big', players: Array.from({ length: 10 }, () => ({})), first: 9, seed: 56 });
+  check('ten seats are dealt seven tiles each with the standard bingo', [g.cells.length, g.bag.length, g.racks.map(r => r.length), g.rules.bingo],
+    [441, 130, Array(10).fill(7), 50]);
+  check('only Big admits six players', Object.keys(BOARDS).filter(board => {
+    try { newGame({ lang: 'en', board, players: g.players.slice(0, 6) }); return true; } catch { return false; }
+  }), ['big']);
+  assert.throws(() => newGame({ ...g, players: [...g.players, {}] }), /2 to 10/);
+  const turns = [];
+  let end = g;
+  for (let i = 0; i < 20; i++) { turns.push(end.turn); end = pass(end); }
+  check('end after two full rounds of passes, including Player 10', [turns, end.over.reason, end.over.adjust.length],
+    [Array.from({ length: 20 }, (_, i) => (i + 9) % 10), 'passes', 10]);
+  check('Big save replays deterministically through the end', replay(JSON.parse(JSON.stringify(end)), () => true).at(-1), end);
+
+  const cells = [...g.cells], racks = g.racks.map(r => [...r]);
+  for (let i = 0; i < 20; i++) cells[i * 21 + 20] = { ch: 'a', by: 0 };
+  racks[9] = ['a', 't'];
+  const edge = { ...g, cells, racks };
+  const placed = [{ r: 20, c: 20, ch: 'a' }];
+  const graph = buildDawg(['a'.repeat(21), 'at', 'ta'], 'at');
+  check('U21 is on the board, but a 21-letter word exceeds the dictionary limit',
+    [placementError(edge, placed), wordsMade(edge, placed).words[0].w.length, checkMove(edge, placed, w => has(graph, w)),
+      checkWord(graph, 'en', 'a'.repeat(21)).why], [null, 21, { error: 'long' }, 'long']);
+  assert.throws(() => play({ ...edge, rules: { ...edge.rules, check: 'challenge' } }, placed, () => true), /not a legal move: long/);
+  check('finder omits overlong plays and still finds a legal edge move',
+    [findMoves(edge, graph).some(m => m.placed.some(t => t.c === 20 && t.r === 20)),
+      findMoves(edge, graph).some(m => m.placed.some(t => t.c === 19 && t.r === 19))], [false, true]);
+  const corner = { ...edge, cells: Array(441).fill(null), racks: racks.map((r, p) => p === 9 ? ['t'] : r) };
+  corner.cells[19 * 21 + 20] = { ch: 'a', by: 0 };
+  const best = hint(corner, graph);
+  check('a Big hint can play in U21 with the correct word and score', [best.word, best.score, best.placed],
+    ['at', 6, [{ r: 20, c: 20, ch: 't', blank: false }]]);
+  const after = play(corner, best.placed, w => has(graph, w));
+  check('Big replay renders the final corner tile from the move history', T.replayBoard(after, after.moves, 1).cells[440].by, 9);
 }
 // the Quick board's own tiles: about half, one blank, the letters that are hard to place left out (owner, 2026-09-25)
 const vowels = { pl: 'aąeęioóuy', en: 'aeiou' };
@@ -1065,10 +1108,27 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
   live = apply(live, { type: 'vote', p: 1, veto: false, ms: 25 }, isEn);
   live = apply(live, { type: 'end', ms: 15 }, isEn);
   check('veto replay: votes, vetoes, silence, timeout and resignation rebuild the identical state', replay(live, isEn).at(-1), live);
+  check('veto replay on a different dictionary keeps the recorded outcomes',
+    replay(live, () => { throw new Error('history called the current dictionary'); }, true).at(-1), live);
   const backLook = lookBack(live, dicts.en);
   check('veto look-back: only accepted moves and the timeout are turns', backLook.map(m => [m.i, m.p, m.kind]), [[4, 0, 'place'], [7, 1, 'timeout'], [8, 2, 'place']]);
   check('veto look-back: an accepted move is rated normally, with its hint', [backLook[0].played, backLook[0].hinted, backLook[0].best.score >= backLook[0].played], [live.moves.find(m => m.kind === 'play').score, 'big', true]);
   check('veto results: only accepted plays count', results(live).moves, 2);
+}
+
+// A changed dictionary must not change a successful challenge or an approval already on the record.
+{
+  const seed = { lang: 'en', players: [{}, {}], first: 0, seed: 1, words: dicts.en.tag - 1 };
+  const action = { type: 'place', placed: row(7, 7, 'xy') };
+  const old = w => w !== 'xy';
+  const challenged = apply(apply(newGame({ ...seed, rules: { check: 'challenge' } }), action, old), { type: 'challenge' }, old);
+  const proposed = apply(newGame({ ...seed, rules: { wordsVote: true } }), action, old);
+  const allowed = apply(proposed, { type: 'vote', p: 1, veto: true }, () => { throw new Error('approval was checked again'); });
+  const veto = apply(newGame({ ...seed, rules: { veto: true } }), action, () => true);
+  const accepted = apply(veto, { type: 'voteEnd' }, () => false);
+  check('a pending veto settles its previously checked move after an update', accepted.moves[0].words[0].w, 'xy');
+  check('history preserves a challenge outcome when the new dictionary knows the word', replay(challenged, () => true, true).at(-1), challenged);
+  check('history preserves approval when the new dictionary knows the word', replay(allowed, () => true, true).at(-1), allowed);
 }
 
 // Exercise the screen's actual action, vote, rack and clock functions without a browser.
@@ -1099,7 +1159,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       racks: Array.from({ length: players }, () => [...'caters?']), bag: [...'aeiourstn'] };
     const chip = { textContent: '', classList: { toggle(k, on) { chip[k] = on; } } }, number = chip;
     const otherChip = { textContent: '', classList: { toggle() {} } };
-    const ctx = { S, game: { state: S, turnMs: 120, evals: [], link: { id: 'game' } }, t, esc, clock, apply, isWord: () => true, voteFits: T.voteFits, voteCertain: T.voteCertain, voteStatus: T.voteStatus,
+    const ctx = { S, game: { state: S, turnMs: 120, evals: [], link: { id: 'game' } }, t, esc, clock, apply, isWord: () => true, recordedWords: false, voteFits: T.voteFits, voteCertain: T.voteCertain, voteStatus: T.voteStatus,
       Date: { now: () => now }, VOTE_MS: 20000, voteAt: null, seenAt: 0, sentVote: null, lastVote: null, voteMoveAt: 0, voteResult: null, frozenLive: null, linked: false, host: false, linkMe: 0, solo: -1, open: false,
       gone: () => ctx.missing ?? [], missing: [],
       remoteMs: 0, STILL_THINKING_MS: 30000, away: [], goneSince: [], linkNote: '', linkHtml: '', linkDraft: null, sentDraft: null,
@@ -1402,92 +1462,103 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
 
 // New game's actual rendering, rule clicks, player changes and Start normalisation.
 {
-  const source = readFileSync(new URL('../app/js/screens.js', import.meta.url), 'utf8');
-  const { t, esc, setLang, languageName } = await import('../app/js/i18n.js');
-  const { botLevelIcon } = await import('../app/js/bot-level-icons.js');
-  const code = source.slice(source.indexOf('const TL_NEW ='), source.indexOf('// ── Tiles: Play online')).replace('export function tilesNewScreen', 'function tilesNewScreen');
-  class Element {
-    constructor(dataset = {}) { this.dataset = dataset; this.children = new Map(); this.listeners = {}; this.classList = { toggle() {} }; }
-    querySelector(s) { if (!this.children.has(s)) this.children.set(s, new Element()); return this.children.get(s); }
-    querySelectorAll() { return []; }
-    setAttribute() {}
-    addEventListener(type, fn) { this.listeners[type] = fn; }
-    closest() { return this; }
-    fire(dataset) { this.listeners.click({ target: new Element(dataset) }); }
-  }
+  const { t, setLang } = await import('../app/js/i18n.js');
+  const { settings, listSaves } = await import('../app/js/store.js');
+  const { window } = new JSDOM('<div id="root"></div>', { url: 'https://lexling.test/' });
+  const globals = ['window', 'document', 'getComputedStyle', 'location', 'matchMedia'];
+  const previous = Object.fromEntries(globals.map(key => [key, globalThis[key]]));
+  Object.assign(globalThis, { window, document: window.document, getComputedStyle: window.getComputedStyle.bind(window),
+    location: { replace(hash) { this.hash = hash; } }, matchMedia: () => ({ matches: false, addEventListener() {} }) });
+  const { tilesNewScreen } = await import('../app/js/screens.js');
+  window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0 });
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event('close')); };
+  const root = document.querySelector('#root'), $ = sel => root.querySelector(sel);
+  const started = async () => {
+    $('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise(resolve => setImmediate(resolve));
+    return listSaves().find(s => '#/game/' + s.id === location.hash).state;
+  };
+  const addPlayer = type => {
+    $('[data-add]').click();
+    document.querySelector(`[data-player-type="${type}"]`).click();
+    if (type === 'computer') document.querySelector('.tl-level-option[data-level-colour=medium]').click();
+    const suggestion = document.querySelector('.tl-big-dialog .gs-close');
+    if (suggestion) suggestion.click();
+  };
+  settings.rememberSetup = true;
   for (const lang of ['en', 'pl']) {
     setLang(lang);
-    for (const [kind, cpus, expected] of [['alone', [null, 'medium'], false], ['friends', [null, null], true], ['computers', ['easy', 'hard'], false], ['online', [null, 'medium'], true]]) {
-      const root = new Element(), ctx = { root, UI_ICONS, setupPractice, STANDARD, BOARDS, LABEL: { d: 'l2', t: 'l3', D: 'w2', T: 'w3' }, LEVEL_ORDER: T.LEVEL_ORDER, PLAYERS_MAX: T.PLAYERS_MAX,
-        t, esc, languageName, playerIcon: () => '<svg></svg>', botLevelIcon, TILE_SETUP_ICONS: { dice: '<svg></svg>', addPlayer: '<svg></svg>' }, levelKey: T.levelKey, fullBag, settings: { lang, newGame: {}, tilesRate: false }, on: b => b ? 'on' : '', DOT: ' · ', LIST_OF: { tiles: '' },
-        remembered: () => ({ board: kind === 'friends' ? 'bonus' : 'classic', players: cpus.map((cpu, p) => ({ name: kind === 'friends' ? `Player ${p + 1}` : '', cpu })), first: 0, rules: { rating: false, veto: true } }),
-        nameOf: (_, p) => `P${p + 1}`, topbar: () => '', modeTag: () => '', screenTitle: () => '', howTo: () => '', nameField: () => '',
-        tileSeg: () => '', bonusSeg: () => '', bonusMarksSeg: () => '', boardStyleSeg: () => '', boardFrameSeg: () => '', fitAll() {}, saveSettings() {}, remember() {},
-        loadTileWords: async () => ({ tag: 1 }), tilesGame: o => { ctx.created = o; return newGame(o); }, newGame: o => ({ ...o, id: 'new' }),
-        typedName: () => '', netKinds: () => ['web'], location: { replace() {} }, hostKind: kind === 'online' ? 'web' : null };
-      runInNewContext(code + '\ntilesNewScreen(root, null, () => {}, hostKind);', ctx);
-      const assists = root.querySelector('.assists-body');
-      check(`${lang}/${kind}: Veto is offered only with other people`, assists.innerHTML.includes('data-rule="veto"'), expected);
-      check(`${lang}/${kind}: Veto stays outside the records warning`, root.querySelector('.help-warn').hidden, true);
-      check(`${lang}/${kind}: Veto alone does not make own rules`, root.querySelector('.tl-rules .state').textContent, t('tiles.rules.standard'));
-      check(`${lang}/${kind}: Start stands alone`, /<div class="cta">\s*<button[^>]+type="submit"><\/button>\s*<\/div>/.test(root.innerHTML), true);
-      check(`${lang}/${kind}: the Look section has a translated heading`, root.innerHTML.includes(`${UI_ICONS.display}${lang === 'pl' ? 'Wygląd' : 'Look'}</summary>`), true);
+    for (const [kind, cpus, expected] of [['alone', [null, 'medium'], false], ['friends', [null, null], true], ['computers', ['easy', 'hard'], false]]) {
+      settings.newGame = { lang };
+      settings.setup = { tiles: { board: kind === 'friends' ? 'bonus' : 'classic',
+        players: cpus.map(cpu => ({ name: '', cpu })), first: 0, rules: { rating: false, veto: true } } };
+      const clean = tilesNewScreen(root, null, () => {});
+      const assists = $('.assists-body');
+      check(`${lang}/${kind}: Veto is offered only with other people`, !!$('[data-rule=veto]'), expected);
+      check(`${lang}/${kind}: Veto stays outside the records warning`, $('.help-warn').hidden, true);
+      check(`${lang}/${kind}: Veto alone does not make own rules`, $('.tl-rules .state').textContent, t('tiles.rules.standard'));
+      check(`${lang}/${kind}: Start is available`, $('.tl-setup-footer [type=submit]').disabled, false);
+      check(`${lang}/${kind}: Look has a translated heading`, $('#colours summary').textContent.trim(), t('tiles.visual'));
       if (expected) {
-        check(`${lang}/${kind}: Veto has its translated help`, assists.innerHTML.includes(t('tiles.r.vetoHelp')), true);
-        assists.fire({ rule: 'veto', v: 'false' });
-        check(`${lang}/${kind}: turning Veto off hides the threshold`, assists.innerHTML.includes('data-veto-step'), false);
-        assists.fire({ rule: 'veto', v: 'true' });
+        check(`${lang}/${kind}: Veto has its translated help`, assists.textContent.includes(t('tiles.r.vetoHelp')), true);
+        $('[data-rule=veto][data-v=false]').click();
+        check(`${lang}/${kind}: turning Veto off hides the threshold`, $('[data-veto-step]'), null);
+        $('[data-rule=veto][data-v=true]').click();
       }
       if (kind === 'alone') {
-        const hints = root.querySelector('#hints');
         check(`${lang}: Hints and Undo put Off before On`,
-          [hints.innerHTML, assists.innerHTML].map(html => [...html.matchAll(/data-hints="(true|false)"|data-rule="undo" data-v="(true|false)"/g)]
-            .map(m => m[1] || m[2])), [['false', 'true'], ['false', 'true']]);
-        hints.fire({ hints: 'true' });
-        check(`${lang}: enabling hints shows the practice warning`, [root.querySelector('.help-warn').hidden, root.querySelector('.help-warn span').textContent], [false, t('help.setupPractice')]);
-        hints.fire({ hints: 'false' });
-        check(`${lang}: disabling hints hides the practice warning`, root.querySelector('.help-warn').hidden, true);
+          ['[data-hints]', '[data-rule=undo]'].map(attr => [...root.querySelectorAll(attr)].map(b => b.dataset.hints || b.dataset.v)),
+          [['false', 'true'], ['false', 'true']]);
+        $('[data-hints=true]').click();
+        check(`${lang}: enabling hints shows the practice warning`, [$('.help-warn').hidden, $('.help-warn span').textContent], [false, t('help.setupPractice')]);
+        $('[data-hints=false]').click();
+        check(`${lang}: disabling hints hides the practice warning`, $('.help-warn').hidden, true);
       }
-      await root.querySelector('form').listeners.submit({ preventDefault() {} });
-      check(`${lang}/${kind}: Start forces Veto off without another person`, ctx.created.rules.veto, expected);
+      const before = await started();
+      check(`${lang}/${kind}: Start forces Veto off without another person`, before.rules.veto, expected);
       if (kind === 'friends') {
-        const players = root.querySelector('.tl-players');
-        const rules = root.querySelector('.rules-body');
-        check(`${lang}: standard rules hide the reset button despite custom assists`, rules.innerHTML.includes('data-reset-rules'), false);
-        for (const [rule, v] of [['dictionary', 'familiar'], ['premiums', 'always'], ['check', 'challenge'], ['exchange', 'always'], ['bingo', '0'], ['open', 'true']]) rules.fire({ rule, v });
-        rules.fire({ time: 'game' });
-        rules.fire({ secs: '1200' });
-        check(`${lang}: custom rules show the translated reset button at the bottom`, rules.innerHTML.endsWith(`data-reset-rules>${t('tiles.rules.restore')}</button></div>`), true);
-        const before = ctx.created;
-        rules.fire({ resetRules: '' });
-        check(`${lang}: reset hides the button and selects clock off`, [rules.innerHTML.includes('data-reset-rules'), rules.innerHTML.includes('data-time="none" class="on"')], [false, true]);
-        await root.querySelector('form').listeners.submit({ preventDefault() {} });
-        check(`${lang}: reset restores all rule fields and preserves setup and assists`, JSON.stringify(ctx.created), JSON.stringify(before));
-        const value = () => Number(assists.innerHTML.match(/<output>(\d+)<\/output>/)[1]);
+        check(`${lang}: standard rules hide the reset button despite custom assists`, $('[data-reset-rules]'), null);
+        for (const [rule, v] of [['dictionary', 'familiar'], ['premiums', 'always'], ['check', 'challenge'], ['exchange', 'always'], ['bingo', '0'], ['open', 'true']])
+          $(`[data-rule=${rule}][data-v="${v}"]`).click();
+        $('[data-time=game]').click();
+        $('[data-secs="1200"]').click();
+        check(`${lang}: custom rules show the translated reset button`, $('[data-reset-rules]').textContent, t('tiles.rules.restore'));
+        $('[data-reset-rules]').click();
+        check(`${lang}: reset hides the button and selects clock off`, [$('[data-reset-rules]'), $('[data-time=none]').getAttribute('aria-pressed')], [null, 'true']);
+        const after = await started();
+        check(`${lang}: reset restores all rule fields and preserves setup and assists`,
+          [after.lang, after.board, after.players, after.rules], [before.lang, before.board, before.players, before.rules]);
+        const value = () => Number(assists.querySelector('output').textContent);
         check(`${lang}: threshold starts at one`, value(), 1);
-        for (let p = 2; p < 5; p++) { players.fire({ add: '' }); players.fire({ kind: 'person', p: String(p) }); }
+        for (let p = 2; p < 5; p++) addPlayer('person');
         check(`${lang}: default follows a growing electorate`, value(), 2);
-        assists.fire({ vetoStep: '1' });
+        $('[data-veto-step="1"]').click();
         check(`${lang}: host can increase the threshold`, value(), 3);
-        players.fire({ kind: 'cpu', p: '4' });
+        $('[data-rm="4"]').click();
+        addPlayer('computer');
         check(`${lang}: manual threshold survives a player change`, value(), 3);
-        players.fire({ kind: 'cpu', p: '3' });
+        $('[data-rm="3"]').click();
+        addPlayer('computer');
         check(`${lang}: manual threshold clamps when the maximum drops`, value(), 2);
-        for (let i = 0; i < 4; i++) assists.fire({ vetoStep: '-1' });
+        for (let i = 0; i < 4; i++) $('[data-veto-step="-1"]').click();
         check(`${lang}: stepper clamps at one`, value(), 1);
-        for (let i = 0; i < 4; i++) assists.fire({ vetoStep: '1' });
+        for (let i = 0; i < 4; i++) $('[data-veto-step="1"]').click();
         check(`${lang}: stepper clamps at electorate size`, value(), 2);
-        assists.fire({ rule: 'veto', v: 'false' });
-        check(`${lang}: threshold is hidden while Veto is off`, assists.innerHTML.includes('<output>'), false);
+        $('[data-rule=veto][data-v=false]').click();
+        check(`${lang}: threshold is hidden while Veto is off`, assists.querySelector('output'), null);
       }
       if (kind === 'alone') {
-        root.querySelector('.tl-players').fire({ kind: 'person', p: '1' });
-        check(`${lang}: changing a computer to a person reveals Veto`, assists.innerHTML.includes('data-rule="veto"'), true);
-        root.querySelector('.tl-players').fire({ kind: 'cpu', p: '1' });
-        check(`${lang}: changing the person back hides Veto`, assists.innerHTML.includes('data-rule="veto"'), false);
+        addPlayer('person');
+        check(`${lang}: adding a person reveals Veto`, !!$('[data-rule=veto]'), true);
+        $('[data-rm="2"]').click();
+        check(`${lang}: removing the person hides Veto`, $('[data-rule=veto]'), null);
       }
+      clean();
     }
   }
+  window.close();
+  Object.assign(globalThis, previous);
   setLang('en');
 }
 
@@ -1554,6 +1625,12 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       }
       for (const w of ['byłem', 'dokonujecie', 'indie', 'ups', 'phishingowy', 'wronka', 'gimbazy']) {
         check(`pl: review kept ${w} familiar`, has(familiar, w), true);
+      }
+      for (const w of ['dame', 'gospel', 'grunge', 'hacker', 'podcast', 'smartphone', 'tutorial']) {
+        check(`pl: loanword review moved ${w} to full only`, [has(full, w), has(familiar, w)], [true, false]);
+      }
+      for (const w of ['haker', 'podkast', 'smartfon', 'jazz', 'joystick', 'playlist', 'weekend']) {
+        check(`pl: loanword review kept ${w} familiar`, has(familiar, w), true);
       }
       check('pl: dokonywujecie still outside familiar', has(familiar, 'dokonywujecie'), false);
     }

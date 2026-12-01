@@ -35,7 +35,7 @@
     <string name="ota_cannot_open_github">Could not open GitHub</string>
     <string name="ota_browser_unavailable">No browser is available to open the releases page.</string>
     <string name="ota_confirm_reset">Go back to stable version?</string>
-    <string name="ota_reset_explanation">Downloaded updates are removed and update setup opens again.</string>
+    <string name="ota_reset_explanation">Downloaded updates are removed.</string>
     <string name="ota_cancel">Cancel</string>
     <string name="ota_versions">Lexling version %1$s\nAndroid app %2$s</string>
     <string name="ota_check_failed">Could not check for updates</string>
@@ -52,10 +52,11 @@
     <string name="ota_no_limit">No limit</string>
     <string name="ota_never">Never</string>
     <string name="ota_check_updates">Check for updates</string>
+    <string name="ota_check_open">When Lexling opens</string>
     <string name="ota_check_hourly">Also every hour</string>
     <string name="ota_check_six_hours">Also every 6 hours</string>
     <string name="ota_check_daily">Also every 24 hours</string>
-    <string name="ota_check_frequency">Additional update checks</string>
+    <string name="ota_check_frequency">Update checks</string>
     <string name="ota_check_settings_help">Lexling checks when opened and when you return. Metered Wi-Fi counts as mobile data.</string>
     <string name="ota_install_update">Install %1$s</string>
     <string name="ota_get_update">Download %1$s</string>
@@ -80,7 +81,6 @@
     <string name="ota_update_failed">Could not update</string>
     <string name="ota_try_connection_again">Check your connection or try again later.</string>
     <string name="ota_installing">Installing…</string>
-    <string name="ota_installing_update">Installing update</string>
     <string name="ota_download_progress">Update download progress</string>
     <string name="ota_speed_mb">%1$.1f MB/s</string>
     <string name="ota_speed_kb">%1$.1f kB/s</string>
@@ -118,8 +118,8 @@
     <string name="ota_rollback_blocked">Lexling %1$s was blocked.</string>
     <string name="ota_app_ready_version">Android app update %1$s is ready</string>
     <string name="ota_ready_version">Lexling %1$s is ready</string>
-    <string name="ota_app_required">Android app update required</string>
-    <string name="ota_app_required_text">Update the Android app before installing Lexling %1$s.</string>
+    <string name="ota_app_required">App update required</string>
+    <string name="ota_app_required_text">This update needs a newer version of the app. Both download together.</string>
     <string name="ota_updates">Updates</string>
     <string name="ota_retry_from_updates">Try again from Updates.</string>
     <string name="ota_banner_new_update">Update for</string>

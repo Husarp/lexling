@@ -163,10 +163,26 @@ check('language-filtered Guess totals',totals('guess','en',historical),{...noTim
 check('historical Letters totals',totals('letters','all',historical),{...noTime,finished:8,solved:3,wonPct:37.5,letters:0,green:0,yellow:0});
 check('historical Connect totals',totals('connect','all',historical),{...noTime,finished:6,words:44,bonus:10,bonusPerGame:2});
 check('historical Tiles totals',totals('tiles','all',historical),{...noTime,played:7,finished:0,words:52,tiles:5,
- wordsFormed:0,wordPoints:0,avgWordPoints:null,bestWord:null,longest:null,seven:0,bonuses:{d:0,t:0,D:0,T:0}});
+ wordsFormed:0,wordPoints:0,avgWordPoints:null,bestWord:null,longest:null,bestGames:{},seven:0,bonuses:{d:0,t:0,D:0,T:0}});
 check('historical storage fields untouched',historical,untouched);
 historical.rec.d.finished=1;
 check('known natural Tiles finish counts',totals('tiles','all',historical).finished,1);
+{
+  const records = {};
+  for (const [board, score, lang, practice] of [['classic', 310, 'en'], ['bonus', 320, 'en'], ['quick', 200, 'en'],
+    ['big', 610, 'en'], ['big', 920, 'pl'], ['big', 990, 'en', true]]) {
+    const active = tilesGame({ ...base, board, lang, rules: practice ? { hints: true } : {} });
+    const game = newGame({ mode: 'tiles', lang, state: active });
+    recordMove(game, {});
+    game.state = { ...active, scores: [score, 1000], moves: [{ kind: 'pass', p: 0 }], over: { reason: 'passes', winner: 1 } };
+    recordTilesEnd(game, 0, {});
+    records[game.id] = stats.rec[game.id];
+  }
+  const saved = { rec: records, tl: { 'en|expert': { bestGame: 280 } } };
+  check('Tiles score records separate the sizes and preserve untagged history', totals('tiles', 'en', saved).bestGames,
+    { 11: 200, 15: 320, 21: 610, legacy: 280 });
+  check('Tiles score records keep the language filter', totals('tiles', 'pl', saved).bestGames, { 21: 920 });
+}
 // Loading and saving an actual old-format payload preserves all stored records and historical totals.
 const oldLoad=spawnSync(process.execPath,['--input-type=module','-e',`
  let value=process.argv[1];
@@ -296,11 +312,13 @@ for(const lang of ['en','pl']) {
  check(lang+' online offline translated',t(readinessText('web','offline'))==='net.ready.web.offline',false);
 }
 function cleanGame(){return {mode:'guess',guesses:[]};}
-// Evaluate the production wait condition: absent guests block setup, never the started host rack.
+// The old saved games can still wait for open seats. Rooms started in setup keep playing after a drop.
 const source=read('app/js/tiles-game.js');
 const wait=source.match(/const waitCard = (\(\) => [^;]+);/)[1];
-for(const [log,expected] of [[[],true],[[{type:'pass'}],false]])
- check('host waiting with '+log.length+' actions',runInNewContext('('+wait+')()',{host:true,asked:null,gone:()=>[1],S:{log,over:null}}),expected);
+const firstMoveWait=source.match(/const startWaits = (\(\) => [^;]+);/)[1];
+for(const [started,log,expected] of [[false,[],true],[false,[{type:'pass'}],false],[true,[],false]])
+ check('host waiting after '+log.length+' actions, lobby '+started,
+  runInNewContext('const startWaits = '+firstMoveWait+'; ('+wait+')()',{host:true,asked:null,started,gone:()=>[1],S:{log,over:null}}),expected);
 check('Guess warns before revealing',read('app/js/game.js').includes("t('help.firstHint')"),true);
 check('Connect warning rendered before hint',read('app/js/connect-game.js').includes('class="help practice-hint"'),true);
 // Icon-only deletion keeps the existing second-click/three-second confirmation.

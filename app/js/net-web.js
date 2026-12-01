@@ -16,7 +16,7 @@ const cfg = () => window.__firebase ?? FIREBASE;   // the tests: a stand-in serv
 export const webConfigured = () => !!(cfg()?.apiKey && cfg()?.databaseURL);
 
 const CODE = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // no 0/O or 1/I/L - read out and typed without mix-ups
-const newCode = () => Array.from(crypto.getRandomValues(new Uint32Array(6)), n => CODE[n % CODE.length]).join('');
+export const newCode = () => Array.from(crypto.getRandomValues(new Uint32Array(6)), n => CODE[n % CODE.length]).join('');
 export const cleanCode = s => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 export const isCode = s => s.length === 6 && [...s].every(c => CODE.includes(c));
 const HI = '\u0001', BYE = '\u0002';
@@ -184,7 +184,8 @@ export function webLink({ device = async () => '' } = {}) {
     try { await queue(`rooms/${code}/up/${me()}`, HI + String(await device()).slice(0, 40)); }
     catch (e) { if (guest === g) { guest = null; g.stop(); } throw e; }
     setTimeout(() => { if (guest === g) emit('connected', { id: code, name: g.name, address: code, role: 'guest' }); });
-    return { id: code, name: g.name };
+    // A Join screen leaving can release its connection even if the same room has been joined again.
+    return { id: code, name: g.name, close: async () => { if (guest === g) await close({ id: code }); } };
   }
 
   function send({ id, text }) {

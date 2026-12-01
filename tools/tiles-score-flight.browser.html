@@ -1,0 +1,95 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Tiles score label geometry</title>
+<link rel="stylesheet" href="../app/css/app.css">
+<style>
+#fixtures{display:flex;flex-wrap:wrap;gap:12px}
+.fixture{position:relative;width:360px}
+.fixture .tl-board{width:360px;height:360px;margin-top:8px}
+.fixture .tb{transition:none}
+</style>
+<div id="fixtures"></div>
+<pre id="result">Running…</pre>
+<template id="fixture">
+  <div class="fixture">
+    <strong></strong> · <b>42</b>
+    <div class="tl-board"><div class="tb"></div></div>
+    <div class="tl-motion"></div>
+  </div>
+</template>
+<script type="module">
+import { BOARDS, newGame, pointsBreakdown } from '../app/js/tiles.js';
+import { animateScoreFlight } from '../app/js/tiles-score-flight.js';
+
+const $ = selector => document.querySelector(selector);
+const placed = (word, r, c, across) =>
+  Array.from(word, (ch, k) => ({ ch, r: r + (across ? 0 : k), c: c + (across ? k : 0) }));
+
+function verify(boardType, zoom) {
+  const n = BOARDS[boardType].length;
+  const state = newGame({ lang: 'en', board: boardType, players: [{}, {}], first: 0, seed: 1 });
+  for (const tile of placed('car', 4, 3, false)) state.cells[tile.r * n + tile.c] = tile;
+  const breakdown = pointsBreakdown(state, placed('basket', 7, 3, true));
+
+  const fixture = $('#fixture').content.firstElementChild.cloneNode(true);
+  const title = n + '×' + n + ' at ' + zoom + '×';
+  fixture.querySelector('strong').textContent = title;
+  $('#fixtures').append(fixture);
+  const board = fixture.querySelector('.tl-board'), grid = fixture.querySelector('.tb');
+  const motion = fixture.querySelector('.tl-motion');
+  grid.style.setProperty('--n', n);
+  grid.style.transform = 'scale(' + zoom + ') translate(' + (1 / zoom - 1) * 50 + '%, ' + (1 / zoom - 1) * 46 + '%)';
+  const squares = Array.from({ length: n * n }, () => {
+    const square = document.createElement('span');
+    square.className = 'q';
+    grid.append(square);
+    return square;
+  });
+  const centres = (axis, stride, size) => Array.from({ length: n }, (_, i) => {
+    const rect = squares[i * stride].getBoundingClientRect();
+    return rect[axis] + rect[size] / 2;
+  });
+  const xs = centres('left', 1, 'width'), ys = centres('top', n, 'height');
+  const error = (value, positions) => Math.min(...positions.map(position => Math.abs(value - position)));
+  const initial = new Map(), frames = new Map();
+  let maxDrift = 0, maxError = 0, pulsing = false, done = false;
+
+  function sample() {
+    motion.querySelectorAll('.tl-score-word-name:not([hidden])').forEach(label => {
+      if (!label.getClientRects().length) return;
+      const { left, top, width, height } = label.getBoundingClientRect();
+      maxError = Math.max(maxError, error(left + width / 2, xs), error(top + height / 2, ys));
+      const rect = [left, top, width, height];
+      if (!initial.has(label)) initial.set(label, rect);
+      frames.set(label, (frames.get(label) || 0) + 1);
+      rect.forEach((value, i) => { maxDrift = Math.max(maxDrift, Math.abs(value - initial.get(label)[i])); });
+    });
+    const values = motion.querySelectorAll('.tl-score-branch:not([hidden]) .tl-score-value');
+    if (Array.from(values).some(value => value.style.transform)) pulsing = true;
+    if (!done) requestAnimationFrame(sample);
+  }
+
+  return new Promise(resolve => {
+    const stop = animateScoreFlight(motion, board, grid, n, breakdown, false,
+      () => fixture.querySelector('b'), () => {}, () => {
+        done = true;
+        stop();
+        const counts = Array.from(frames.values());
+        const passed = maxError <= .5 && maxDrift === 0 && pulsing &&
+          counts.length === breakdown.words.length && counts.every(n => n > 10);
+        resolve({ passed, message: (passed ? 'PASS' : 'FAIL') + ' · ' + title + ' · max centre error ' +
+          maxError.toFixed(3) + ' px · max drift ' + maxDrift + ' px · frames per label ' +
+          counts.join(', ') + ' · pulse observed ' + pulsing });
+      }, () => true);
+    requestAnimationFrame(sample);
+  });
+}
+
+(async () => {
+  await document.fonts.load('600 10px Inter');
+  const results = await Promise.all(['classic', 'quick', 'big'].flatMap(board =>
+    [1, 1.75].map(zoom => verify(board, zoom))));
+  $('#result').textContent = results.map(result => result.message).join('\n');
+  if (results.some(result => !result.passed)) throw new Error($('#result').textContent);
+})();
+</script>

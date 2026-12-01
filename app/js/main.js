@@ -12,13 +12,20 @@ import { VERSION } from './version.js';
 import { checkUpdate, cleanUpdate } from './update.js';
 import './ota.js';
 import { startPlaytime, paintClock } from './playtime.js';
+import { parseJoinRoute } from './qr-join.js';
 
 // Routes name the mode where it matters: #/new is Guess, #/new/letters, #/new/connect, #/new/tiles the others,
 // and #/game/<id> takes the mode from the save itself.
-// Tiles online: #/online (the connection, then host or join), #/host/<bt|lan> (New game, online), #/join/<bt|lan>
+// Tiles online: #/online, #/host/<kind>, #/join/<kind> (with an optional one-time QR invite).
 const gameView = mode => ({ letters: lettersGameScreen, connect: connectGameScreen, tiles: tilesGameScreen }[mode] ?? gameScreen);
 const ROUTES = { '': menu, games, 'last-games': lastGamesScreen, 'kept-games': () => { location.replace('#/last-games'); },
-  stats: statsScreen, achievements: achievementsScreen, settings: settingsScreen, whatsnew: whatsnewScreen, collection: collectionScreen, online: tilesOnlineScreen, join: tilesJoinScreen,
+  stats: statsScreen, achievements: achievementsScreen, settings: settingsScreen, whatsnew: whatsnewScreen, collection: collectionScreen, online: tilesOnlineScreen,
+  join: (root, kind, _, code) => {
+    const invite = parseJoinRoute(location.hash);
+    const manual = code && location.hash === '#/join/' + kind + '/' + code;
+    if (invite || manual) history.replaceState(null, '', '#/join/' + kind);
+    return tilesJoinScreen(root, kind, invite || (manual ? code : ''));
+  },
   host: (root, kind, refresh) => tilesNewScreen(root, 'tiles', refresh, kind),
   new: (root, mode, refresh) => ({ letters: lettersNewScreen, connect: connectNewScreen, tiles: tilesNewScreen }[mode] ?? newGameScreen)(root, mode, refresh),
   game: (root, id) => gameView(getSave(id)?.mode)(root, id),
@@ -36,11 +43,11 @@ let cleanup, shown, latest = 0;
 
 // Hash routes (#/games/letters, #/game/<id>) so the Android back button and Alt+← walk the screens.
 async function render(navigated = true) {
-  const [name, param] = location.hash.replace(/^#\/?/, '').split('/');
+  const [name, param, code] = location.hash.replace(/^#\/?/, '').split('/');
   const mine = ++latest;
   if (navigated) { cleanup?.(); cleanup = null; }
   const refresh = () => render(false);   // same screen again (language / theme / list changed): no fade, no scroll jump
-  const done = await (ROUTES[name] || menu)(root, param, refresh);
+  const done = await (ROUTES[name] || menu)(root, param, refresh, code);
   // A screen may await its word data (~1.3 s for Polish). If the player navigated on meanwhile, this
   // render lost the race: undo it rather than leaving its timer running over somebody else's screen.
   if (mine !== latest) return done?.();

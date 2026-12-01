@@ -41,6 +41,5 @@ class OtaApplication : Application() {
 
     internal fun resetToBuiltin(label: String) {
         engine.resetWebBundle(label)
-        check(getSharedPreferences(UPDATE_SETTINGS_PREFERENCES, MODE_PRIVATE).edit().putBoolean("setupAnswered", false).commit())
     }
 }

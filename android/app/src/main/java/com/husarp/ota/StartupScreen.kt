@@ -4,7 +4,6 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -36,6 +35,8 @@ import kotlin.math.roundToInt
 import kotlin.random.Random
 
 internal class StartupScreen(context: Context, private val onHidden: () -> Unit = {}) : FrameLayout(context) {
+    enum class Stage { PREPARING, CHECKING_FILES, APPLYING, LOADING, STARTING }
+
     private val Int.dp get() = (this * resources.displayMetrics.density).roundToInt()
     private val scattered = Random.nextBoolean()
     private var art: Bitmap? = null
@@ -81,10 +82,10 @@ internal class StartupScreen(context: Context, private val onHidden: () -> Unit 
     }
     private val bar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
         layoutDirection = View.LAYOUT_DIRECTION_LTR
+        max = Stage.entries.size * 100
         setPadding(0, 0, 0, 0)
         progressTintList = null
         progressBackgroundTintList = null
-        indeterminateTintList = ColorStateList.valueOf(NativeLook.accent)
         progressSkin?.let { progressDrawable = it }
     }
 
@@ -194,15 +195,11 @@ internal class StartupScreen(context: Context, private val onHidden: () -> Unit 
         }
         finishing = true
         this.keepMinimum = keepMinimum
-        val percent = if (bar.isIndeterminate) 0 else (100f * bar.progress / bar.max).roundToInt()
-        bar.isIndeterminate = false
-        bar.max = 100
-        bar.progress = percent
-        if (percent == bar.max || !ValueAnimator.areAnimatorsEnabled()) {
+        if (bar.progress == bar.max || !ValueAnimator.areAnimatorsEnabled()) {
             finishFill()
             return
         }
-        fillAnimator = ValueAnimator.ofInt(percent, bar.max).apply {
+        fillAnimator = ValueAnimator.ofInt(bar.progress, bar.max).apply {
             duration = 275L
             addUpdateListener { bar.progress = it.animatedValue as Int }
             addListener(object : AnimatorListenerAdapter() {
@@ -250,21 +247,21 @@ internal class StartupScreen(context: Context, private val onHidden: () -> Unit 
         return null
     }
 
-    fun show(version: String, step: String, work: UpdateActivation.Progress? = null) {
+    fun show(version: String, step: String, stage: Stage, work: UpdateActivation.Progress? = null) {
         if (finishing) cancelDismissal()
-        if (visibility != VISIBLE) firstDrawAt = 0L
+        if (visibility != VISIBLE) {
+            firstDrawAt = 0L
+            bar.progress = 0
+        }
         val appName = context.getString(R.string.app_name)
         name.contentDescription = if (work == null) "$appName. $step" else appName
         status.visibility = if (work != null || (triedArtwork && art == null)) VISIBLE else GONE
         if (status.text != step) status.text = step
         bar.contentDescription = version
         bar.importantForAccessibility = if (work == null) IMPORTANT_FOR_ACCESSIBILITY_NO else IMPORTANT_FOR_ACCESSIBILITY_AUTO
-        val total = work?.total ?: 0
-        bar.isIndeterminate = work != null && total == 0
-        if (!bar.isIndeterminate) {
-            bar.max = if (total > 0) total else 100
-            bar.progress = work?.done ?: 58
-        }
+        // Each stage has its own range. File counts fill the range as work reports in.
+        val done = if (work != null && work.total > 0) (100L * work.done.coerceIn(0, work.total) / work.total).toInt() else 0
+        bar.progress = maxOf(bar.progress, stage.ordinal * 100 + done)
         visibility = VISIBLE
     }
 }

@@ -1,8 +1,9 @@
 // Board rendering and look controls, including old saves and the final board (owner, 2026-11-14).
-// Run: node tools/test-board-look.mjs (no browser or dependencies).
+// Run: node tools/test-board-look.mjs.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { JSDOM } from 'jsdom';
 
 let passed = 0;
 const check = (name, actual, expected) => { assert.deepEqual(actual, expected, name); passed++; };
@@ -17,7 +18,7 @@ const { t, setLang, plural } = await import('../app/js/i18n.js');
 const { newGame, sizeOf, premiums, apply } = await import('../app/js/tiles.js');
 const { boardInner, boardStyleSeg, topics, LABEL, BONUS_LOOKS, BONUS_MARKS, FRAME_LOOKS, TILE_LOOKS, RATE_LOOKS, tileSwatch, applyTileLook, finalOrder, removedPlayer } = await import('../app/js/tiles-game.js');
 const { settingsScreen, tilesNewScreen } = await import('../app/js/screens.js');
-const { UI_ICONS, playerIcon, TILE_SETUP_ICONS, optionsFooter, settingRows, wireSettingRows } = await import('../app/js/ui.js');
+const { UI_ICONS, playerIcon, optionsFooter, settingRows, wireSettingRows } = await import('../app/js/ui.js');
 const source = read('app/js/tiles-game.js');
 const frames = ['plain', 'wood', 'carved'];
 check('A fresh save defaults to Plain', settings.tilesFrame, 'plain');
@@ -35,11 +36,11 @@ for (const frame of [...frames, 'unknown']) {
   check(`Reloading a saved frame of ${frame}`, reloaded.tilesFrame, frame === 'unknown' ? 'plain' : frame);
 }
 // Exercise the live zoom-tool updater across overview, intermediate and maximum scales.
-for (const z of [1, 1.5, 2, 2.5]) {
+for (const [zoomMax, z] of [[2.5, 1], [2.5, 1.5], [2.5, 2], [2.5, 2.5], [3.5, 2.5], [3.5, 3.5]]) {
   const buttons = { zoomIn: {}, wholeBoard: {} };
-  const context = { zoom: { z }, ZOOM_MAX: 2.5, status: { querySelector: selector => buttons[selector.match(/data-act="([^"]+)"/)[1]] } };
+  const context = { zoom: { z }, zoomMax, status: { querySelector: selector => buttons[selector.match(/data-act="([^"]+)"/)[1]] } };
   runInNewContext(source.match(/function paintZoomTools\(\) \{[\s\S]*?\n  \}/)[0] + ';paintZoomTools()', context);
-  check(`zoom ${z}: only useful zoom actions enabled`, [buttons.zoomIn.disabled, buttons.wholeBoard.disabled], [z >= 2.5, z <= 1]);
+  check(`zoom ${z} of ${zoomMax}: only useful zoom actions enabled`, [buttons.zoomIn.disabled, buttons.wholeBoard.disabled], [z >= zoomMax, z <= 1]);
 }
 
 check('old preferences receive the classic board and shapes off', [settings.tilesBoardStyle, settings.tilesCb], ['classic', false]);
@@ -151,54 +152,63 @@ class Element {
   fire(target = this) { for (const fn of this.listeners.click ?? []) fn({ target }); }
   closest(selector) { return selector === '[data-board-style]' && this.dataset.boardStyle || selector === '[data-key]' && this.dataset.key ? this : null; }
 }
+const calls = new JSDOM('<main id="root"></main>');
+const mockDocument = document, mockWindow = window;
+globalThis.document = calls.window.document;
+globalThis.window = calls.window;
+globalThis.getComputedStyle = window.getComputedStyle.bind(window);
+window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0 });
+window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event('close')); };
+const rootSetup = document.querySelector('#root');
 for (const lang of ['en', 'pl']) {
   setLang(lang);
   Object.assign(settings, { tilesBoardStyle: 'classic', tilesCb: false });
-  const root = new Element();
-  tilesNewScreen(root, null, () => {});
-  const players = root.querySelector('.tl-players');
+  const clean = tilesNewScreen(rootSetup, null, () => {});
+  const $ = sel => rootSetup.querySelector(sel);
   const person = playerIcon({ players: [{}] }, 0), computer = playerIcon({ players: [{ cpu: 'medium' }] }, 0);
   const neutral = playerIcon({ players: [{}, {}] }, 1);
-  const seatIcons = () => [...players.innerHTML.matchAll(/<i class="tl-player-icon" aria-hidden="true">(.*?)<\/i>/g)].map(m => m[1]);
-  check(`${lang}: setup rows and starting chips share person/computer symbols`, seatIcons(), [person, computer, person, computer]);
-  check(`${lang}: random start has a die and no question badge`, players.innerHTML.includes(TILE_SETUP_ICONS.dice) && !players.innerHTML.includes('?</span>'), true);
-  const add = players.innerHTML.match(/<button[^>]*data-add>(.*?)<\/button>/)[1];
-  check(`${lang}: Add player has one combined symbol and translated text`, [add.match(/<svg/g).length, add.replace(/<[^>]*>/g, '')], [1, t('tiles.addPlayer')]);
-  for (const section of ['tl-assists', 'tl-rules']) {
-    const summary = root.innerHTML.match(new RegExp(`<details class="card ${section}"[^>]*>\\s*<summary>(.*?)</summary>`))[1];
-    check(`${lang}: ${section} leaves the chevron to shared CSS`, summary.includes('class="arrow"'), false);
+  const seatIcons = () => [...rootSetup.querySelectorAll('.tl-prow .tl-player-icon')].map(icon => icon.innerHTML);
+  check(`${lang}: setup rows show person and computer symbols`, seatIcons(), [person, computer]);
+  const add = $('[data-add]');
+  check(`${lang}: Add player is a single control with one symbol and translated text`,
+    [rootSetup.querySelectorAll('[data-add]').length, add.querySelectorAll('svg').length, add.textContent.trim()], [1, 1, t('tiles.addPlayer')]);
+  for (const section of ['#colours', '.tl-assists', '.tl-rules']) {
+    check(`${lang}: ${section} has a full SVG chevron`, $(`${section} > summary .tl-setup-chevron svg path`).getAttribute('d'), 'm6 9 6 6 6-6');
   }
-  for (const kind of ['person', 'cpu']) {
-    players.fire({ closest: () => ({ dataset: { kind, p: '1' } }) });
-    check(`${lang}: changing seat type updates row and starting chip to ${kind}`, seatIcons(), [person, kind === 'cpu' ? computer : neutral, person, kind === 'cpu' ? computer : neutral]);
-  }
-  check(`${lang}: New game offers translated board and shapes controls`, ['tiles.boardStyle', 'tiles.boardStyleHelp', 'tiles.cb', 'tiles.cbHelp'].every(k => root.innerHTML.includes(t(k))), true);
-  check(`${lang}: New game offers translated bonus marks`, ['tiles.bonusMarks', 'tiles.bonusMarks.letters', 'tiles.bonusMarks.symbols'].every(k => root.innerHTML.includes(t(k))), true);
-  const marks = root.querySelector('#bonus-marks');
+  add.click();
+  document.querySelector('[data-player-type=person]').click();
+  check(`${lang}: adding a person shows a star in the new row`, seatIcons(), [person, computer, neutral]);
+  check(`${lang}: New game offers translated board and shapes controls`, ['tiles.boardStyle', 'tiles.boardStyleHelp', 'tiles.cb', 'tiles.cbHelp'].every(k => rootSetup.innerHTML.includes(t(k))), true);
+  check(`${lang}: New game offers translated bonus marks`, ['tiles.bonusMarks', 'tiles.bonusMarks.letters', 'tiles.bonusMarks.symbols'].every(k => rootSetup.innerHTML.includes(t(k))), true);
   for (const v of ['symbols', 'letters']) {
-    marks.fire({ closest: () => ({ dataset: { bonusMarks: v } }) });
+    $(`[data-bonus-marks="${v}"]`).click();
     check(`${lang}: New game saves and selects ${v}`, [JSON.parse(stored.get('wg.settings')).tilesBonusMarks,
-      marks.innerHTML.includes(`data-bonus-marks="${v}" class="on" aria-pressed="true"`)], [v, true]);
+      $(`[data-bonus-marks="${v}"]`).getAttribute('aria-pressed')], [v, 'true']);
   }
-  check(`${lang}: New game shows all translated frame choices`, frames.every(v => root.innerHTML.includes(t('tiles.frame.' + v))), true);
+  check(`${lang}: New game shows all translated frame choices`, frames.every(v => rootSetup.innerHTML.includes(t('tiles.frame.' + v))), true);
   for (const frame of ['wood', 'carved', 'plain']) {
-    const control = root.querySelector('#board-frame');
-    control.fire({ closest: () => ({ dataset: { boardFrame: frame } }) });
+    $(`[data-board-frame="${frame}"]`).click();
     check(`${lang}: frame click persists and applies ${frame}`, [JSON.parse(stored.get('wg.settings')).tilesFrame, document.documentElement.dataset.tileframe], [frame, frame]);
-    check(`${lang}: frame click updates the accessible selection`, control.innerHTML.includes(`data-board-frame="${frame}" class="on" aria-pressed="true"`), true);
+    check(`${lang}: frame click updates the accessible selection`, $(`[data-board-frame="${frame}"]`).getAttribute('aria-pressed'), 'true');
   }
   for (const style of ['muted', 'classic']) {
-    root.querySelector('#board-style').fire(new Element({ boardStyle: style }));
+    $(`[data-board-style="${style}"]`).click();
     check(`${lang}: board style click persists`, JSON.parse(stored.get('wg.settings')).tilesBoardStyle, style);
-    check(`${lang}: board style click refreshes its selection`, root.querySelector('#board-style').innerHTML.includes(`data-board-style="${style}" class="on"`), true);
+    check(`${lang}: board style click refreshes its selection`, $(`[data-board-style="${style}"]`).classList.contains('on'), true);
   }
   for (const cb of [true, false]) {
-    root.querySelector('#tiles-cb').fire();
+    $('#tiles-cb').click();
     check(`${lang}: shape switch persists`, JSON.parse(stored.get('wg.settings')).tilesCb, cb);
-    check(`${lang}: shape switch updates its accessible state`, root.querySelector('#tiles-cb').attrs['aria-checked'], String(cb));
+    check(`${lang}: shape switch updates its accessible state`, $('#tiles-cb').getAttribute('aria-checked'), String(cb));
     check(`${lang}: How to play uses the current shape preference`, topics().includes('tl-legend cb'), cb);
   }
+  clean();
 }
+calls.window.close();
+globalThis.document = mockDocument;
+globalThis.window = mockWindow;
+delete globalThis.getComputedStyle;
 
 globalThis.fetch = async () => ({ json: async () => JSON.parse(read('app/data/index.json')) });
 for (const [lang, label] of [['en', 'Carved'], ['pl', 'Rzeźbiona']]) {

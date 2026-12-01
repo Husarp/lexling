@@ -1,8 +1,9 @@
 // Your name in Settings, first-time joining and online setup (owner, 2026-11-14).
-// Run: node tools/test-your-name.mjs (no browser or dependencies).
+// Run: node tools/test-your-name.mjs.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { JSDOM } from 'jsdom';
 
 let passed = 0;
 const check = (name, actual, expected) => { assert.deepEqual(actual, expected, name); passed++; };
@@ -27,71 +28,21 @@ check('migration preserves other preferences', migrated.rememberSetup, false);
 check('clearing the name does not reimport the old one next launch', boot({ ...migrated, myName: '' }).myName, '');
 check('a blank legacy name stays blank', boot({ btName: '   ' }).myName, '');
 
-// A small DOM for the real screens: parsed controls, descendant selectors and bubbling events.
-const decode = s => s.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, k) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: '\u00a0' }[k]));
-class Element {
-  constructor(tag = 'div', attrs = '') {
-    this.tag = tag;
-    this.attrs = Object.fromEntries([...attrs.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(m => [m[1], decode(m[2] ?? '')]));
-    this.dataset = Object.fromEntries(Object.entries(this.attrs).filter(([k]) => k.startsWith('data-')).map(([k, v]) => [k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase()), v]));
-    this.value = this.attrs.value ?? '';
-    this.children = []; this.listeners = {}; this.style = {};
-    const classes = new Set((this.attrs.class ?? '').split(/\s+/));
-    this.classList = { contains: k => classes.has(k), add: k => classes.add(k), remove: k => classes.delete(k), toggle: (k, on) => on ? classes.add(k) : classes.delete(k) };
-  }
-  set innerHTML(html) {
-    this.html = html; this.children = [];
-    const stack = [this];
-    for (const token of html.match(/<[^>]+>|[^<]+/g) ?? []) {
-      if (token.startsWith('</')) { stack.pop(); continue; }
-      const m = /^<([\w-]+)\b([^>]*)>/.exec(token);
-      if (!m) { stack.at(-1).children.push({ textContent: decode(token) }); continue; }
-      const el = new Element(m[1], m[2]);
-      el.parent = stack.at(-1); el.parent.children.push(el);
-      if (!['input', 'meta', 'br', 'hr', 'img'].includes(el.tag) && !token.endsWith('/>')) stack.push(el);
-    }
-  }
-  get innerHTML() { return this.html; }
-  get firstElementChild() { return this.children.find(c => c instanceof Element); }
-  get lastChild() { return this.children.at(-1); }
-  get textContent() { return this.children.map(c => c.textContent).join(''); }
-  set textContent(text) { this.children = [{ textContent: String(text) }]; }
-  matches(selector) {
-    if (selector.startsWith('.')) return this.classList.contains(selector.slice(1));
-    if (selector.startsWith('#')) return this.attrs.id === selector.slice(1);
-    const m = /^\[([\w-]+)(?:="?([^"\]]+)"?)?\]$/.exec(selector);
-    return m ? Object.hasOwn(this.attrs, m[1]) && (m[2] === undefined || this.attrs[m[1]] === m[2]) : selector === this.tag;
-  }
-  closest(selector) { return this.matches(selector) ? this : this.parent?.closest(selector) ?? null; }
-  querySelectorAll(selector) {
-    const matches = el => selector.split(',').some(sel => {
-      const parts = sel.trim().split(/\s+/);
-      if (!el.matches(parts.pop())) return false;
-      let parent = el.parent;
-      while (parts.length) { const part = parts.pop(); while (parent && !parent.matches(part)) parent = parent.parent; if (!parent) return false; parent = parent.parent; }
-      return true;
-    });
-    return this.children.flatMap(c => c instanceof Element ? [...(matches(c) ? [c] : []), ...c.querySelectorAll(selector)] : []);
-  }
-  querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
-  setAttribute(key, value) { this.attrs[key] = String(value); }
-  addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
-  getBoundingClientRect() { return { left: 0, right: 200 }; }
-  async fire(type) {
-    const pending = [], event = { target: this, preventDefault() {} };
-    for (let el = this; el; el = el.parent) for (const fn of el.listeners[type] ?? []) pending.push(fn(event));
-    await Promise.all(pending);
-  }
-}
+const { window } = new JSDOM('<main id="root"></main>', { url: 'https://lexling.test/' });
+const root = window.document.querySelector('#root');
 globalThis.localStorage = storage;
-Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { language: 'en' } });
-globalThis.window = { addEventListener() {} };
-globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
-let root;
-globalThis.document = { documentElement: new Element(), addEventListener() {}, querySelector: sel => root?.querySelector(sel),
-  createRange: () => ({ selectNodeContents() {}, getBoundingClientRect: () => ({ left: 0, right: 100 }) }) };
-globalThis.getComputedStyle = () => ({ paddingRight: '0', paddingLeft: '0', borderRightWidth: '0', borderLeftWidth: '0' });
-globalThis.location = { replace(hash) { this.hash = hash; } };
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: window.navigator });
+Object.assign(globalThis, { window, document: window.document, getComputedStyle: window.getComputedStyle.bind(window),
+  matchMedia: () => ({ matches: false, addEventListener() {} }), location: { replace(hash) { this.hash = hash; } } });
+window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0 });
+window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event('close')); };
+const inputText = (input, value) => {
+  input.value = value;
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+};
+const submit = () => root.querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+const move = (seat, key) => root.querySelector(`[data-grip="${seat}"]`).dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key }));
 globalThis.fetch = async path => {
   const bytes = readFileSync(new URL('../app/' + path, import.meta.url));
   return { json: async () => JSON.parse(bytes), arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
@@ -99,22 +50,21 @@ globalThis.fetch = async path => {
 const { settings, getSave } = await import('../app/js/store.js');
 const { setLang, t } = await import('../app/js/i18n.js');
 const { settingsScreen, tilesJoinScreen, tilesNewScreen } = await import('../app/js/screens.js');
-const { newGame, loadTileWords } = await import('../app/js/tiles.js');
-const { createHost } = await import('../app/js/session.js');
+const { loadTileWords, STANDARD } = await import('../app/js/tiles.js');
+const { createHost, createLobbyHost } = await import('../app/js/session.js');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const savedName = () => JSON.parse(stored.get('wg.settings')).myName;
 
 for (const lang of ['en', 'pl']) {
   setLang(lang);
   settings.myName = 'Łucja';
-  root = new Element();
   await settingsScreen(root, null, () => {});
   check(`${lang}: Your name is in Online`, root.querySelector('[data-section="online"]').querySelector('.row').querySelector('label').textContent, t('set.myName'));
   const input = root.querySelector('#my-name');
-  check(`${lang}: migrated name displayed with safe input attributes`, [input.value, input.attrs.maxlength, input.attrs.autocomplete, input.attrs['aria-label']], ['Łucja', '16', 'off', t('set.myName')]);
-  input.value = '  Anna Maria  '; await input.fire('input');
+  check(`${lang}: migrated name displayed with safe input attributes`, [input.value, input.getAttribute('maxlength'), input.getAttribute('autocomplete'), input.getAttribute('aria-label')], ['Łucja', '16', 'off', t('set.myName')]);
+  inputText(input, '  Anna Maria  ');
   check(`${lang}: saved immediately, trimmed, without interrupting typing`, [settings.myName, savedName(), input.value], ['Anna Maria', 'Anna Maria', '  Anna Maria  ']);
-  input.value = 'abcdefghijklmnopq'; await input.fire('input');
+  inputText(input, 'abcdefghijklmnopq');
   check(`${lang}: save also enforces maximum length`, savedName(), 'abcdefghijklmnop');
   for (const key of ['set.myName', 'set.myNameDesc', 'set.myNamePh', 'net.joinAs', 'net.joinAsChange', 'net.namedOnJoin']) check(`${lang}: translation for ${key}`, t(key) !== key, true);
 }
@@ -125,7 +75,7 @@ let host, hello;
 window.__netMock = { lan: {
   state: async () => ({ on: true, supported: true }),
   addListener: (event, fn) => { listeners.set(event, fn); return { remove() { listeners.delete(event); } }; },
-  search: async () => {}, stopSearch: async () => {}, close: async () => {},
+  search: async () => {}, stopSearch: async () => {}, close: async () => {}, host: async () => ({}),
   join: async () => { host.connected('c1', { name: 'Guest phone', address: 'AA' }); return { id: 'c1' }; },
   send: async ({ id, text }) => { if (JSON.parse(text).t === 'hello') hello = JSON.parse(text); host.message(id, text); },
 } };
@@ -133,7 +83,6 @@ for (const [initial, typed] of [['', '  Kasia  '], ['<Ada & Jan>', null], ['', n
   const expected = initial || typed?.trim() || '';
   setLang('en');
   settings.myName = initial; settings.btName = 'Unused legacy name';
-  root = new Element();
   const cleanup = tilesJoinScreen(root, 'lan');
   await settle();
   check('Join removes the old name field', root.querySelector('#bt-name'), null);
@@ -144,7 +93,7 @@ for (const [initial, typed] of [['', '  Kasia  '], ['<Ada & Jan>', null], ['', n
   } else {
     const input = root.querySelector('#my-name');
     if (typed) {
-      input.value = typed; await input.fire('input');
+      inputText(input, typed);
       check('first Join saves the same name setting immediately', [settings.myName, savedName()], [expected, expected]);
     }
   }
@@ -154,7 +103,7 @@ for (const [initial, typed] of [['', '  Kasia  '], ['<Ada & Jan>', null], ['', n
     send: (id, text) => listeners.get('message')({ id, text }), drop() {},
     onChange: c => { if (c.name) setup.players[c.seat].name = c.name; }, onAsk: a => { if (a) { asks.push(a); host.letIn(a.conn); } } });
   listeners.get('found')({ address: 'AA', name: 'Host phone' });
-  await root.querySelector('[data-address="AA"]').fire('click');
+  root.querySelector('[data-address="AA"]').click();
   // The screen's click handler starts joining asynchronously; allow its dictionary load and handoff to finish.
   await settle();
   check('hello carries Your name', hello.name, expected);
@@ -164,52 +113,87 @@ for (const [initial, typed] of [['', '  Kasia  '], ['<Ada & Jan>', null], ['', n
   cleanup();
 }
 
-// Online setup retains the host object through edits, swaps, removal and choosing who starts.
+// A new room shows a read-only summary on the guest device, and applies later edits live.
+settings.myName = 'Kasia';
+let roster = [], roomBoard = 'classic', roomLang = 'pl';
+const roomRules = { ...STANDARD };
+const deliver = (id, message) => listeners.get('message')({ id, text: message });
+host = createLobbyHost({
+  code: () => 'KQ7M2P',
+  snapshot: () => ({ board: roomBoard, lang: roomLang, rules: roomRules, host: 0, you: 1, players: [{ name: 'Ola' }, ...roster] }),
+  canJoin: () => true,
+  onJoin: p => roster.push({ name: p.name, device: p.device, joined: true }),
+  onLeave: () => { roster = []; },
+  send: deliver, drop() {},
+});
+const leaveRoom = tilesJoinScreen(root, 'lan', 'KQ7M2P');
+await settle();
+listeners.get('found')({ address: 'AA', name: 'Lexling KQ7M2P' });
+await settle();
+check('a code matches the discovered LAN room', hello.code, 'KQ7M2P');
+check('a guest stays in setup and sees both names', [...root.querySelectorAll('.tl-setup-name strong')].map(e => e.textContent), ['Ola', 'Kasia']);
+check('the guest sees the host crown after the host name', root.querySelector('.tl-crown').previousElementSibling.textContent, 'Ola');
+check('guest summary is read-only and has a Leave action', [root.querySelector('.tl-guest-room').querySelectorAll('button, input, select').length,
+  root.querySelector('.tl-guest-footer a').textContent, root.querySelector('.tl-guest-status').textContent], [0, t('net.leave'), t('net.waitForStart')]);
+roomBoard = 'big'; roomLang = 'en'; roomRules.check = 'challenge';
+host.update();
+check('guest receives live board, language and rule changes', ['tiles.board.big', 'tiles.r.check.challenge'].every(k => root.querySelector('.tl-guest-room').textContent.includes(t(k))), true);
+check('guest receives the changed language', root.querySelector('.tl-guest-room').textContent.includes('English'), true);
+roomRules.check = '<b>unrecognized rule</b>';
+host.update();
+check('received rule values render as text', root.querySelector('.tl-guest-room .tl-room-value b'), null);
+roomRules.check = 'challenge';
+leaveRoom();
+check('leaving the waiting room sends bye', roster, []);
+
+const enterAgain = tilesJoinScreen(root, 'lan', 'KQ7M2P');
+await settle();
+listeners.get('found')({ address: 'AA', name: 'Lexling KQ7M2P' });
+await settle();
+const dict = await loadTileWords('en');
+const finalSetup = { lang: 'en', board: 'big', players: [{ name: 'Ola' }, { name: 'Kasia' }],
+  first: 0, seed: 11, words: dict.tag, rules: roomRules };
+host = createHost({ players: 2, active: [null, { conn: 'c1', address: 'AA', heard: Date.now() }], locked: true,
+  game: () => ({ id: 'room-started', title: 'Game', started: true, setup: finalSetup, log: [] }),
+  take: () => false, send: deliver, drop() {} });
+host.restart();
+await settle();
+const guest = getSave('room-started');
+check('Start advances the waiting guest into play with the same connection', [location.hash, guest.link.conn, guest.link.me, guest.state.board],
+  ['#/game/room-started', 'c1', 1, 'big']);
+enterAgain();
+
+// The host starts alone, stays editable and can start with a second player on the same device.
 settings.lang = 'en'; settings.newGame = { lang: 'en' }; settings.rememberSetup = true;
 settings.myName = 'Host'; settings.setup = {};
-root = new Element();
-tilesNewScreen(root, null, () => {}, 'lan');
-check('online host starts with Your name', root.querySelector('[data-name="0"]').value, 'Host');
-check('online guests have default names and no name inputs', [root.querySelectorAll('[data-name]').length, root.querySelector('.tl-players').textContent.includes('Player 2'), root.querySelector('.tl-players').textContent.includes(t('net.namedOnJoin'))], [1, true, true]);
-const edited = root.querySelector('[data-name="0"]');
-edited.value = 'For this game'; await edited.fire('input');
-await root.querySelector('[data-add]').fire('click');
-await root.querySelector('[data-down="0"]').fire('click');
-check('moving the host moves its editable row', root.querySelector('[data-name="1"]').value, 'For this game');
-await root.querySelector('[data-first="1"]').fire('click');
-await root.querySelector('[data-rm="0"]').fire('click');
-check('removing another row keeps the host and chosen starter', [root.querySelector('[data-name="0"]').value, root.querySelector('[data-first="0"]').classList.contains('on')], ['For this game', true]);
-await root.querySelector('[data-down="0"]').fire('click');
-await root.querySelector('form').fire('submit');
+const cleanHost = tilesNewScreen(root, null, () => {}, 'lan');
+await settle();
+check('host starts as the only player with Your name', [...root.querySelectorAll('[data-name]')].map(e => e.value), ['Host']);
+check('host crown is next to the name', root.querySelector('.tl-crown').previousElementSibling, root.querySelector('[data-name="0"]'));
+check('host crown is outside the player icon', root.querySelector('.tl-player-icon .tl-crown'), null);
+check('Start requires two players', root.querySelector('.tl-setup-footer button[type=submit]').disabled, true);
+inputText(root.querySelector('[data-name="0"]'), 'For this game');
+root.querySelector('[data-add]').click();
+document.querySelector('[data-player-type=person]').click();
+root.querySelector('[data-order=list]').click();
+move(0, 'ArrowDown');
+check('reordering moves the host name and crown together', root.querySelector('.tl-crown').previousElementSibling.value, 'For this game');
+submit();
+await settle();
 const online = getSave(location.hash.split('/').at(-1));
-check('saved game keeps the moved host seat, starter and empty remote name', [online.link.me, online.state.start.first, online.state.players.map(x => x.name)], [1, 1, ['', 'For this game']]);
+check('started game keeps the moved host seat and list starter', [online.link.me, online.state.start.first, online.state.players.map(x => x.name)], [1, 0, ['', 'For this game']]);
 settings.myName = 'Next game';
 check('changing Settings does not rename an existing game', online.state.players[1].name, 'For this game');
+cleanHost();
+(await import('../app/js/tiles-lobby.js')).takeLobbyLink(online.id).dispose();
 
 settings.setup.tiles = { board: 'classic', players: [{ name: 'Own name', cpu: null }, { name: 'Friend', cpu: null }], first: 1 };
-root = new Element(); tilesNewScreen(root, null, () => {}, 'lan');
-check('online host keeps an existing setup name', root.querySelector('[data-name="0"]').value, 'Own name');
-await root.querySelector('form').fire('submit');
-check('remembered remote names are cleared for online games', getSave(location.hash.split('/').at(-1)).state.players.map(x => x.name), ['Own name', '']);
-root = new Element(); tilesNewScreen(root, null, () => {});
-check('local games keep both editable player names', root.querySelectorAll('[data-name]').map(x => x.value), ['Own name', 'Friend']);
-await root.querySelector('form').fire('submit');
+const cleanLocal = tilesNewScreen(root, null, () => {});
+check('a remembered starter comes first in the new list', [...root.querySelectorAll('[data-name]')].map(x => x.value), ['Friend', 'Own name']);
+submit();
+await settle();
 const local = getSave(location.hash.split('/').at(-1));
-check('local game names and chosen starter are unchanged', [local.state.players.map(x => x.name), local.state.start.first, local.link], [['Own name', 'Friend'], 1, undefined]);
-
-// Setup labels number the displayed seats, including bots (owner, 2026-11-26).
-for (const [lang, label] of [['en', 'Player'], ['pl', 'Gracz']]) {
-  setLang(lang);
-  settings.setup.tiles = { board: 'classic', players: [{ name: 'Ada', cpu: null }, { name: 'Bot', cpu: 'medium' }] };
-  root = new Element();
-  tilesNewScreen(root, null, () => {});
-  const seats = () => root.querySelectorAll('.tl-seat').map(seat => [seat.firstElementChild.textContent, seat.querySelector('.tl-prow input').value]);
-  check(`${lang}: both players have numbered labels above their boxes`, seats(), [[label + ' 1', 'Ada'], [label + ' 2', 'Bot']]);
-  await root.querySelector('[data-add]').fire('click');
-  check(`${lang}: adding a bot labels the third box`, seats(), [[label + ' 1', 'Ada'], [label + ' 2', 'Bot'], [label + ' 3', '']]);
-  await root.querySelector('[data-down="0"]').fire('click');
-  check(`${lang}: reordering updates the numbers attached to each player`, seats(), [[label + ' 1', 'Bot'], [label + ' 2', 'Ada'], [label + ' 3', '']]);
-  await root.querySelector('[data-rm="0"]').fire('click');
-  check(`${lang}: removing the first player renumbers the remaining seats`, seats(), [[label + ' 1', 'Ada'], [label + ' 2', '']]);
-}
+check('local game keeps names and the remembered starter', [local.state.players.map(x => x.name), local.state.start.first, local.link], [['Friend', 'Own name'], 0, undefined]);
+cleanLocal();
+window.close();
 console.log(`all ${passed} your-name tests passed`);

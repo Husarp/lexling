@@ -5,7 +5,7 @@ import { counts, getSave, getFinished, putSave, recordMove, noteMove, recordConn
 import { loadWords } from './engine.js';
 import { WORD_MIN, cellsOf, visible, isDone, nextHint, judge } from './connect.js';
 import { isLetterKey } from './letters.js';
-import { UI_ICONS, topbar, backToResults, keepButton, wireKeep, resultHref, saveExitButton, outcome, gearButton, wireGear, wordLink, gameTitle, flashTap } from './ui.js';
+import { topbar, menuLink, backToResults, keepButton, wireKeep, resultHref, saveExitButton, outcome, gearButton, wireGear, wordLink, gameTitle, flashTap } from './ui.js';
 import { fitAll } from './fit.js';
 import { playCue } from './sound.js';
 import { bump, recordAchievementEnd, recordConnectBonus } from './achievements.js';
@@ -495,7 +495,7 @@ export async function connectGameScreen(root, id, archived = false) {
       ${won ? `<p class="display">${esc(game.key)}</p>` : `<p class="left-words">${left.map(x => `<span>${esc(x.w)}</span>`).join('')}</p>`}
       <div class="result-stats"><span><b>${count}</b> ${t('cn.wordsLow')}</span>${DOT}<span><b>${game.bonus.length}</b> ${plural(game.bonus.length, 'cn.bonusLow')}</span>${DOT}<span><b>${game.hints}</b> ${plural(game.hints, 'cn.hintsLow')}</span>${DOT}<span>${t('end.level')} <b>${t('diff.' + (game.diff ?? 'normal'))}</b></span></div>
       <p class="mean-words"><span class="eyebrow">${t('meaning.words')}</span>${board.words.map(x => wordLink(x.w, game.lang)).join('')}</p>
-      <div class="result-actions">${archived ? '' : `<a class="btn btn-ghost" href="#/">${UI_ICONS.menu}${t('menu')}</a><a class="btn btn-primary" href="#/new/connect">${t('lt.again')} <span class="arrow">→</span></a>`}${keepButton(saved)}</div>
+      <div class="result-actions">${archived ? '' : `${menuLink()}<a class="btn btn-primary" href="#/new/connect">${t('lt.again')} <span class="arrow">→</span></a>`}${keepButton(saved)}</div>
     </div>`;
     app.classList.remove('fit');
     main.innerHTML = `${head}${card}<div class="cw-flow">${boardHtml(40)}</div>

@@ -8,35 +8,57 @@
 // a branch no word begins with is never followed. A square with tiles above or below it only takes the
 // letters that still make a word downwards there - worked out once per square before the search.
 import { step, has } from './dawg.js';
-import { sizeOf, centre, premiums, letterSet, wordsMade, valueOf, unseen, canExchange, apply, replay, RACK, BINGO, BLANK, LETTER_X, WORD_X } from './tiles.js';
+import { sizeOf, centre, premiums, letterSet, wordsMade, valueOf, unseen, canExchange, apply, replay, RACK, BINGO, BLANK, LETTER_X, WORD_X, MAX_WORD } from './tiles.js';
+
+const edgeMasks = new WeakMap();
+function letterMasks(dict) {
+  let masks = edgeMasks.get(dict);
+  if (masks) return masks;
+  masks = new Int32Array(dict.final.length);
+  for (let node = 0; node < masks.length; node++) {
+    let bits = 0;
+    for (let e = dict.first[node]; e < dict.first[node + 1]; e++) bits |= 1 << dict.letter[e];
+    masks[node] = bits;
+  }
+  edgeMasks.set(dict, masks);
+  return masks;
+}
 
 // Every legal move for `rack` (default: the player whose turn it is) on the board of `state`, each
 // { placed: [{ r, c, ch, blank }], word, made, score }. `word` = the word along the move's line, `made` = how many
 // words the move makes; the full list of them, and their scores, is wordsMade(state, placed).
 export function findMoves(state, dict, rack = state.racks[state.turn]) {
+  return searchMoves(state, dict, rack);
+}
+
+function searchMoves(state, dict, rack, scoreOnly = false) {
   const n = sizeOf(state.board), prem = premiums(state.board), { values } = letterSet(state.lang);
   // the game's rules: bonus squares every time, not only under new tiles; the seven-tile bonus
   const always = state.rules?.premiums === 'always', bingo = state.rules?.bingo ?? BINGO;
   const val = dict.letters.map(ch => values[ch] ?? 0);
+  const letterX = Uint8Array.from(prem, ch => LETTER_X[ch] || 1), wordX = Uint8Array.from(prem, ch => WORD_X[ch] || 1);
+  const edges = letterMasks(dict);
   const count = new Int8Array(dict.letters.length);
-  let blanks = 0;
+  let blanks = 0, available = 0;
   for (const t of rack) {
     if (t === BLANK) blanks++;
-    else if (dict.index.has(t)) count[dict.index.get(t)]++;
+    else if (dict.index.has(t)) { const k = dict.index.get(t); count[k]++; available |= 1 << k; }
   }
+  const rackSize = count.reduce((sum, k) => sum + k, blanks);
   const cells = new Int16Array(n * n).fill(-1), blank = new Uint8Array(n * n);
   state.cells.forEach((x, i) => { if (x) { cells[i] = dict.index.get(x.ch); blank[i] = x.blank ? 1 : 0; } });
   const start = state.cells.every(x => !x) ? centre(state.board) : -1;
 
   const out = [];
+  let best = 0;
   // across as it is, then down as across on the board turned over its diagonal (the same squares, r and c swapped)
   const turn = a => { const b = new a.constructor(n * n); for (let i = 0; i < n * n; i++) b[(i % n) * n + Math.floor(i / n)] = a[i]; return b; };
-  const flip = [...prem].map((_, i) => prem[(i % n) * n + Math.floor(i / n)]).join('');
-  rows(false, cells, blank, prem);
-  rows(true, turn(cells), turn(blank), flip);
-  return out;
+  rows(false, cells, blank);
+  // Every board's premiums are symmetrical across the diagonal.
+  rows(true, turn(cells), turn(blank));
+  return scoreOnly ? best : out;
 
-  function rows(down, cells, blank, prem) {
+  function rows(down, cells, blank) {
     // Down each square: which letters can go there (a bit per letter) and the points of the tiles above and
     // below it, or -1 where there are none (then nothing is formed downwards and any letter will do).
     const allowed = new Int32Array(n * n).fill(-1), cross = new Int32Array(n * n).fill(-1), crossX = new Int32Array(n * n).fill(1);
@@ -50,30 +72,33 @@ export function findMoves(state, dict, rack = state.racks[state.turn]) {
       if (!up && !below) continue;
       let top = r, pts = 0;
       while (top > 0 && cells[(top - 1) * n + c] >= 0) top--;
+      let end = r + 1;
+      while (end < n && cells[end * n + c] >= 0) end++;
+      if (end - top > MAX_WORD) { allowed[i] = 0; continue; }
       let node = 0;
-      const tile = k => { const v = blank[k] ? 0 : val[cells[k]]; if (!always) return v; crossX[i] *= WORD_X[prem[k]] || 1; return v * (LETTER_X[prem[k]] || 1); };
+      const tile = k => { const v = blank[k] ? 0 : val[cells[k]]; if (!always) return v; crossX[i] *= wordX[k]; return v * letterX[k]; };
       for (let k = top; k < r && node >= 0; k++) { node = step(dict, node, cells[k * n + c]); pts += tile(k * n + c); }
       let bits = 0;
       if (node >= 0) {
         for (let e = dict.first[node]; e < dict.first[node + 1]; e++) {
           let m = dict.target[e];
-          for (let k = r + 1; k < n && cells[k * n + c] >= 0 && m >= 0; k++) m = step(dict, m, cells[k * n + c]);
+          for (let k = r + 1; k < end && m >= 0; k++) m = step(dict, m, cells[k * n + c]);
           if (m >= 0 && dict.final[m]) bits |= 1 << dict.letter[e];
         }
       }
-      for (let k = r + 1; k < n && cells[k * n + c] >= 0; k++) pts += tile(k * n + c);
+      for (let k = r + 1; k < end; k++) pts += tile(k * n + c);
       allowed[i] = bits;
       cross[i] = pts;
     }
 
-    // what is on the squares of the move being built: letter index and blank flag, -1 = not a new tile
-    const newK = new Int16Array(n).fill(-1), newB = new Uint8Array(n);
+    // Letter indexes and blank flags for each new tile on either side of the anchor.
+    const newK = new Int16Array(n), newB = new Uint8Array(n);
+    const leftK = new Int16Array(RACK), leftB = new Uint8Array(RACK);
     let r = 0, a = 0, placedCount = 0;
-    const tiles = () => { let t = blanks; for (const k of count) t += k; return t; };
 
     for (r = 0; r < n; r++) {
       for (a = 0; a < n; a++) {
-        if (!anchor[r * n + a]) continue;
+        if (!anchor[r * n + a] || !allowed[r * n + a]) continue;
         if (a > 0 && cells[r * n + a - 1] >= 0) {
           // tiles already on the left: the word starts with them
           let s = a;
@@ -84,41 +109,52 @@ export function findMoves(state, dict, rack = state.racks[state.turn]) {
         } else {
           // empty on the left: up to as many rack tiles there as there are free squares that are not anchors
           let limit = 0;
-          for (let k = a - 1; k >= 0 && cells[r * n + k] < 0 && !anchor[r * n + k] && limit < tiles() - 1; k--) limit++;
-          left(0, limit, []);
+          for (let k = a - 1; k >= 0 && cells[r * n + k] < 0 && !anchor[r * n + k] && limit < rackSize - 1; k--) limit++;
+          left(0, limit, 0);
         }
       }
     }
 
-    function left(node, limit, part) {
-      for (let i = 0; i < part.length; i++) { newK[a - part.length + i] = part[i][0]; newB[a - part.length + i] = part[i][1]; }
-      right(node, a, a - part.length);
-      if (limit === 0) return;
+    function left(node, limit, length) {
+      right(node, a, a - length);
+      if (limit === 0 || (!blanks && !(available & edges[node]))) return;
       for (let e = dict.first[node]; e < dict.first[node + 1]; e++) {
         const k = dict.letter[e], child = dict.target[e];
-        if (count[k]) { count[k]--; placedCount++; left(child, limit - 1, [...part, [k, 0]]); placedCount--; count[k]++; }
-        if (blanks) { blanks--; placedCount++; left(child, limit - 1, [...part, [k, 1]]); placedCount--; blanks++; }
+        leftK[length] = k;
+        if (count[k]) {
+          const bit = (--count[k] === 0) << k;
+          available ^= bit; placedCount++; leftB[length] = 0;
+          left(child, limit - 1, length + 1);
+          available ^= bit; placedCount--; count[k]++;
+        }
+        if (blanks) { blanks--; placedCount++; leftB[length] = 1; left(child, limit - 1, length + 1); placedCount--; blanks++; }
       }
     }
 
     function right(node, c, s) {
+      if (c - s > MAX_WORD) return;
       if (c < n && cells[r * n + c] >= 0) {
         const child = step(dict, node, cells[r * n + c]);
         if (child >= 0) right(child, c + 1, s);
         return;
       }
       if (c > a && c - s > 1 && dict.final[node]) record(s, c);
-      if (c >= n) return;
-      const i = r * n + c, ok = allowed[i];
+      if (c >= n || c - s === MAX_WORD || placedCount === rackSize) return;
+      const i = r * n + c, ok = allowed[i] & (blanks ? -1 : available);
+      if (!(ok & edges[node])) return;
       for (let e = dict.first[node]; e < dict.first[node + 1]; e++) {
         const k = dict.letter[e];
         if (!(ok & (1 << k))) continue;
         const child = dict.target[e];
         newK[c] = k;
-        if (count[k]) { count[k]--; placedCount++; newB[c] = 0; right(child, c + 1, s); placedCount--; count[k]++; }
+        if (count[k]) {
+          const bit = (--count[k] === 0) << k;
+          available ^= bit; placedCount++; newB[c] = 0;
+          right(child, c + 1, s);
+          available ^= bit; placedCount--; count[k]++;
+        }
         if (blanks) { blanks--; placedCount++; newB[c] = 1; right(child, c + 1, s); placedCount--; blanks++; }
       }
-      newK[c] = -1;
     }
 
     // a word from square s to e - 1 of row r: score it the way wordsMade does, and keep it
@@ -129,23 +165,28 @@ export function findMoves(state, dict, rack = state.racks[state.turn]) {
         for (let c = s; c < e; c++) if (cells[r * n + c] < 0 && cross[r * n + c] >= 0) return;
       }
       let sum = 0, mul = 1, extra = 0, word = '', made = 1;
-      const placed = [];
+      const placed = scoreOnly ? null : [];
       for (let c = s; c < e; c++) {
         const i = r * n + c;
         if (cells[i] >= 0) {
           const v = blank[i] ? 0 : val[cells[i]];
-          if (always) { sum += v * (LETTER_X[prem[i]] || 1); mul *= WORD_X[prem[i]] || 1; } else sum += v;
-          word += dict.letters[cells[i]];
+          if (always) { sum += v * letterX[i]; mul *= wordX[i]; } else sum += v;
+          if (placed) word += dict.letters[cells[i]];
           continue;
         }
-        const k = newK[c], b = newB[c], v = b ? 0 : val[k], lx = LETTER_X[prem[i]] || 1, wx = WORD_X[prem[i]] || 1;
+        const k = c < a ? leftK[c - s] : newK[c], b = c < a ? leftB[c - s] : newB[c];
+        const v = b ? 0 : val[k], lx = letterX[i], wx = wordX[i];
         sum += v * lx;
         mul *= wx;
         if (cross[i] >= 0) { extra += (cross[i] + v * lx) * wx * crossX[i]; made++; }
-        word += dict.letters[k];
-        placed.push(down ? { r: c, c: r, ch: dict.letters[k], blank: !!b } : { r, c, ch: dict.letters[k], blank: !!b });
+        if (placed) {
+          word += dict.letters[k];
+          placed.push(down ? { r: c, c: r, ch: dict.letters[k], blank: !!b } : { r, c, ch: dict.letters[k], blank: !!b });
+        }
       }
-      out.push({ placed, word, made, score: sum * mul + extra + (placed.length === RACK ? bingo : 0) });
+      const score = sum * mul + extra + (placedCount === RACK ? bingo : 0);
+      if (placed) out.push({ placed, word, made, score });
+      else if (score > best) best = score;
     }
   }
 }
@@ -191,9 +232,8 @@ export function hintLevels(state, dict, rankOf = () => 0, rand = Math.random) {
   if (!moves.length) return { small: null, big: null, master: null };
   const common = m => wordsMade(state, m.placed).words.every(x => rankOf(x.w) < COMMON);
   const rack = state.racks[state.turn];
-  const valued = moves.map(m => ({ ...m, value: m.score + (state.bag.length ? leaveValue(state.lang, rest(rack, m.placed)) : 0) }))
-    .sort((x, y) => y.value - x.value);
-  const master = simulated(state, dict, valued.slice(0, 6), rand).sort((x, y) => y.value - x.value)[0].m;
+  const valued = topByLeave(state, rack, moves, 6);
+  const master = simulated(state, dict, valued, rand).sort((x, y) => y.value - x.value)[0].m;
   // the easy ones nearest half the best first; looking words up is the slow part, so only until one is common
   const aim = moves[0].score * SMALL_SHARE;
   const small = moves.filter(m => m.placed.length <= SMALL_TILES).sort((x, y) => Math.abs(x.score - aim) - Math.abs(y.score - aim)).find(common) ?? null;
@@ -267,7 +307,31 @@ export function leaveValue(lang, tiles) {
   }
   return v - 2.5 * Math.abs(vowels - letters * 0.42);
 }
-const rest = (rack, placed) => { const r = [...rack]; for (const t of placed) r.splice(r.indexOf(t.blank ? BLANK : t.ch), 1); return r; };
+// A rack has at most 128 subsets. Cache leave values and keep only the best few moves.
+function topByLeave(state, rack, moves, limit, knows = () => true) {
+  const slots = new Map(), leaves = new Float64Array(1 << rack.length).fill(NaN);
+  rack.forEach((ch, i) => slots.set(ch, (slots.get(ch) || 0) | 1 << i));
+  const full = leaves.length - 1, top = [];
+  for (const m of moves) {
+    let value = m.score;
+    if (state.bag.length) {
+      let kept = full;
+      for (const tile of m.placed) {
+        const matching = kept & slots.get(tile.blank ? BLANK : tile.ch);
+        kept ^= matching & -matching;
+      }
+      if (Number.isNaN(leaves[kept])) leaves[kept] = leaveValue(state.lang, rack.filter((_, i) => kept & 1 << i));
+      value += leaves[kept];
+    }
+    let i = top.length;
+    while (i > 0 && (value > top[i - 1].value || (value === top[i - 1].value && m.score > top[i - 1].score))) i--;
+    if (i < limit && knows(m)) {
+      top.splice(i, 0, { ...m, value });
+      if (top.length > limit) top.pop();
+    }
+  }
+  return top;
+}
 
 // The best swap for a rack: which tiles to keep (the subset with the best leaveValue), and what that is worth.
 function bestKeep(lang, rack) {
@@ -283,8 +347,10 @@ function bestKeep(lang, rack) {
 
 // Expert: each candidate played out on a copy of the game, against racks the next player could hold - drawn at
 // random from the tiles this player has not seen - and that player's best answer taken off.
-function simulated(state, dict, moves, rand, samples = 10) {
+function simulated(state, dict, moves, rand) {
   const isWord = w => has(dict, w), me = state.turn;
+  // Keep the six candidate moves on Big, with fewer sampled replies per candidate.
+  const samples = state.board === 'big' ? 4 : 10;
   const pool = Object.entries(unseen(state, me)).flatMap(([t, k]) => Array(k).fill(t));
   return moves.map(m => {
     let after;
@@ -293,8 +359,8 @@ function simulated(state, dict, moves, rand, samples = 10) {
     let answer = 0;
     for (let i = 0; i < samples; i++) {
       const bag = [...pool], rack = [];
-      for (let k = 0; k < Math.min(RACK, bag.length); k++) rack.push(bag.splice(Math.floor(rand() * bag.length), 1)[0]);
-      answer += Math.max(0, ...findMoves(after, dict, rack).map(x => x.score));
+      for (let k = 0, len = Math.min(RACK, bag.length); k < len; k++) rack.push(bag.splice(Math.floor(rand() * bag.length), 1)[0]);
+      answer += searchMoves(after, dict, rack, true);
     }
     return { m, value: m.value - answer / samples };
   });
@@ -313,17 +379,17 @@ export function computerMove(state, dict, level = 'normal', rankOf = () => 0, ra
   }
   const L = LEVELS[level] || LEVELS.normal, rack = state.racks[state.turn], seed = state.start?.seed ?? 0;
   const swapAll = () => canExchange(state, rack.length) ? { type: 'exchange', tiles: [...rack] } : { type: 'pass' };
-  const moves = candidates().filter(m => m.made < 3 || rand() < L.multi ** (m.made - 2)).sort((x, y) => y.score - x.score);
+  const moves = candidates().filter(m => m.made < 3 || rand() < L.multi ** (m.made - 2));
   const said = w => w.length > 3 ? spokenOf(w) < L.spoken : w.length === 3 ? spokenOf(w) < L.short : L.short === Infinity || TWO[state.lang]?.has(w);
-  const word = w => said(w) || rankOf(w) < L.known || odds(w, seed) < L.rare;
-  // looking words up is the slow part, so only as far as needed
-  const knows = m => L.known === Infinity || wordsMade(state, m.placed).words.every(x => word(x.w));
+  const vocabulary = new Map();
+  const word = w => {
+    if (!vocabulary.has(w)) vocabulary.set(w, said(w) || (L.known > 0 && rankOf(w) < L.known) || (L.rare > 0 && odds(w, seed) < L.rare));
+    return vocabulary.get(w);
+  };
+  const knows = m => L.known === Infinity || (word(m.word) && (m.made === 1 || wordsMade(state, m.placed).words.every(x => word(x.w))));
   if (L.leave) {
     // what a move is worth: its points, and - while there is a bag to draw from - what it leaves on the rack
-    const valued = moves.map(m => ({ ...m, value: m.score + (state.bag.length ? leaveValue(state.lang, rest(rack, m.placed)) : 0) }))
-      .sort((x, y) => y.value - x.value);
-    const known = [];
-    for (const m of valued) if (knows(m) && known.push(m) >= (L.simulate ? 6 : 1)) break;
+    const known = topByLeave(state, rack, moves, L.simulate ? 6 : 1, knows);
     if (!known.length) return swapAll();
     let best = known[0];
     if (L.simulate) best = simulated(state, dict, known, rand).sort((x, y) => y.value - x.value)[0].m;
@@ -336,19 +402,30 @@ export function computerMove(state, dict, level = 'normal', rankOf = () => 0, ra
     }
     return { type: 'place', placed: best.placed };
   }
-  const top = moves.find(knows);
-  if (!top) return swapAll();
-  // any move it knows scoring at least that share of its best
-  const good = moves.filter(m => m.score >= top.score * L.pick && knows(m));
-  return { type: 'place', placed: good[Math.floor(rand() * good.length)].placed };
+  // Visit scores in descending order, without sorting every placement with the same score.
+  const byScore = new Map();
+  for (const move of moves) {
+    if (!byScore.has(move.score)) byScore.set(move.score, []);
+    byScore.get(move.score).push(move);
+  }
+  const good = [];
+  let minimum = 0;
+  for (const score of [...byScore.keys()].sort((a, b) => b - a)) {
+    if (score < minimum) break;
+    for (const move of byScore.get(score)) if (knows(move)) {
+      if (!good.length) minimum = score * L.pick;
+      good.push(move);
+    }
+  }
+  return good.length ? { type: 'place', placed: good[Math.floor(rand() * good.length)].placed } : swapAll();
 }
 
 // ── After the game: looking back (the owner's plan) ──────────────────────────────────────────────
 // For each turn a person took: what they did and scored, next to the best move there was on that board with that
 // rack - [{ i (the action's place in the log), p, kind, played, word (the one it made), best: { word, score, placed } | null }].
 // `everyone`: the computers' turns too. The screen can supply a saved evaluation by move index.
-export function lookBack(state, dict, everyone = false, evaluate) {
-  const states = replay(state, w => has(dict, w)), out = [];
+export function lookBack(state, dict, everyone = false, evaluate, recordedWords = !!state.words && state.words !== dict.tag) {
+  const states = replay(state, w => has(dict, w), recordedWords), out = [];
   state.log.forEach((a, i) => {
     const before = states[i];
     // (a turn passed for a player whose phone was away is no move of theirs)

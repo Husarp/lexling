@@ -18,8 +18,8 @@ const setupOf = s => ({ lang: s.lang, board: s.board, players: s.players, first:
 const place = s => ({ type: 'place', placed: s.racks[s.turn].slice(0, 2).map((ch, i) => ({ r: 7, c: 7 + i, ch: ch === '?' ? 'e' : ch, ...(ch === '?' ? { blank: true } : {}) })) });
 
 // the host's phone: its game, its session; the line to each phone is a queue flushed by run()
-function table(players = 3, rules = {}) {
-  const q = [], h = { id: 'g1', S: newGame({ lang: 'en', players: Array.from({ length: players }, () => ({ name: '' })), first: 0, seed: 11, rules: { exchange: 'always', ...rules } }), asks: [], changes: [], filter: () => true };
+function table(players = 3, rules = {}, board = 'classic') {
+  const q = [], h = { id: 'g1', S: newGame({ lang: 'en', board, players: Array.from({ length: players }, () => ({ name: '' })), first: 0, seed: 11, rules: { exchange: 'always', ...rules } }), asks: [], changes: [], filter: () => true };
   const phones = new Map();   // conn → phone
   h.phones = phones;
   h.session = createHost({
@@ -68,6 +68,25 @@ function table(players = 3, rules = {}) {
     }
   };
   return h;
+}
+{
+  for (const [num, board] of [[2, 'classic'], [2, 'big'], [10, 'big']]) {
+    const h = table(num, {}, board), old = h.phone('old', 'old');
+    h.filter = (to, m) => to !== 'host' || m.t !== 'hello';
+    old.connect(); h.run();
+    h.session.message('old', JSON.stringify({ t: 'hello', v: PROTOCOL }));
+    h.session.letIn('old'); h.run();
+    check(`legacy protocol-2 guest can only join a smaller board (${board}, ${num})`,
+      old.events, board === 'big' ? ['version', 'dropped'] : ['welcome']);
+  }
+  const h = table(10, {}, 'big'), guests = Array.from({ length: 9 }, (_, i) => h.phone('p' + i, 'address-' + i));
+  for (const p of guests) { p.connect(); h.run(); h.session.letIn(p.conn); h.run(); }
+  for (let i = 0; i < 9; i++) h.play({ type: 'pass' });
+  h.run();
+  guests[8].move({ type: 'pass' }); h.run();
+  check('ten-player Big session seats, syncs and accepts Player 10’s turn',
+    [h.session.missing(), h.S.turn, guests.map(p => p.seat), guests.every(p => same(p.S, h.S))],
+    [[], 0, [1, 2, 3, 4, 5, 6, 7, 8, 9], true]);
 }
 
 // ── two phones join a game for three: each asked about, let in, given the whole game ──
@@ -529,7 +548,7 @@ for (const lost of ['link', 'move', 'act']) {
     const { webLink } = await import('../app/js/net-web.js');
     const web = webLink();
     const id = 'ABCDEF', up = '/rooms/ABCDEF/up/phone.json', down = '/rooms/ABCDEF/down/phone.json';
-    await web.join({ address: id });
+    const first = await web.join({ address: id });
     await web.close({ id });
     await byeStarted;
     const reconnect = web.join({ address: id });
@@ -537,6 +556,8 @@ for (const lost of ['link', 'move', 'act']) {
     check('Firebase waits for the old BYE before posting the new HI', calls.filter(c => c[0] === 'POST').map(c => c[2]), ['\u0001', '\u0002']);
     releaseBye();
     await reconnect;
+    await first.close();
+    check('a stale QR join cannot close a new connection to the same room', (await web.state()).connected, true);
     const failed = await web.send({ id, text: 'dropped' }).then(() => false, e => e.status === 503);
     await web.send({ id, text: 'hello' });
     check('a dropped Firebase write rejects and the next write can still leave', [failed, calls.at(-1)], [true, ['POST', up, 'hello']]);

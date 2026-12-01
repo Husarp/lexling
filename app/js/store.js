@@ -3,6 +3,7 @@
 import { t } from './i18n.js';
 import { results, premiums, sizeOf } from './tiles.js';
 import { feedback } from './letters.js';
+import { BACKUP_SECTIONS, backupPreferences, restoreBackupSections } from './backup-data.js';
 
 // "A hard word": the top ~10 % of the uncategorised pool, for the hard-words statistic.
 // Owner, 2026-11-20: one allowance per mode; lifetime records survive eviction.
@@ -75,7 +76,7 @@ if (!settings.rememberSetupOn) { settings.rememberSetup = true; settings.remembe
 // Carry the old Join name over once; clearing Your name later must not bring it back (owner, 2026-11-14).
 if (!settings.myNameOn) { settings.myName = (settings.myName?.trim() || settings.btName?.trim() || '').slice(0, 16); settings.myNameOn = true; saveSettings(); }
 
-export const stats = read('wg.stats', {
+const defaultStats = {
   // wonGuesses / wonRated are the average-win stat; they count only the wins that qualify (see recordEnd)
   played: 0, won: 0, givenUp: 0, words: 0, letters: 0, timeMs: 0, bestWin: 0, wonGuesses: 0, wonRated: 0,
   // hints used, and the games counted since hints were (0.29.0) - for "per game" - Guess, then Letters below
@@ -93,7 +94,8 @@ export const stats = read('wg.stats', {
   // Tiles' own numbers, kept per language and level ('pl|normal', 'en|people' ...) so its tab can show any mix
   // of them: the sums of tiles.js results(), and the best game and best move so far.
   tl: {},
-});
+};
+export const stats = read('wg.stats', defaultStats);
 const unique = new Set(stats.unique);
 export const saveStats = () => { stats.unique = [...unique]; write('wg.stats', stats); };
 
@@ -110,7 +112,7 @@ export const saveStats = () => { stats.unique = [...unique]; write('wg.stats', s
 //          difficulty) and w (the word, when won)
 //   Letters: g (tries), len, ch (typed letters), gr (green), yl (yellow)
 //   Connect: f (words found without a hinted letter), fh (with one), b (bonus words), h (hints), long, gn (the game's name)
-//   Tiles: device-owned settled placements and tiles, natural completion, plus historical result fields;
+//   Tiles: device-owned settled placements and tiles, natural completion, boardSize, plus historical result fields;
 //          wc (words formed), wp (word points, without rack bonus), bw / long ({ w, score, at }), seven,
 //          bx (bonus-square uses, d / t = 2× / 3× letter, D / T = 2× / 3× word).
 stats.rec ??= {};
@@ -213,7 +215,7 @@ const newestResultFirst = (a, b) => b.endedAt - a.endedAt || (b.auto || 0) - (a.
 let finished = [];
 try {
   const stored = JSON.parse(localStorage.getItem('wg.finished'));
-  if (Array.isArray(stored)) finished = stored.slice(0, FINISHED_RESERVE + FINISHED_LIMIT);
+  if (Array.isArray(stored)) finished = stored;
 } catch { /* storage unavailable or invalid */ }
 export const listFinished = () => finished.slice(0, FINISHED_LIMIT);
 // Kept games survive the recent-game limit (owner, 2026-11-26).
@@ -267,15 +269,15 @@ function resultSnapshot(game) {
     guess: ['cat', 'diff', 'friend', 'secret', 'guesses', 'bestWin'],
     letters: ['cat', 'diff', 'len', 'tries', 'marks', 'secret', 'guesses'],
     connect: ['diff', 'key', 'ring', 'board', 'found', 'shown', 'bonus', 'hints'],
-    tiles: ['aids'],
+    tiles: ['aids', 'dictionary'],
   };
   const result = pick(game, [...common, ...fields[game.mode ?? 'guess']]);
   if (game.mode === 'tiles') {
     const S = game.state, rated = S.rules?.rating !== false;
     // Preserve the final board and history, with the action log only where end ratings replay it (owner, 2026-11-26).
     result.state = {
-      ...pick(S, ['lang', 'board', 'players', 'rules', 'scores', 'over', 'out', 'cells', 'clock', 'hints', 'moves']),
-      ...(rated ? pick(S, ['start', 'words', 'log']) : { log: S.log.filter(a => a.type === 'resign' && a.removed) }),
+      ...pick(S, ['lang', 'board', 'players', 'rules', 'scores', 'over', 'out', 'cells', 'clock', 'hints', 'moves', 'words']),
+      ...(rated ? pick(S, ['start', 'log']) : { log: S.log.filter(a => a.type === 'resign' && a.removed) }),
     };
     if (rated && game.evals) result.evals = game.evals.map(ev => ev && {
       ...pick(ev, ['word', 'best', 'reference']),
@@ -305,6 +307,67 @@ function keepFinished(game, status, fields = {}) {
 }
 
 export const listSaves = () => [...saves].sort((a, b) => b.updated - a.updated);
+
+export function backupData(sections = BACKUP_SECTIONS) {
+  const { ach, col, colFrom, ...statistics } = stats;
+  const all = {
+    stats: { ...statistics, unique: [...unique] },
+    achievements: ach || { since: Date.now(), n: {}, got: {} },
+    games: { active: saves, finished, kept: listKept() },
+    collection: { words: col, from: colFrom },
+    settings: backupPreferences(settings),
+  };
+  return Object.fromEntries(sections.map(key => [key, all[key]]));
+}
+
+export function restoreBackup(data, mode) {
+  const next = restoreBackupSections(backupData(), data, mode);
+  const { active, finished: recent, kept } = next.games;
+  const restored = {
+    ...defaultStats, rec: {}, ...next.stats, ach: next.achievements, col: next.collection.words, colFrom: next.collection.from,
+  };
+  if (data.stats || data.games) {
+    for (const list of [active, recent, kept]) for (const game of list) {
+      restored.gameNo = Math.max(restored.gameNo, game.auto || 0);
+    }
+  }
+  const writes = [];
+  const queue = (key, value) => writes.push({ key, prev: localStorage.getItem(key), raw: JSON.stringify(value) });
+  if (data.stats || data.achievements || data.collection || restored.gameNo !== stats.gameNo) queue('wg.stats', restored);
+  if (data.games) {
+    queue('wg.saves', active);
+    queue('wg.finished', recent);
+    queue(keptKey, kept);
+  }
+  if (data.settings) queue('wg.settings', { ...settings, ...next.settings });
+  // Free space before growing any key. If a write exceeds the quota, put back the original values
+  // before changing any of the live objects that the game screens hold.
+  const growth = ({ raw, prev }) => raw.length - (prev ? prev.length : 0);
+  writes.sort((a, b) => growth(a) - growth(b));
+  let written = 0;
+  try {
+    for (const { key, raw } of writes) { localStorage.setItem(key, raw); written++; }
+  } catch (error) {
+    for (const { key, prev } of writes.slice(0, written).reverse()) {
+      if (prev === null) localStorage.removeItem(key); else localStorage.setItem(key, prev);
+    }
+    throw error;
+  }
+  if (data.stats) {
+    for (const key of Object.keys(stats)) if (!(key in restored)) delete stats[key];
+    unique.clear();
+    for (const word of restored.unique) unique.add(word);
+  }
+  if (data.achievements && stats.ach && stats.ach !== next.achievements) {
+    for (const key of Object.keys(stats.ach)) if (!(key in next.achievements)) delete stats.ach[key];
+    restored.ach = Object.assign(stats.ach, next.achievements);
+  }
+  if (data.collection) colSets.clear();
+  Object.assign(stats, restored);
+  if (data.games) { saves = active; finished = recent; }
+  if (data.settings) Object.assign(settings, next.settings);
+}
+
 // A game this phone joined on someone else's phone (Tiles on several phones): here only while it is played - never
 // saved, never listed (owner, 2026-09-27: "the game isn't saved on his device").
 const live = new Map();
@@ -393,12 +456,13 @@ export function recordLettersEnd(game) {
 // computer's own moves never count (tiles.js results). `id` = its save, which goes.
 // `game` = its save. Practice retains only participation and time.
 export function recordTilesEnd(game, only, help) {
-  closeRecord(game, 'done', { finished: tilesRecord(game.state, only).finished, ...help });
+  const { finished, bestGame, boardSize } = tilesRecord(game.state, only);
+  closeRecord(game, 'done', { finished, bestGame, boardSize, ...help });
   if (game.state.over) keepFinished(game, 'over');
   deleteSave(game.id);
 }
 // a Tiles game's record: its numbers for this device's people (tiles.js results)
-export const tilesRecord = (state, only) => { const r = results(state, only); return { ...r, lv: r.level, lang: r.lang }; };
+export const tilesRecord = (state, only) => { const r = results(state, only); return { ...r, lv: r.level, boardSize: sizeOf(state.board) }; };
 
 // Only actions owned here since joining/rebuilding this seat can enter its live totals.
 export function tilesProgress(game, only = -1) {
@@ -526,10 +590,16 @@ export function totals(mode, lang = 'all', saved = stats) {
   const wordsFormed = wordGames.reduce((n, r) => n + r.wc, 0), wordPoints = wordGames.reduce((n, r) => n + r.wp, 0);
   const bestWord = fair.reduce((a, r) => r.bw && (!a || r.bw.score > a.score) ? r.bw : a, null);
   const longest = fair.reduce((a, r) => r.long && (!a || [...r.long.w].length > [...a.w].length) ? r.long : a, null);
+  const bestGames = {};
+  const addBest = (size, score) => {
+    if (Number.isFinite(score) && (bestGames[size] == null || score > bestGames[size])) bestGames[size] = score;
+  };
+  for (const r of fair) if (r.end === 'done' && r.finished !== 0) addBest(r.boardSize || 'legacy', r.bestGame);
+  for (const r of old) addBest('legacy', r.bestGame);
   // Old Tiles 'played'/'done' included surrender, so they cannot establish a natural finish.
   return { ...common, finished: rs.reduce((n, r) => n + (r.finished || 0), 0),
     words: sum('moves') + old.reduce((n, r) => n + (r.moves || 0), 0), tiles: sum('tiles'),
     wordsFormed, wordPoints, avgWordPoints: wordsFormed ? wordPoints / wordsFormed : null,
-    bestWord, longest, seven: sum('seven'),
+    bestWord, longest, bestGames, seven: sum('seven'),
     bonuses: Object.fromEntries(['d', 't', 'D', 'T'].map(k => [k, fair.reduce((n, r) => n + (r.bx?.[k] || 0), 0)])) };
 }

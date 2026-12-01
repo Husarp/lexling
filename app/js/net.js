@@ -3,8 +3,11 @@
 // the internet (net-web.js: Firebase, on every device once it is set up), with
 // the same calls and events. The tests put stand-ins on window.__netMock ({ near, bt, lan }).
 import { webLink, webConfigured } from './net-web.js';
+import { PLAYERS_MAX } from './tiles.js';
 const PLUGIN = { near: 'NearbyLink', bt: 'BluetoothLink', lan: 'LanLink' };
 export const KINDS = ['near', 'bt', 'lan', 'web'];
+// Bluetooth Classic can have up to seven active peripherals on the host's piconet.
+export const hostPlayerLimit = kind => kind === 'bt' ? 8 : PLAYERS_MAX;
 let web = null;
 
 // what the host is told joins: the phone's own name (its Bluetooth name), else what it is
@@ -30,7 +33,7 @@ export function net(kind) {
   return {
     kind,
     state: () => p().state(),
-    host: (name, room) => p().host({ name, room }),   // room: the internet's code to host under again → { code }
+    host: (name, room) => p().host({ name, room }),   // → invite fields: web { code }, lan/near { address }, bt { name }
     stopHosting: () => p().stopHosting(),
     search: () => p().search(),
     stopSearch: () => p()?.stopSearch() ?? Promise.resolve(),

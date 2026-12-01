@@ -3682,6 +3682,95 @@ zuchelków
 żenidłom
 żenidłu
 
+# 2026-12-01 — Polish loanword review.
+# Owner picks.
+afterparty
+airbag
+backstage
+backup
+benchmark
+brunch
+bungee
+cache
+cashback
+catering
+chillout
+coach
+coaching
+cool
+croissant
+dame
+deadline
+design
+dijon
+diss
+feedback
+fun
+gaelic
+gameplay
+gamer
+gangsta
+geek
+gospel
+grunge
+hacker
+howgh
+kimchi
+kirsch
+layout
+pull
+try
+
+# Other spellings excluded by the loanword review.
+backslash
+blockbuster
+caddy
+case
+challenge
+chargeback
+checklist
+cocktail
+content
+cricket
+download
+escape
+fengshui
+forward
+lead
+look
+marine
+nerd
+newton
+outfit
+outsourcing
+penthouse
+podcast
+roast
+rockmen
+screenshot
+security
+setup
+shopping
+short
+smartphone
+software
+sorry
+thai
+tour
+track
+tracker
+tracking
+trailer
+trip
+tutorial
+update
+waterproof
+
+# Owner 2026-12-01: also out.
+lol
+sotho
+therawadin
+
 # Slang: kept as familiar (owner, 2026-11-30: slang that is in the dictionary stays).
 
 # Slurs outside the existing offensive filter.

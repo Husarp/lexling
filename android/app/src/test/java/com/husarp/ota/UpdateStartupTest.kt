@@ -5,6 +5,9 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkInfo
 import android.os.Looper
+import androidx.work.Configuration
+import androidx.work.WorkManager
+import com.getcapacitor.JSObject
 import com.husarp.lexling.R
 import com.husarp.ota.core.BundleFile
 import com.husarp.ota.core.CheckChannel
@@ -34,6 +37,7 @@ import org.robolectric.shadows.ShadowNetworkInfo
 @Config(sdk = [33], application = Application::class)
 class UpdateStartupTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
+    private val prefs get() = app.getSharedPreferences(UPDATE_SETTINGS_PREFERENCES, Context.MODE_PRIVATE)
     @get:Rule val tmp = TemporaryFolder()
 
     @Test fun fullDownloadNoticeUsesLocalizedDecimalMegabytes() {
@@ -45,21 +49,95 @@ class UpdateStartupTest {
         assertEquals("", english.apkDownloadNote(0))
     }
 
-    @Test fun legacyPreferencesMapToSixHoursAndKeepOtherSettings() {
-        val prefs = app.getSharedPreferences("ota-settings", Context.MODE_PRIVATE)
-        for (frequency in listOf("open", "manual", "garbled")) {
-            prefs.edit().putString("checkFrequency", frequency).putBoolean("automatic", false)
-                .putBoolean("setupAnswered", true).putInt("mobileLimitMb", 0).apply()
-            val settings = updater().updateSettings()
-            assertEquals(6L, settings.periodicHours)
-            assertFalse(settings.smallFixes)
-            assertTrue(settings.setupAnswered)
-            assertEquals(0, settings.mobileLimitMb)
+    @Test fun freshInstallPersistsAndAdvertisesOpen() {
+        val updater = updater()
+        assertEquals("open", updater.updateSettings().checkFrequency)
+        assertEquals("open", prefs.getString("checkFrequency", null))
+        assertEquals("[\"open\",\"1h\",\"6h\",\"24h\"]", updater.settingsJson().getJSONArray("checkFrequencies").toString())
+        assertEquals("open", updater().updateSettings().checkFrequency)
+    }
+
+    @Test fun existingPreferencesWithoutFrequencyKeepSixHoursAndOtherSettings() {
+        prefs.edit().putBoolean("automatic", false).putBoolean("setupAnswered", true).putInt("mobileLimitMb", 0).apply()
+        val settings = updater().updateSettings()
+        assertEquals("6h", settings.checkFrequency)
+        assertEquals("6h", prefs.getString("checkFrequency", null))
+        assertFalse(settings.smallFixes)
+        assertTrue(settings.setupAnswered)
+        assertEquals(0, settings.mobileLimitMb)
+    }
+
+    @Test fun existingStateWithoutPreferencesKeepsSixHours() {
+        val engine = engine()
+        engine.coldStart()
+        assertEquals("6h", updater(engine).updateSettings().checkFrequency)
+        assertEquals("6h", prefs.getString("checkFrequency", null))
+    }
+
+    @Test fun resetFromMaintenanceKeepsUpdateSettings() {
+        prefs.edit().putBoolean("setupAnswered", true).putBoolean("smallFixes", false)
+            .putInt("mobileLimitMb", 0).putString("checkFrequency", "24h").apply()
+        val updater = updater()
+        val before = updater.updateSettings()
+        var completed = false
+
+        assertTrue(updater.restart(reset = true) { completed = true })
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (updater.isBusy() && System.nanoTime() < deadline) Thread.sleep(10)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue(completed)
+        assertEquals(before, updater.updateSettings())
+        assertEquals(before, updater().updateSettings())
+    }
+
+    @Test fun storedFrequenciesAreKeptAndUnsupportedValuesResolveToSixHours() {
+        for (frequency in listOf("1h", "6h", "24h", "open", "manual", "garbled")) {
+            prefs.edit().putString("checkFrequency", frequency).apply()
+            val expected = if (frequency in listOf("manual", "garbled")) "6h" else frequency
+            assertEquals(expected, updater().updateSettings().checkFrequency)
+            assertEquals(expected, prefs.getString("checkFrequency", null))
         }
         prefs.edit().putInt("checkFrequency", 6).apply()
-        assertEquals(6L, updater().updateSettings().periodicHours)
-        prefs.edit().putString("checkFrequency", "24h").apply()
-        assertEquals(24L, updater().updateSettings().periodicHours)
+        assertEquals("6h", updater().updateSettings().checkFrequency)
+    }
+
+    @Test fun openChecksOnColdStartAndOnReturnToForeground() {
+        shadowOf(app.getSystemService(ConnectivityManager::class.java)).setActiveNetworkInfo(null)
+        val updater = updater()
+        fun checkCount() = updater.engine.log.read().lineSequence().count { "Check started (background/start)" in it }
+
+        updater.setForeground(true)
+        updater.prepareLaunch {}
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (updater.launching && System.nanoTime() < deadline) Thread.sleep(10)
+        assertFalse(updater.launching)
+        assertEquals(1, checkCount())
+
+        updater.setForeground(false)
+        updater.setForeground(true)
+        while (updater.isBusy() && System.nanoTime() < deadline) Thread.sleep(10)
+        assertEquals(2, checkCount())
+    }
+
+    @Config(application = OtaApplication::class)
+    @Test fun openCancelsPeriodicWorkAndHourlyChoiceSchedulesItAgain() {
+        shadowOf(app.getSystemService(ConnectivityManager::class.java)).setActiveNetworkInfo(null)
+        if (!WorkManager.isInitialized()) WorkManager.initialize(app, Configuration.Builder().build())
+        val manager = WorkManager.getInstance(app)
+        val otaApp = app as OtaApplication
+        fun activePeriodicWork() = manager.getWorkInfosForUniqueWork("ota-6h").get(10, TimeUnit.SECONDS)
+            .filterNot { it.state.isFinished }
+        fun frequency(value: String) = otaApp.updater.setUpdateSettings(JSObject().put("checkFrequency", value))
+
+        otaApp.bundleSelected()
+        assertTrue(activePeriodicWork().isEmpty())
+        frequency("1h")
+        assertEquals(TimeUnit.HOURS.toMillis(1), activePeriodicWork().single().periodicityInfo?.repeatIntervalMillis)
+        frequency("open")
+        assertTrue(activePeriodicWork().isEmpty())
+        frequency("24h")
+        assertEquals(TimeUnit.HOURS.toMillis(24), activePeriodicWork().single().periodicityInfo?.repeatIntervalMillis)
     }
 
     @Test fun youngStagedBundleWaitsByDefaultAndCanBeUsedForRecovery() {
@@ -147,7 +225,7 @@ class UpdateStartupTest {
             R.string.ota_notification_open_version, R.string.ota_installing_version, R.string.ota_install_update,
             R.string.ota_get_update, R.string.ota_rollback_title, R.string.ota_rollback_blocked,
             R.string.ota_rollback_text, R.string.ota_downloading, R.string.ota_startup_fix_ready,
-            R.string.ota_app_ready_version, R.string.ota_ready_version, R.string.ota_app_required_text,
+            R.string.ota_app_ready_version, R.string.ota_ready_version,
             R.string.ota_lexling_version, R.string.ota_android_version, R.string.ota_ready_combined,
             R.string.ota_last_checked_today, R.string.ota_last_checked
         )
@@ -163,11 +241,12 @@ class UpdateStartupTest {
         assertTrue(pl.getString(R.string.ota_download_amount, 1.5, 2.5).contains("2,5"))
     }
 
-    private fun updater(): Updater {
+    private fun updater(engine: Engine = engine()) = Updater(app, engine, ManifestVerifier(ByteArray(32)))
+
+    private fun engine(): Engine {
         val root = tmp.newFolder()
         val embedded = Manifest(version = "0.74.0", minShellApi = 2, releasedAt = 0, expiresAt = Long.MAX_VALUE,
             kind = "feature", message = "", files = listOf(BundleFile("index.html", "0".repeat(64), 0, "index")))
-        val engine = Engine(root, embedded, 2, EventLog(root.resolve("updater.log")))
-        return Updater(app, engine, ManifestVerifier(ByteArray(32)))
+        return Engine(root, embedded, 2, EventLog(root.resolve("updater.log")))
     }
 }

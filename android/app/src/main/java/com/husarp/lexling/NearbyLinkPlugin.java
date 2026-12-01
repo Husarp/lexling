@@ -137,7 +137,11 @@ public class NearbyLinkPlugin extends Plugin {
 
     // what the other phones see: this phone's key and its name
     private String endpointName() {
-        String name = deviceName().replace('|', ' ');
+        return endpointName(deviceName());
+    }
+
+    private String endpointName(String label) {
+        String name = label.replace('|', ' ');
         return key + "|" + (name.length() > 40 ? name.substring(0, 40) : name);
     }
 
@@ -369,10 +373,14 @@ public class NearbyLinkPlugin extends Plugin {
         if (!allowed()) { call.reject("permission"); return; }
         AdvertisingOptions options = new AdvertisingOptions.Builder().setStrategy(Strategy.P2P_STAR)
             .setConnectionType(ConnectionType.NON_DISRUPTIVE).build();
-        client().startAdvertising(endpointName(), SERVICE_ID, lifecycle, options)
-            .addOnSuccessListener(v -> call.resolve())
+        String label = call.getString("name", "");
+        String endpoint = label != null && label.startsWith("Lexling ") ? endpointName(label) : endpointName();
+        JSObject result = new JSObject();
+        result.put("address", key);
+        client().startAdvertising(endpoint, SERVICE_ID, lifecycle, options)
+            .addOnSuccessListener(v -> call.resolve(result))
             .addOnFailureListener(e -> {
-                if (code(e) == ConnectionsStatusCodes.STATUS_ALREADY_ADVERTISING) call.resolve();
+                if (code(e) == ConnectionsStatusCodes.STATUS_ALREADY_ADVERTISING) call.resolve(result);
                 else call.reject("cannot host: " + why(e));
             });
     }

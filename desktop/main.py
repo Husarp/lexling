@@ -156,7 +156,9 @@ class Bridge:
 
     def open_url(self, url: str) -> bool:
         # never hand an arbitrary string to the shell: only ordinary web links, and only ours
-        if not re.fullmatch(r"https://github\.com/[\w.\-/]+", url or ""):
+        # GitHub releases, and the "look it up" web search for a word with no meaning (owner, 2026-12-01)
+        if not (re.fullmatch(r"https://github\.com/[\w.\-/]+", url or "")
+                or re.fullmatch(r"https://www\.google\.com/search\?q=[\w%.+\-]+", url or "")):
             return False
         webbrowser.open(url)
         return True
@@ -187,6 +189,34 @@ class Bridge:
             if target is not None:
                 target.unlink(missing_ok=True)
             return False
+
+    def save_backup(self, name: str, content: str) -> str:
+        if not isinstance(name, str) or not re.fullmatch(r"lexling-backup-\d{4}-\d{2}-\d{2}\.lexling", name):
+            return "error"
+        if not isinstance(content, str) or len(content) > 22_369_624:
+            return "error"
+        staged = None
+        try:
+            data = base64.b64decode(content, validate=True)
+            if not data.startswith(b"LXBACKUP"):
+                return "error"
+            save_dialog = webview.FileDialog.SAVE if hasattr(webview, "FileDialog") else webview.SAVE_DIALOG
+            selected = webview.windows[0].create_file_dialog(
+                save_dialog, save_filename=name, file_types=("Lexling backup (*.lexling)",)
+            )
+            if not selected:
+                return "cancel"
+            target = Path(selected if isinstance(selected, str) else selected[0])
+            with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as out:
+                staged = Path(out.name)
+                out.write(data)
+            staged.replace(target)
+            return "ok"
+        except (OSError, ValueError):
+            return "error"
+        finally:
+            if staged is not None:
+                staged.unlink(missing_ok=True)
 
     def install_update(self, url: str, version: str) -> str:
         """The new version (APP-STANDARDS.md): LexlingSetup-X.Y.Z.exe downloaded into the temp folder, started, and this

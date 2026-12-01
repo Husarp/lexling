@@ -28,7 +28,7 @@ const { lettersGameScreen } = await import('../app/js/letters-game.js');
 const { connectGameScreen } = await import('../app/js/connect-game.js');
 const { tilesGameScreen } = await import('../app/js/tiles-game.js');
 const { newGame: newTiles, resign } = await import('../app/js/tiles.js');
-const { settingsScreen } = await import('../app/js/screens.js');
+const { newGameScreen, settingsScreen, whatsnewScreen } = await import('../app/js/screens.js');
 settings.sound = false;
 setLang('en');
 
@@ -38,12 +38,35 @@ const $ = sel => document.querySelector(sel);
 const typed = key => document.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 const base = mode => ({ id: mode, mode, status: 'playing', lang: 'en', diff: 'normal', timeMs: 0 });
 const open = (screen, game) => { putSave(game); location.hash = '#/game/' + game.id; return screen(root, game.id); };
-function gameMenu() {
-  const menu = $('.topbar .game-menu');
+function gameMenu(selector = '.topbar') {
+  const menu = $(selector + ' .game-menu');
   assert.equal(menu.textContent, 'Menu');
   assert.equal(menu.getAttribute('href'), '#/');
   assert.equal(menu.querySelector('svg').getAttribute('aria-hidden'), 'true');
+  assert.equal(menu.querySelector('svg path').getAttribute('d'), 'm3 11 9-7 9 7M5 10v10h14V10M10 20v-6h4v6');
 }
+function headerBack(href, label) {
+  const links = [...document.querySelectorAll('.topbar a:not(.brand)')];
+  assert.equal(links.length, 1);
+  const [back] = links;
+  assert.ok(back.matches('.game-back'));
+  assert.equal(back.getAttribute('href'), href);
+  assert.equal(back.getAttribute('aria-label'), label);
+  assert.equal(back.textContent, '');
+  assert.equal(back.querySelector('svg').getAttribute('aria-hidden'), 'true');
+  assert.equal(back.querySelector('svg').getAttribute('viewBox'), '0 0 256 256');
+  assert.equal(back.querySelector('svg').getAttribute('fill'), 'currentColor');
+  assert.equal(back.querySelector('svg path').getAttribute('d'), 'M228,128a12,12,0,0,1-12,12H69l51.52,51.51a12,12,0,0,1-17,17l-72-72a12,12,0,0,1,0-17l72-72a12,12,0,0,1,17,17L69,116H216A12,12,0,0,1,228,128Z');
+}
+newGameScreen(root, null, () => {});
+headerBack('#/games/guess', 'Back');
+setLang('pl');
+whatsnewScreen(root);
+headerBack('#/settings', 'Wróć do ustawień');
+setLang('en');
+whatsnewScreen(root);
+headerBack('#/settings', 'Back to Settings');
+
 function guide(mode, board) {
   gameMenu();
   const before = $(board), hash = location.hash;
@@ -192,6 +215,7 @@ for (const reduce of [false, true]) {
   assert.equal(win.status, 'won');
   await new Promise(resolve => setTimeout(resolve, 260));
   assert.ok($('.outcome.won'));
+  gameMenu('.result-actions');
   assert.equal(!!$('.lt-win-pulse'), !reduce);
   assert.equal(document.querySelectorAll('.lt-confetti i').length, reduce ? 0 : 48);
   stop();

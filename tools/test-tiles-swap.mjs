@@ -42,7 +42,7 @@ function screen(draft = []) {
       && !c.draft.some((d, i) => i !== skip && d.r === r && d.c === col),
   };
   const release = source.slice(source.indexOf('  const release = (e, cancelled) => {'), source.indexOf("  play.addEventListener('pointerup'"));
-  runInNewContext(['placeAt', 'nextSquare', 'rackOrder', 'reorder', 'gapAt', 'moveDrag', 'stopDrag', 'tap', 'swapTarget', 'swapDraft', 'swapRackTile', 'drop', 'paintRack', 'locateTile'].map(fn).join('\n') + release + '\nthis.release = release;', c);
+  runInNewContext(['placeAt', 'nextSquare', 'rackOrder', 'reorder', 'gapAt', 'moveDrag', 'stopDrag', 'returnSelectedDraft', 'tap', 'swapTarget', 'swapDraft', 'swapRackTile', 'drop', 'paintRack', 'locateTile'].map(fn).join('\n') + release + '\nthis.release = release;', c);
   c.hover = (p, x, y) => { c.dragGeometry = null; c.press = p; c.moveDrag(x, y); };
   c.tapTile = (di, heldMs = 100, cancelled = false) => {
     c.press = { id: 1, kind: 'tile', di, at: 10, drag: false };
@@ -132,7 +132,23 @@ for (const kind of ['rack', 'tile']) {
   c.paintRack();
   check('the incoming tile now shadows its new slot', c.rackEl.innerHTML.includes('class="rt used shadow" data-slot="0"'), true);
   c.tapTile(0);
-  check('with no selection the next tap returns the tile to its shadow', [c.draft, c.returns, c.follows], [[b], [[2], [0]], 1]);
+  check('the first tap selects the draft tile', [c.sel, c.draft], [0, [tile(0, 'r', 7, 7), b]]);
+  c.tapTile(0);
+  check('a second tap returns the tile to its shadow', [c.sel, c.draft, c.returns, c.follows], [-1, [b], [[2], [0]], 1]);
+}
+{
+  const a = tile(0, 't', 7, 7), blank = tile(3, 'z', 7, 8, { blank: true }), c = screen([a, blank]);
+  c.tapTile(0);
+  c.tapTile(1);
+  check('two draft taps swap squares and keep the chosen blank', [c.sel, c.draft, c.returns],
+    [-1, [{ ...a, c: 8 }, { ...blank, c: 7 }], []]);
+  c.tapTile(1);
+  c.tap({ kind: 'rack', slot: 2 });
+  check('tapping the rack returns the selected draft to its own slot', [c.sel, c.draft, c.returns],
+    [-1, [{ ...a, c: 8 }], [[3]]]);
+  c.tapTile(0);
+  c.tap({ kind: 'board', cell: { r: 7, c: 9 } });
+  check('tapping an empty square recalls the selected draft', [c.sel, c.draft, c.returns], [-1, [], [[3], [0]]]);
 }
 {
   const a = tile(0, 't', 7, 7), c = screen([a]);
@@ -152,7 +168,8 @@ for (const kind of ['rack', 'tile']) {
   c.tapTile(0, 600);
   check('holding a blank opens the picker and preserves its letter', [c.picker, c.draft], [0, [blank, a]]);
   c.tapTile(0);
-  check('one short tap returns a blank to the rack', c.draft, [a]);
+  c.tapTile(0);
+  check('two short taps return a blank to the rack', c.draft, [a]);
 }
 {
   const a = tile(0, 't', 7, 7), b = tile(1, 'a', 7, 8, { hint: 'small' }), c = screen([a, b]);
@@ -190,6 +207,7 @@ for (const kind of ['rack', 'tile']) {
   c.drop({ kind: 'tile', di: 0 }, 8, 7);
   c.locateTile(2);
   check('shadow highlights the matching tile after a swap for one second', c.located, ['[data-i="113"]', 1000]);
+  c.tapTile(0);
   c.tapTile(0);
   c.paintRack();
   check('returned duplicate is active again in its own slot', c.rackEl.innerHTML.includes('<span class="rt" data-slot="2">a'), true);
@@ -255,6 +273,7 @@ for (const kind of ['rack', 'tile']) {
   runInNewContext(board, c);
   const html = c.boardInner(c.S, { draft: c.draft, drop: 112, bad: true });
   check('occupied target face renders drop highlight even on an invalid move', /class="t new bad drop"/.test(html), true);
+  check('selected draft face gets its own highlight', /class="t new sel"/.test(c.boardInner(c.S, { draft: c.draft, selected: 112 })), true);
 }
 {
   const c = screen([tile(0, 't', 7, 9)]);

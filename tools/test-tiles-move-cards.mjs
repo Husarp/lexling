@@ -12,17 +12,17 @@ globalThis.matchMedia = query => ({ matches: reduced && query === '(prefers-redu
 globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 window.HTMLElement.prototype.scrollTo = function () {};
 window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
-window.HTMLDialogElement.prototype.close = function () { this.open = false; };
+window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event('close')); };
 
 const requests = [];
 globalThis.fetch = async path => {
-  if (path.startsWith('https://en.wiktionary.org/')) return new Promise(resolve => requests.push(resolve));
+  if (/^https:\/\/(en|pl)\.wiktionary\.org\//.test(path)) return new Promise(resolve => requests.push(resolve));
   if (path === 'data/index.json') return { json: async () => ({ counts: { pl: 1, en: 1 }, dims: 1 }) };
   if (path.endsWith('/vocab.json')) return { json: async () => ({ words: [], hard: { idx: [], score: [] }, secret: [] }) };
   if (path.endsWith('/pool.json')) return { json: async () => ({ drop: [] }) };
   if (path.endsWith('/ac.bin')) return { arrayBuffer: async () => new ArrayBuffer(0) };
   if (path.endsWith('.txt')) return { text: async () => '' };
-  assert.equal(path, 'data/en/tiles.bin');
+  assert.match(path, /^data\/(en|pl)\/tiles\.bin$/);
   const bytes = await readFile(new URL('../app/' + path, import.meta.url));
   return { arrayBuffer: async () => Uint8Array.from(bytes).buffer };
 };
@@ -30,19 +30,20 @@ globalThis.fetch = async path => {
 const { tilesGameScreen } = await import('../app/js/tiles-game.js');
 const { settingsScreen } = await import('../app/js/screens.js');
 const { ACCENTS, applyAccent, playerIcon } = await import('../app/js/ui.js');
-const { settings, newGame: save, recordTilesEnd } = await import('../app/js/store.js');
-const { apply, newGame, pass } = await import('../app/js/tiles.js');
+const { settings, newGame: save, getSave, recordTilesEnd } = await import('../app/js/store.js');
+const { apply, checkWord, loadTileWords, newGame, pass } = await import('../app/js/tiles.js');
 const { setLang } = await import('../app/js/i18n.js');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 let cleanup, count = 0;
 const check = (actual, expected, name) => { assert.deepEqual(actual, expected, name); count++; };
 const wordMove = (kind, p, w) => ({ kind, p, score: 5, words: [{ w, score: 5 }] });
-const start = async state => {
+const start = async (state, fields) => {
   if (cleanup) cleanup();
-  const game = save({ mode: 'tiles', lang: 'en', state, toasted: true });
+  const game = save({ mode: 'tiles', lang: 'en', state, toasted: true, ...fields });
   location.hash = '#/game/' + game.id;
   cleanup = await tilesGameScreen(root, game.id);
   await settle();
+  return game.id;
 };
 const cards = () => [...root.querySelectorAll('.mcards .mc')].map(el => [el.classList[1], el.classList[2]]);
 
@@ -103,14 +104,112 @@ try {
   await settle();
   requests[1]({ status: 404 });
   await settle();
-  check(dialogs()[0].querySelector('.word-meaning').textContent, 'No meaning found for empty', 'the empty result replaces loading');
+  const opened = [];
+  window.open = (...args) => opened.push(args);
+  const search = () => dialogs()[0].querySelector('[data-meaning-search]');
+  check([dialogs()[0].querySelector('.word-meaning p').textContent, search().textContent, search().hidden],
+    ['No meaning found for empty', 'Look it up', false], 'the empty result replaces loading with a search button');
+  check(opened.length, 0, 'an empty result does not open the browser');
+  search().click();
+  check(opened.pop(), ['https://www.google.com/search?q=define+empty', '_blank', 'noopener'], 'the English search opens in a browser tab');
   cleanup();
   cleanup = null;
   check(dialogs().length, 0, 'leaving Tiles closes the meaning popup');
 
-  await start({ ...state, moves: [{ kind: 'play', p: 1, bingo: true, score: 64,
-    words: [{ w: 'nectars', score: 11 }, { w: 'sat', score: 3 }] }] });
-  check(cardScore('them'), ['nectars 61 + sat 3', '64'], 'multiword card includes the bingo in the longest word and keeps the total');
+  setLang('pl');
+  const plState = newGame({ lang: 'pl', players: [{}, {}], first: 0, seed: 1, rules: { open: true, rating: false } });
+  await start({ ...plState, moves: [wordMove('play', 1, 'żółć')] }, { lang: 'pl' });
+  Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+  word('żółć').click();
+  check([dialogs()[0].querySelector('.word-meaning p').textContent, search().hidden, requests.length],
+    ['Brak połączenia z internetem', true, 2], 'the offline message appears without a lookup or search button');
+  delete navigator.onLine;
+  window.dispatchEvent(new window.Event('online'));
+  check([search().textContent, search().hidden], ['Sprawdź, co to znaczy', false], 'reconnecting reveals the Polish search button');
+  window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
+    Plugins: { AppUpdate: { openUrl: async args => opened.push(args) } } };
+  search().click();
+  const plUrl = 'https://www.google.com/search?q=%C5%BC%C3%B3%C5%82%C4%87+znaczenie';
+  check(opened.pop(), { url: plUrl }, 'Android sends the encoded Polish query to the external-browser bridge');
+  delete window.Capacitor;
+  dialogs()[0].querySelector('.gs-close').click();
+
+  word('żółć').click();
+  await settle();
+  requests[2]({ ok: false, status: 503 });
+  await settle();
+  check(search().hidden, false, 'a failed request while online offers search');
+  window.pywebview = { api: { open_url: url => opened.push(url) } };
+  search().click();
+  check(opened.pop(), plUrl, 'Windows sends the search URL to the default-browser bridge');
+  delete window.pywebview;
+  setLang('en');
+
+  await start({ ...state, moves: [{ kind: 'play', p: 1, bingo: true, score: 79,
+    words: [{ w: 'letters', score: 11 }, { w: 'students', score: 18 }] }] });
+  check(cardScore('them'), ['letters 61 + students 18', '79'], 'main word gets the bingo even when the cross-word is longer');
+
+  const box = root.querySelector('.mc.them .w');
+  const copy = box.querySelector('.mc-copy');
+  const fontSize = () => parseFloat(box.style.fontSize) || 19;
+  let lines = () => fontSize() > 15 ? 3 : 2;
+  Object.defineProperties(box, { clientWidth: { value: 100 }, clientHeight: { value: 50 } });
+  Object.defineProperties(copy, {
+    scrollWidth: { value: 100 },
+    scrollHeight: { get: () => Math.ceil(lines() * fontSize() * 1.2) },
+  });
+  const computed = globalThis.getComputedStyle;
+  const fit = () => {
+    Object.defineProperty(globalThis, 'getComputedStyle', { value: element => element === box
+      ? { fontSize: '19px', get lineHeight() { return fontSize() * 1.2 + 'px'; } }
+      : computed(element) });
+    try { root.firstElementChild.dispatchEvent(new window.Event('lexling:fit')); }
+    finally { Object.defineProperty(globalThis, 'getComputedStyle', { value: computed }); }
+  };
+  fit();
+  check([box.style.fontSize, copy.classList.contains('clipped')], ['15px', false], 'shrink just enough for two lines');
+  lines = () => 3;
+  fit();
+  check([box.style.fontSize, copy.style.getPropertyValue('--move-lines')], ['11px', '2'], 'clamp after reaching the readable minimum');
+  copy.click();
+  check(dialogs()[0].querySelector('.tl-move-detail').textContent, 'LETTERS 61 + STUDENTS 18', 'tap reveals the complete text');
+  dialogs()[0].querySelector('.gs-close').click();
+  box.querySelector('.mc-show').click();
+  check(dialogs()[0].querySelector('.tl-move-detail').textContent, 'LETTERS 61 + STUDENTS 18', 'keyboard button reveals the same text');
+  dialogs()[0].querySelector('.gs-close').click();
+  lines = () => 2;
+  fit();
+  check([box.style.fontSize, copy.classList.contains('clipped'), box.querySelector('.mc-show')],
+    ['', false, null], 'a wider layout restores the preferred size and removes the reveal button');
+  cleanup();
+  cleanup = null;
+
+  const dict = await loadTileWords('en');
+  const oldStart = newGame({ lang: 'en', players: [{}, { cpu: 'easy' }], first: 0, seed: 1,
+    words: dict.tag - 1, rules: { undo: true, rating: false } });
+  const oldAction = { type: 'place', placed: [{ r: 7, c: 7, ch: 'x' }, { r: 7, c: 8, ch: 'y' }] };
+  const oldPlay = apply(oldStart, oldAction, w => w === 'xy');
+  const stale = JSON.parse(JSON.stringify(pass(oldPlay)));
+  const id = await start(stale);
+  check(checkWord(dict, 'en', 'xy').ok, false, 'the current graph lacks the saved word');
+  check([cardScore('me'), root.querySelectorAll('.tb .t.last').length], [['xy 24', '24'], 2],
+    'a mismatched save opens with the old move and score');
+  root.querySelector('[data-act=pass]').click();
+  root.querySelector('[data-act=passYes]').click();
+  check(getSave(id).state.moves, [...stale.moves, { p: 0, kind: 'pass' }], 'the resumed game can make a new move');
+  root.querySelector('[data-act=undo]').click();
+  check([getSave(id).state.moves, getSave(id).state.cells, getSave(id).state.words], [stale.moves, stale.cells, stale.words],
+    'Undo after a resumed move preserves the saved board, history and tag');
+  const challengeStart = newGame({ lang: 'en', players: [{}, {}], first: 0, seed: 1,
+    words: dict.tag - 1, rules: { open: true, check: 'challenge', rating: false } });
+  const suspended = apply(challengeStart, oldAction, () => true);
+  const challengeId = await start(suspended);
+  const resumed = getSave(challengeId);
+  check([resumed.state.pending, resumed.state.moves, root.querySelector('[data-act=challenge]')],
+    [null, suspended.moves, null], 'an open challenge on the missing dictionary leaves the old word where it was');
+  const current = apply(resumed.state, { type: 'place', placed: [{ r: 6, c: 7, ch: 'u' }] }, () => true);
+  await start(current, { dictionary: JSON.parse(JSON.stringify(resumed.dictionary)) });
+  check(!!root.querySelector('[data-act=challenge]'), true, 'a move played on the new dictionary remains challengeable after resume');
   cleanup();
   cleanup = null;
 

@@ -1,31 +1,34 @@
-import { CLOSE_ICON } from './close-icon.js';
+import { BACK_ICON, CLOSE_ICON, MENU_ICON } from './close-icon.js';
 import { achievementIcon, achievementLock, tierShape } from './achievement-icons.js';
 import { achievementInk, achievementState, achievementPips, achievementBar, achievementDetail } from './achievement-view.js';
 // Menu, game picker, new game, statistics, settings. Markup is the design handoff's
 // (design/handoff/*.html), with the dummy text replaced by t(...) and live data.
 import { t, plural, esc, num, duration, ago, dateTime, checkTime, setLang, getLang, LANG_NAMES, languageName } from './i18n.js';
 import { deviceLanguage, settings, saveSettings, stats, listSaves, listKept, listRecentFinished, getSave, putSave, deleteSave, newGame, gameName, collected, totals, setupPractice } from './store.js';
-import { net, netKinds, netReady, nearbyHere, openLocation } from './net.js';
-import { createGuest } from './session.js';
+import { net, netKinds, netReady, nearbyHere, openLocation, hostPlayerLimit } from './net.js';
+import { createGuest, createLobbyHost, seatName, seatOrder } from './session.js';
+import { lobbyLink } from './tiles-lobby.js';
+import { joinPayload, joinQrSvg, scanJoinQr, showQrFullscreen } from './qr-join.js';
 import { has } from './dawg.js';
 import { cleanTiers, RARE_TIERS } from './rarity.js';
 import { TIERS, TIERED, CHALLENGES, gotAt } from './achievements.js';
 import { load, loadWords, preload, resolve, pickSecret, secretPool, secretWords, lengthStats } from './engine.js';
 import { feedback, pool, pick, LEN_MIN, LEN_MAX, TRIES_MAX } from './letters.js';
 import { makePuzzle, RANGE, RING_MIN, RING_MAX, WORD_MIN, visible, isDone } from './connect.js';
-import { BOARDS, STANDARD, levelKey, PLAYERS_MAX, newGame as tilesGame, apply as tilesApply, loadTileWords, valueOf, fullBag } from './tiles.js';
-import { nameOf, pickComputerLevel, topics, LABEL, bonusSeg, bonusOf, BONUS_MARKS, bonusMarksSeg, boardStyleSeg, FRAME_LOOKS, boardFrameSeg, tileSeg, applyTileLook } from './tiles-game.js';
-import { UI_ICONS, playerIcon, TILE_SETUP_ICONS, topbar, fillColor, confirmClick, applyTheme, applyAccent, applyButtonSize, applyTextSize, applyLettersContrast, ACCENTS, DARK_ACCENTS, PALETTES, GLYPH, modeTag, TILE, squares, remindBt, practiceBadge, openDialog, openRules, KEEP_STAR, keepButton, wireKeep, resultHref } from './ui.js';
+import { BOARDS, STANDARD, LEVEL_ORDER, levelKey, boardPlayerLimit, sizeOf, newGame as tilesGame, apply as tilesApply, loadTileWords, valueOf, fullBag } from './tiles.js';
+import { nameOf, topics, LABEL, readinessText, bonusSeg, bonusOf, BONUS_MARKS, bonusMarksSeg, boardStyleSeg, FRAME_LOOKS, boardFrameSeg, tileSeg, applyTileLook } from './tiles-game.js';
+import { botLevelIcon } from './bot-level-icons.js';
+import { UI_ICONS, playerIcon, TILE_SETUP_ICONS, topbar, menuLink, backLink, fillColor, applyTheme, applyAccent, applyButtonSize, applyTextSize, applyLettersContrast, ACCENTS, DARK_ACCENTS, PALETTES, GLYPH, modeTag, TILE, squares, remindBt, practiceBadge, openDialog, openDeleteDialog, openRules, KEEP_STAR, keepButton, wireKeep, resultHref } from './ui.js';
 import { animateNotice } from './notice.js';
 import { fitAll, TEXT_SCALES } from './fit.js';
 import { soundVolume, syncSound } from './sound.js';
 import { VERSION, REPO } from './version.js';
-import { cleanCode, isCode } from './net-web.js';
+import { cleanCode, isCode, newCode } from './net-web.js';
 import { paintClock } from './playtime.js';
 import { checkUpdate, updateWaiting, recentUpdateShown, closeRecentUpdate, updateShown, closeUpdate, legacyApkNote, openUrl, getUpdate, downloadState, installUpdate, updateReminderShown, closeUpdateReminder } from './update.js';
 import { whatsnew, changesFor } from './whatsnew.js';
 import { otaActive, renderOtaSettings, otaReleaseNotes } from './ota.js';
-import { botLevelIcon } from './bot-level-icons.js';
+import { backupMarkup, wireBackup } from './backup-ui.js';
 
 const CATS = ['all', 'animals', 'food', 'household', 'clothing', 'tools', 'tech', 'vehicles', 'buildings',
   'nature', 'weather', 'body', 'people', 'jobs', 'school', 'science', 'sport', 'music', 'feelings',
@@ -62,7 +65,7 @@ const SCREEN_ICONS = {
   whatsnew: UI_ICONS.about,
   online: UI_ICONS.online,
   join: UI_ICONS.enter,
-  home: UI_ICONS.menu,
+  home: MENU_ICON,
 };
 const screenIcon = key => `<span class="menu-badge" data-icon="${key}" aria-hidden="true">${SCREEN_ICONS[key] ?? GLYPH[key]}</span>`;
 const screenTitle = (key, label) => `<h1 class="title">${screenIcon(key)}<span>${t(label)}</span></h1>`;
@@ -178,7 +181,7 @@ export function lastGamesScreen(root) {
     return `<button type="button" data-mode="${mode}" aria-pressed="false" aria-label="${label}" title="${label}">${GLYPH[mode]}</button>`;
   };
   root.innerHTML = `<div class="app" data-screen="last-games">
-    ${topbar({ left: `<a class="btn btn-ghost" href="#/">${t('back.menu')}</a>` })}
+    ${topbar({ left: menuLink() })}
     <main class="main">${screenTitle('last-games', 'menu.lastGames')}
       <div class="seg last-games-segments" role="group" aria-label="${t('lastGames.sections')}">
         ${segmentButton('saved', KEEP_STAR)}${segmentButton('recent', UI_ICONS.time)}
@@ -383,7 +386,7 @@ export function games(root, mode, refresh) {
   const start = () => `<a class="btn btn-primary new-game-action" href="${NEW_OF[mode]}">${t('games.new')} <span class="arrow">→</span></a>`;
   // The section heading is for saved rows; the empty message sits on the page (owner, 2026-11-26).
   root.innerHTML = `<div class="app" data-screen="games" data-game="${mode}">
-  ${topbar({ left: `<a class="btn btn-ghost" href="#/">${t('back.menu')}</a>`, right: modeTag(mode) })}
+  ${topbar({ left: menuLink(), right: modeTag(mode) })}
   <main class="main">
     ${saves.length ? `<div class="head">${screenTitle(mode, 'games.title')}</div>` : ''}
     <div class="games-scroll">${saves.length ? `<div class="saves">${saves.map(card).join('')}</div>` : `<div class="empty">
@@ -395,7 +398,10 @@ export function games(root, mode, refresh) {
 </div>`;
   root.querySelectorAll('.save').forEach(el => {
     const id = el.dataset.id;
-    confirmClick(el.querySelector('[data-act=delete]'), () => { deleteSave(id); refresh(); }, () => fitAll(el), true);
+    el.querySelector('[data-act=delete]').addEventListener('click', () => {
+      const { dlg, close } = openDeleteDialog(t('games.deleteTitle'), t('games.deleteDescription'), UI_ICONS.trash);
+      dlg.querySelector('[data-confirm]').addEventListener('click', () => { close(); deleteSave(id); refresh(); });
+    });
     el.querySelector('[data-act=rename]').addEventListener('click', () => rename(el, getSave(id), refresh, mode !== 'tiles'));
   });
 }
@@ -448,38 +454,60 @@ document.addEventListener('click', e => {
 const remembered = mode => settings.rememberSetup ? settings.setup?.[mode] ?? {} : {};
 const remember = (mode, choices) => { if (settings.rememberSetup) settings.setup = { ...settings.setup, [mode]: choices }; };
 
+const modeSetup = (mode, body) => `<div class="app tl-setup word-setup" data-screen="new" data-game="${mode}">
+  ${topbar({ left: backLink(LIST_OF[mode]), right: modeTag(mode) })}
+  <main class="main">
+    <div class="word-setup-title">${screenTitle(mode, 'new.title')}${howTo(mode)}</div>
+    <form class="form" id="${mode}-setup-form" novalidate>${body}</form>
+  </main>
+  <div class="tl-setup-footer">
+    <p class="help err" id="new-err" role="alert" hidden></p>
+    <button class="btn btn-primary" type="submit" form="${mode}-setup-form">${t('new.start')} <span class="arrow">→</span></button>
+  </div>
+</div>`;
+const modeSetupDetails = (label, icon, body, state = '', open = false) => `<details class="tl-setup-details"${open ? ' open' : ''}>
+  <summary>${icon}<span>${t(label)}</span>${state}${setupChevron}</summary>
+  <div class="word-setup-options">${body}</div>
+</details>`;
+const modeSetupLevel = (label, diff, help) => setupSection('level', label,
+  setupSeg('diff', label, DIFFS.map(d => [d, t('diff.' + d)]), diff) + help);
+const modeSetupLanguage = lang => setupSeg('lang', 'new.lang', ['pl', 'en'].map(l => [l, languageName(l)]), lang);
+const modeSetupCategory = cat => modeSetupDetails('new.cat', UI_ICONS.rules, `
+  <select id="category" class="input" aria-label="${t('new.cat')}">${CATS.map(c =>
+    `<option value="${c}"${c === cat ? ' selected' : ''}>${t('cat.' + c)}</option>`).join('')}</select>
+  <p class="help" id="cat-about"></p>`, '<span class="state" id="cat-state"></span>');
+function wireSetupChoices(root, o, keys, change) {
+  const groups = keys.map(key => [key, root.querySelectorAll(`[data-${key}]`)]);
+  for (const [key, buttons] of groups) buttons.forEach(b => b.addEventListener('click', () => {
+    o[key] = b.dataset[key];
+    change(key);
+  }));
+  return () => {
+    for (const [key, buttons] of groups) buttons.forEach(b => {
+      const selected = o[key] === b.dataset[key];
+      b.classList.toggle('on', selected);
+      b.setAttribute('aria-pressed', selected);
+    });
+  };
+}
+
 const NEW_GAME = { cat: 'all', band: 'any', diff: 'normal', friend: false, onlyNew: false };
 let pending = null;   // choices half-made, kept only across the re-render that a language switch causes
 
 export function newGameScreen(root, _, refresh) {
   const o = pending ?? { ...NEW_GAME, ...remembered('guess'), lang: settings.newGame.lang || settings.lang };
   pending = null;
-  root.innerHTML = `<div class="app" data-screen="new" data-game="guess">
-  ${topbar({ left: `<a class="btn btn-ghost" href="${LIST_OF.guess}">${t('back.games')}</a>`, right: modeTag('guess') })}
-  <main class="main">
-    ${screenTitle('guess', 'new.title')}
-    ${howTo('guess')}
-    <form class="form" novalidate>
+  root.innerHTML = modeSetup('guess', `
+    ${modeSetupLevel('new.diff', o.diff, `<p class="help">${t('new.diffHelp')}</p>`)}
+    ${setupSection('word', 'new.wordLang', `
+      ${modeSetupLanguage(o.lang)}
       <div class="field">
-        <span class="eyebrow">${t('new.lang')}</span>
-        <div class="seg" role="radiogroup">${['pl', 'en'].map(l => `<button type="button" data-k="lang" data-v="${l}">${languageName(l)}</button>`).join('')}</div>
-      </div>
-      <div class="field">
-        <div class="field-head"><span class="eyebrow">${t('new.cat')}</span></div>
-        <div class="chips">${CATS.map(c => `<button type="button" class="chip" data-k="cat" data-v="${c}">${t('cat.' + c)}</button>`).join('')}</div>
-        <p class="help cat-about" id="cat-about"></p>
-      </div>
-      <div class="field" style="gap:var(--space-4)">
-        <span class="eyebrow">${t('new.len')}</span>
-        <div class="seg" role="radiogroup" aria-label="${t('new.lenAria')}">${BANDS.map(b => `<button type="button" data-k="band" data-v="${b}">${t('band.' + b)}</button>`).join('')}</div>
+        ${setupSeg('band', 'new.lenAria', BANDS.map(b => [b, t('band.' + b)]), o.band)}
         <div class="hist" aria-hidden="true" id="hist"></div>
         <div class="readout" id="readout"></div>
       </div>
-      <div class="field">
-        <span class="eyebrow">${t('new.diff')}</span>
-        <div class="seg diff-seg" role="radiogroup">${DIFFS.map(d => `<button type="button" data-k="diff" data-v="${d}">${t('diff.' + d)}</button>`).join('')}</div>
-        <p class="help"><span class="arrow">→</span> ${t('new.diffHelp')}</p>
-      </div>
+      ${modeSetupCategory(o.cat)}`)}
+    ${setupSection('rules', 'tiles.rules', modeSetupDetails('new.moreOptions', UI_ICONS.general, `
       <div class="card friend">
         <div class="row">
           <div class="row-text"><strong>${UI_ICONS.friend}${t('new.friend')}</strong><span>${t('new.friendDesc')}</span></div>
@@ -493,19 +521,11 @@ export function newGameScreen(root, _, refresh) {
         </div>
       </div>
       ${onlyNewCard()}
-      ${nameField()}
-      <div class="cta">
-        <p class="summary"></p>
-        <p class="help err" id="new-err" role="alert" hidden></p>
-        <button class="btn btn-primary btn-lg btn-block" type="submit">${t('new.start')} <span class="arrow">→</span></button>
-      </div>
-    </form>
-  </main>
-</div>`;
+      ${nameField()}`, '', o.friend))}`);
   const $ = sel => root.querySelector(sel);
-  const form = $('form'), err = $('#new-err'), toggle = $('.toggle'), secret = $('input[type=password]');
+  const form = $('form'), err = $('#new-err'), toggle = $('.friend .toggle'), secret = $('input[type=password]');
   const sync = () => {
-    root.querySelectorAll('[data-k]').forEach(b => b.classList.toggle('on', String(o[b.dataset.k]) === b.dataset.v));
+    paintChoices();
     lengths();
     toggle.classList.toggle('on', o.friend);
     toggle.setAttribute('aria-checked', o.friend);
@@ -516,8 +536,7 @@ export function newGameScreen(root, _, refresh) {
     $('#forms-help').innerHTML = t('new.formsHelp', { forms: o.lang === 'pl' ? '<em>żyrafie</em>, <em>żyrafy</em>' : '<em>giraffes</em>, <em>mice</em>' });
     // what the chosen category actually covers, so you are not hunting for a word it never hides
     $('#cat-about').textContent = t('about.' + o.cat);
-    $('.summary').innerHTML = [languageName(o.lang), t('cat.' + o.cat), t('band.' + o.band), t('diff.' + o.diff), o.friend && t('new.friendShort')]
-      .filter(Boolean).map(s => `<span>${s}</span>`).join(DOT);
+    $('#cat-state').textContent = t('cat.' + o.cat);
     err.hidden = true;
   };
 
@@ -541,18 +560,18 @@ export function newGameScreen(root, _, refresh) {
     fitAll(root);
   }
   $('#hist').innerHTML = Array.from({ length: 10 }, () => '<span><b style="height:2px"></b><em>&nbsp;</em></span>').join('');
-  sync();
-  root.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => {
-    o[b.dataset.k] = b.dataset.v;
-    if (b.dataset.k === 'lang') {          // the interface follows, unless the player has chosen one
+  const paintChoices = wireSetupChoices(root, o, ['diff', 'lang', 'band'], key => {
+    if (key === 'lang') {                 // the interface follows, unless the player has chosen one
       settings.newGame = { lang: o.lang };
       saveSettings();
       pending = o;                         // this re-render is ours: keep what is already filled in
-      if (switchLang(b.dataset.v, refresh, false)) return;
+      if (switchLang(o.lang, refresh, false)) return;
       pending = null;                      // …no re-render happened after all
     }
     sync();
-  }));
+  });
+  sync();
+  $('#category').addEventListener('change', e => { o.cat = e.target.value; sync(); });
   toggle.addEventListener('click', () => { o.friend = !o.friend; sync(); if (o.friend) secret.focus(); });
   $('#only-new .toggle').addEventListener('click', () => { o.onlyNew = !o.onlyNew; sync(); });
   secret.addEventListener('input', () => { err.hidden = true; });
@@ -575,7 +594,7 @@ export function newGameScreen(root, _, refresh) {
   });
 }
 
-// ── Letters: new game (design: handoff-letters/new-game-letters.html) ─────────────────────────────
+// ── Letters: new game ────────────────────────────────────────────────────────────────────────────
 // Same footing rule as above: every game starts from these; the language and "Allow Polish letters" carry over.
 const LT_NEW = { cat: 'all', len: 5, anyLen: false, tries: 6, unlimited: false, diff: 'normal', onlyNew: false };
 let ltPending = null;
@@ -585,62 +604,38 @@ export function lettersNewScreen(root, _, refresh) {
   ltPending = null;
   const lengths = Array.from({ length: LEN_MAX - LEN_MIN + 1 }, (_, i) => LEN_MIN + i);
   const stepper = (id, less, more) => `<div class="stepper" id="${id}"><button type="button" data-step="-1" aria-label="${less}">−</button><output></output><button type="button" data-step="1" aria-label="${more}">+</button></div>`;
-  root.innerHTML = `<div class="app" data-screen="new" data-game="letters">
-  ${topbar({ left: `<a class="btn btn-ghost" href="${LIST_OF.letters}">${t('back.games')}</a>`, right: modeTag('letters') })}
-  <main class="main">
-    ${screenTitle('letters', 'new.title')}
-    ${howTo('letters')}
-    <form class="form" novalidate>
+  root.innerHTML = modeSetup('letters', `
+    ${modeSetupLevel('new.diff', o.diff, `<p class="help">${t('lt.diffHelp')}</p>`)}
+    ${setupSection('word', 'new.wordLang', `
+      ${modeSetupLanguage(o.lang)}
       <div class="field">
-        <span class="eyebrow">${t('new.lang')}</span>
-        <div class="seg" role="radiogroup">${['pl', 'en'].map(l => `<button type="button" data-k="lang" data-v="${l}">${languageName(l)}</button>`).join('')}</div>
-      </div>
-      <div class="field">
-        <div class="field-head"><span class="eyebrow">${t('new.cat')}</span></div>
-        <div class="chips">${CATS.map(c => `<button type="button" class="chip" data-k="cat" data-v="${c}">${t('cat.' + c)}</button>`).join('')}</div>
-        <p class="help cat-about" id="cat-about"></p>
-      </div>
-      <div class="field" style="gap:var(--space-4)">
-        <span class="eyebrow">${t('lt.len')}</span>
-        <div class="tries">
+        <div class="tries" role="group" aria-label="${t('lt.len')}">
           ${stepper('len', t('lt.shorter'), t('lt.longer'))}
-          <button type="button" class="chip" role="switch" id="any-len"><span class="num">?</span>${t('lt.anyLen')}</button>
+          <button type="button" class="chip" role="switch" id="any-len"><span class="num" aria-hidden="true">?</span>${t('lt.anyLen')}</button>
         </div>
         <div class="hist" role="group" aria-label="${t('lt.len')}" id="hist">${lengths.map(len =>
-    `<button type="button" data-len="${len}" aria-label="${len}"><b style="height:3px"></b><em>${len}</em></button>`).join('')}</div>
+          `<button type="button" data-len="${len}" aria-label="${len}"><b style="height:3px"></b><em>${len}</em></button>`).join('')}</div>
         <div class="readout" id="readout"></div>
       </div>
-      <div class="field">
-        <p class="help" id="practice-setup" hidden>${t('help.setupPractice')}</p><div class="field-head"><span class="eyebrow">${t('lt.tries')}</span><span class="help">${t('lt.triesHint')}</span></div>
+      ${modeSetupCategory(o.cat)}`)}
+    ${setupSection('rules', 'tiles.rules', `
+      <p class="help" id="practice-setup" hidden>${t('help.setupPractice')}</p>
+      ${modeSetupDetails('lt.tries', UI_ICONS.rules, `
+        <p class="help">${t('lt.triesHint')}</p>
         <div class="tries">
           ${stepper('tries', t('lt.fewer'), t('lt.more'))}
-          <button type="button" class="chip" role="switch" id="unlimited"><span class="num">∞</span>${t('lt.unlimited')}</button>
+          <button type="button" class="chip" role="switch" id="unlimited"><span class="num" aria-hidden="true">∞</span>${t('lt.unlimited')}</button>
+        </div>`, '<span class="state" id="tries-state"></span>')}
+      ${modeSetupDetails('tiles.setup.moreRules', UI_ICONS.general, `
+        <div class="card polish" id="polish">
+          <div class="row">
+            <div class="row-text"><strong>${t('lt.polish')}</strong><span class="marks">ą ć ę ł ń ó ś ź ż</span></div>
+            <button type="button" class="toggle" role="switch" aria-label="${t('lt.polish')}"></button>
+          </div>
+          <p class="help"><span class="arrow">→</span> <span id="polish-help"></span></p>
         </div>
-      </div>
-      <div class="field">
-        <span class="eyebrow">${t('new.diff')}</span>
-        <div class="tries">
-          <div class="seg diff-seg" role="radiogroup" id="diff">${DIFFS.map(d => `<button type="button" data-k="diff" data-v="${d}">${t('diff.' + d)}</button>`).join('')}</div>
-        </div>
-        <p class="help"><span class="arrow">→</span> ${t('lt.diffHelp')}</p>
-      </div>
-      <div class="card polish" id="polish">
-        <div class="row">
-          <div class="row-text"><strong>${t('lt.polish')}</strong><span class="marks">ą ć ę ł ń ó ś ź ż</span></div>
-          <button type="button" class="toggle" role="switch" aria-label="${t('lt.polish')}"></button>
-        </div>
-        <p class="help"><span class="arrow">→</span> <span id="polish-help"></span></p>
-      </div>
-      ${onlyNewCard()}
-      ${nameField()}
-      <div class="cta">
-        <p class="summary"></p>
-        <p class="help err" id="new-err" role="alert" hidden></p>
-        <button class="btn btn-primary btn-lg btn-block" type="submit">${t('new.start')} <span class="arrow">→</span></button>
-      </div>
-    </form>
-  </main>
-</div>`;
+        ${onlyNewCard()}
+        ${nameField()}`)}`)}`);
   const $ = sel => root.querySelector(sel);
   const form = $('form'), err = $('#new-err'), start = $('[type=submit]'), toggle = $('#polish .toggle'), unlimited = $('#unlimited'), anyLen = $('#any-len');
   // Polish letters are a Polish-only choice; an English word never has them to begin with
@@ -648,9 +643,10 @@ export function lettersNewScreen(root, _, refresh) {
   const choice = () => ({ cat: o.cat, diff: o.diff, marks: o.lang !== 'pl' || o.marks });
 
   const sync = () => {
-    root.querySelectorAll('[data-k]').forEach(b => b.classList.toggle('on', String(o[b.dataset.k]) === b.dataset.v));
+    paintChoices();
     // a category means a noun (except Verbs) - said here rather than discovered in the game
     $('#cat-about').textContent = t('about.' + o.cat) + (o.cat === 'all' || o.cat === 'verbs' ? '' : ' ' + t('lt.catNouns'));
+    $('#cat-state').textContent = t('cat.' + o.cat);
     paintOnlyNew(root, o);
     const [shorter, longer] = $('#len').querySelectorAll('button');
     // "any" = the game picks: a random word of any length, so lengths come up as often as words of them do
@@ -665,6 +661,7 @@ export function lettersNewScreen(root, _, refresh) {
     const [fewer, more] = $('#tries').querySelectorAll('button');
     $('#tries output').innerHTML = o.unlimited ? '<span class="num">∞</span><span class="help"></span>'
       : `<span class="num">${o.tries}</span><span class="help">${plural(o.tries, 'lt.triesUnit')}</span>`;
+    $('#tries-state').textContent = o.unlimited ? t('lt.unlimited') : `${o.tries} ${plural(o.tries, 'lt.triesUnit')}`;
     fewer.disabled = !o.unlimited && o.tries <= 1;
     more.disabled = o.unlimited;
     unlimited.classList.toggle('on', o.unlimited);
@@ -673,9 +670,6 @@ export function lettersNewScreen(root, _, refresh) {
     toggle.classList.toggle('on', o.marks);
     toggle.setAttribute('aria-checked', o.marks);
     $('#polish-help').innerHTML = t(o.marks ? 'lt.polishOn' : 'lt.polishOff');
-    $('.summary').innerHTML = [languageName(o.lang), t('cat.' + o.cat), o.anyLen ? t('lt.anyLenLong') : `${o.len} ${plural(o.len, 'lt.letters')}`,
-      o.unlimited ? `∞ ${plural(0, 'lt.triesUnit')}` : `${o.tries} ${plural(o.tries, 'lt.triesUnit')}`,
-      t('diff.' + o.diff), marks() && t('lt.marksShort')].filter(Boolean).map(s => `<span>${s}</span>`).join(DOT);
     counts();
     fitAll(root);
   };
@@ -709,18 +703,18 @@ export function lettersNewScreen(root, _, refresh) {
     start.disabled = !here;
   }
 
-  sync();
-  root.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => {
-    o[b.dataset.k] = b.dataset.v;
-    if (b.dataset.k === 'lang') {          // the interface follows, unless the player has chosen one
+  const paintChoices = wireSetupChoices(root, o, ['diff', 'lang'], key => {
+    if (key === 'lang') {                 // the interface follows, unless the player has chosen one
       settings.newGame = { lang: o.lang };
       saveSettings();
       ltPending = o;                       // this re-render is ours: keep what is already filled in
-      if (switchLang(b.dataset.v, refresh, false)) return;
+      if (switchLang(o.lang, refresh, false)) return;
       ltPending = null;                    // …no re-render happened after all
     }
     sync();
-  }));
+  });
+  sync();
+  $('#category').addEventListener('change', e => { o.cat = e.target.value; sync(); });
   $('#len').addEventListener('click', e => {
     const step = +e.target.closest('[data-step]')?.dataset.step;
     if (step) { o.len = Math.min(LEN_MAX, Math.max(LEN_MIN, o.len + step)); sync(); }
@@ -760,37 +754,21 @@ export function lettersNewScreen(root, _, refresh) {
   });
 }
 
-// ── Connect: new game (design v4, "Lexling Connect" 2) ─────────────────────────────────────────────
-// The Letters controls, rebuilt: letters in the circle, the level, the Polish-letters card. (No "Random" level since
-// 0.37.0, here and in Letters - owner.)
+// ── Connect: new game ────────────────────────────────────────────────────────────────────────────
 const CN_NEW = { letters: 6, diff: 'normal', two: false };
 let cnPending = null;
 
 export function connectNewScreen(root, _, refresh) {
   const o = cnPending ?? { ...CN_NEW, ...remembered('connect'), lang: settings.newGame.lang || settings.lang, marks: settings.polish?.connect ?? true };
   cnPending = null;
-  root.innerHTML = `<div class="app" data-screen="new" data-game="connect">
-  ${topbar({ left: `<a class="btn btn-ghost" href="${LIST_OF.connect}">${t('back.games')}</a>`, right: modeTag('connect') })}
-  <main class="main">
-    ${screenTitle('connect', 'new.title')}
-    ${howTo('connect')}
-    <form class="form" novalidate>
-      <div class="field">
-        <span class="eyebrow">${t('new.lang')}</span>
-        <div class="seg" role="radiogroup">${['pl', 'en'].map(l => `<button type="button" data-k="lang" data-v="${l}">${languageName(l)}</button>`).join('')}</div>
-      </div>
-      <div class="field" style="gap:var(--space-4)">
-        <span class="eyebrow">${t('cn.count')}</span>
-        <div class="stepper" id="letters"><button type="button" data-step="-1" aria-label="−">−</button><output></output><button type="button" data-step="1" aria-label="+">+</button></div>
-        <div class="readout" id="range"></div>
-      </div>
-      <div class="field">
-        <div class="field-head"><span class="eyebrow">${t('cn.level')}</span><span class="help">${t('cn.levelWhat')}</span></div>
-        <div class="tries">
-          <div class="seg diff-seg" role="radiogroup" id="diff">${DIFFS.map(d => `<button type="button" data-k="diff" data-v="${d}">${t('diff.' + d)}</button>`).join('')}</div>
-        </div>
-        <p class="help"><span class="arrow">→</span> <span id="level-help"></span></p>
-      </div>
+  root.innerHTML = modeSetup('connect', `
+    ${modeSetupLevel('cn.level', o.diff, `<p class="help" id="level-help"></p>`)}
+    ${setupSection('board', 'tiles.setup.boardLang', `
+      ${modeSetupLanguage(o.lang)}
+      <span class="tl-setup-label" id="circle-count-label">${t('cn.count')}</span>
+      <div class="stepper" id="letters" role="group" aria-labelledby="circle-count-label"><button type="button" data-step="-1" aria-label="${t('lt.fewer')}">−</button><output></output><button type="button" data-step="1" aria-label="${t('lt.more')}">+</button></div>
+      <div class="readout" id="range"></div>`)}
+    ${setupSection('rules', 'tiles.rules', modeSetupDetails('new.moreOptions', UI_ICONS.general, `
       <div class="card polish" id="two">
         <div class="row">
           <div class="row-text"><strong>${t('cn.two')}</strong></div>
@@ -805,20 +783,12 @@ export function connectNewScreen(root, _, refresh) {
         </div>
         <p class="help"><span class="arrow">→</span> <span id="polish-help"></span></p>
       </div>
-      ${nameField()}
-      <div class="cta">
-        <p class="summary"></p>
-        <p class="help err" id="new-err" role="alert" hidden></p>
-        <button class="btn btn-primary btn-lg btn-block" type="submit">${t('new.start')} <span class="arrow">→</span></button>
-      </div>
-    </form>
-  </main>
-</div>`;
+      ${nameField()}`))}`);
   const $ = sel => root.querySelector(sel);
   const form = $('form'), err = $('#new-err'), toggle = $('#polish .toggle');
   const marks = () => o.lang === 'pl' && o.marks;
   const sync = () => {
-    root.querySelectorAll('[data-k]').forEach(b => b.classList.toggle('on', String(o[b.dataset.k]) === b.dataset.v));
+    paintChoices();
     const [fewer, more] = $('#letters').querySelectorAll('button');
     $('#letters output').innerHTML = `<span class="num">${o.letters}</span><span class="help">${plural(o.letters, 'lt.letters')}</span>`;
     fewer.disabled = o.letters <= RING_MIN;
@@ -833,25 +803,22 @@ export function connectNewScreen(root, _, refresh) {
     $('#two .toggle').classList.toggle('on', !!o.two);
     $('#two .toggle').setAttribute('aria-checked', !!o.two);
     $('#two-help').textContent = t(o.two ? 'cn.twoOn' : 'cn.twoOff');
-    $('.summary').innerHTML = [languageName(o.lang), `${o.letters} ${plural(o.letters, 'lt.letters')}`,
-      t('diff.' + o.diff), marks() && t('lt.marksShort'), o.two && t('cn.twoShort')].filter(Boolean).map(s => `<span>${s}</span>`).join(DOT);
     err.hidden = true;
     fitAll(root);
   };
-  sync();
-  loadWords(o.lang).catch(() => {});      // the word data, ready by the time Start is pressed
-  root.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => {
-    o[b.dataset.k] = b.dataset.v;
-    if (b.dataset.k === 'lang') {
+  const paintChoices = wireSetupChoices(root, o, ['diff', 'lang'], key => {
+    if (key === 'lang') {
       settings.newGame = { lang: o.lang };
       saveSettings();
       cnPending = o;
-      if (switchLang(b.dataset.v, refresh, false)) return;
+      if (switchLang(o.lang, refresh, false)) return;
       cnPending = null;
       loadWords(o.lang).catch(() => {});
     }
     sync();
-  }));
+  });
+  sync();
+  loadWords(o.lang).catch(() => {});      // the word data, ready by the time Start is pressed
   $('#letters').addEventListener('click', e => {
     const step = +e.target.closest('[data-step]')?.dataset.step;
     if (step) { o.letters = Math.min(RING_MAX, Math.max(RING_MIN, o.letters + step)); sync(); }
@@ -876,11 +843,8 @@ export function connectNewScreen(root, _, refresh) {
   });
 }
 
-// ── Tiles: New game (design v5, and the owner's additions) ── the language, the board (a tiny map of its bonus
-// squares), 2-5 players - each a person or a computer with its level - who starts, and the rules, folded away.
-// The list is the order of play (↑ ↓ move a player); `first` = the player who starts, or null: drawn at random
-// (owner, 2026-09-25: "choose which player starts first, in which order they move, or random").
-const TL_NEW = () => ({ board: 'classic', players: [{ name: '', cpu: null }, { name: '', cpu: 'medium' }], first: null, rules: { ...STANDARD }, rulesOpen: false });
+// ── Tiles: New game, also the waiting room when hosting ──
+const TL_NEW = () => ({ board: 'classic', players: [{ name: '', cpu: null }, { name: '', cpu: 'medium' }], random: true, rules: { ...STANDARD } });
 const TL_TIMES = { move: [30, 60, 120, 180], game: [600, 1200, 1500, 1800] };   // seconds: per move, per game
 const TL_RULES = [['dictionary', ['full', 'familiar']], ['premiums', ['once', 'always']], ['check', ['auto', 'challenge']], ['exchange', ['bag7', 'always']], ['bingo', [50, 0]],
   ['open', [false, true]]];
@@ -890,130 +854,282 @@ const TL_ASSISTS = [['undo', [false, true]], ['veto', [false, true]], ['wordsVot
 const TL_RULE_KEYS = [...TL_RULES.map(([k]) => k), 'time'];
 // hints: how many of each level a player may take (null = no limit, 0 = that level off)
 const TL_HINT_MAX = [0, 1, 3, 5, 10, null];
-let tlPending = null;
+const setupSvg = shape => `<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${shape}</svg>`;
+const SETUP_ICON = {
+  crown: setupSvg('<path d="m3 7 4.5 4L12 4l4.5 7L21 7l-2 11H5z" fill="currentColor" fill-opacity=".26"/><path d="M6 21h12"/>'),
+  person: setupSvg('<circle cx="12" cy="7" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>'),
+  computer: setupSvg('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4m-5 0h10"/>'),
+  grip: setupSvg('<path d="M8 5h.01M16 5h.01M8 12h.01M16 12h.01M8 19h.01M16 19h.01" stroke-width="3"/>'),
+  copy: setupSvg('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M14 4H6a2 2 0 0 0-2 2v8"/>'),
+  share: setupSvg('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/>'),
+  qr: setupSvg('<path d="M3 3h6v6H3zm12 0h6v6h-6zM3 15h6v6H3zm12-3v3h-3v6m6-6h3v6h-6v-3h3z"/>'),
+  scan: setupSvg('<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M6 12h12"/>'),
+  next: setupSvg('<path d="m9 6 6 6-6 6"/>'),
+  down: setupSvg('<path d="m6 9 6 6 6-6"/>'),
+};
+const hostCrown = () => `<span class="tl-crown" role="img" aria-label="${t('net.hostLabel')}" title="${t('net.hostLabel')}">${SETUP_ICON.crown}</span>`;
+const setupChevron = `<span class="tl-setup-chevron" aria-hidden="true">${SETUP_ICON.down}</span>`;
+const setupSection = (key, title, body) => `<section class="tl-setup-section tl-setup-${key}"><header><h2>${t(title)}</h2>
+  ${key === 'players' ? '<span class="tl-setup-count"></span>' : ''}<span class="tl-setup-art" aria-hidden="true"></span></header>
+  <div class="tl-setup-content">${body}</div></section>`;
+const setupSeg = (key, label, values, active) => `<div class="seg tl-setup-seg" role="group" aria-label="${t(label)}">${values.map(([value, name]) =>
+  `<button type="button" data-${key}="${value}" class="${on(value === active)}" aria-pressed="${value === active}">${name}</button>`).join('')}</div>`;
+const setupIconButton = (act, label, icon) => `<button type="button" class="tl-setup-tool" data-room-act="${act}" aria-label="${t(label)}" title="${t(label)}">${icon}</button>`;
 
-const boardCard = b => {
+const boardMini = (b, px) => {
   const rows = BOARDS[b], n = rows.length, mid = (n - 1) / 2;
   let cells = '';
   rows.forEach((row, r) => [...row].forEach((k, c) => {
     const cls = r === mid && c === mid ? 'st' : LABEL[k];
     if (cls) cells += `<i class="${cls}" style="grid-row:${r + 1};grid-column:${c + 1}"></i>`;
   }));
-  return `<button type="button" class="tl-bcard" data-board="${b}" role="radio"><span class="tl-mini" style="--n:${n};--m:${Math.round(75 / n)}px" aria-hidden="true">${cells}</span><span><strong>${t('tiles.board.' + b)}</strong><span class="help">${
-    t(`tiles.board.${b}.what`)}</span><span class="meta"></span></span></button>`;
+  return `<span class="tl-mini" style="--n:${n};--m:${Math.max(1, Math.floor(px / n) - 1)}px" aria-hidden="true">${cells}</span>`;
 };
+const boardMeta = (b, lang) => {
+  const n = sizeOf(b), tiles = fullBag(lang, b).length;
+  return `${n} × ${n} ${DOT} ${tiles} ${plural(tiles, 'tiles.tilesN')}`;
+};
+const boardLabel = (b, lang) => `<span><strong>${t('tiles.board.' + b)}</strong><small class="meta">${boardMeta(b, lang)}</small></span>`;
+const boardSummary = (b, lang) => boardMini(b, 47) + boardLabel(b, lang);
+const roomLabel = code => 'Lexling ' + code;
+const advertisedCode = name => {
+  const match = /^Lexling ([A-Z2-9]{6})(?:\s|$)/.exec(name);
+  return match && isCode(match[1]) ? match[1] : '';
+};
+const timeValue = ({ seconds }) => seconds < 60 ? t('tiles.sec', { n: seconds }) : t('tiles.min', { n: seconds / 60 });
 
-// Hosting an online game (owner, 2026-09-27: "an info for the host ... how all the settings apply to all people"): what
-// the host decides and can do
-const hostInfo = () => `<div class="card tl-hostinfo"><p>${t('net.hostInfo.short')}</p><details><summary>${t('net.hostInfo.title')}</summary><ul>${
-  ['rules', 'letIn', 'players', 'keep'].map(k => `<li>${t('net.hostInfo.' + k)}</li>`).join('')}</ul></details></div>`;
+async function copyInvite(text) {
+  if (navigator.clipboard) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* use the selection below */ }
+  }
+  const field = document.createElement('textarea'), focused = document.activeElement;
+  field.value = text;
+  field.className = 'tl-clipboard';
+  field.setAttribute('readonly', '');
+  document.body.appendChild(field);
+  field.select();
+  let copied = false;
+  try { copied = document.execCommand('copy'); } finally { field.remove(); if (focused) focused.focus(); }
+  return copied;
+}
 
 export function tilesNewScreen(root, _, refresh, hostKind = null) {
-  if (hostKind && !netKinds().includes(hostKind)) return tilesOnlineScreen(root);
-  const o = tlPending ?? (() => {
-    const r = remembered('tiles'), fresh = { ...TL_NEW(), lang: settings.newGame.lang || settings.lang };
-    if (!r.board) return fresh;
-    const players = r.players.map(x => ({ ...x }));
-    return { ...fresh, board: r.board, players, first: players[r.first] ?? null, rules: { ...STANDARD, ...r.rules } };
-  })();
-  tlPending = null;
+  const kinds = netKinds();
+  if (hostKind && !kinds.includes(hostKind)) return tilesOnlineScreen(root);
+  const r = remembered('tiles');
+  const o = { ...TL_NEW(), lang: settings.newGame.lang || settings.lang };
+  if (r.board) {
+    o.board = r.board;
+    o.players = r.players.map(x => ({ ...x }));
+    o.random = r.random === undefined ? !(r.first >= 0) : r.random;
+    if (r.random === undefined && r.first > 0) o.players = o.players.slice(r.first).concat(o.players.slice(0, r.first));
+    o.rules = { ...STANDARD, ...r.rules };
+  }
+  let kind = null, wire, lobby, link, code = '', qrPayload = '', ready = false, opening = null, beat = 0;
+  let handedOff = false, closed = false, starting = false, bigSuggested = o.players.length >= 4;
+  let dialog = null, drag = null;
+  let maxPlayers = hostPlayerLimit(null);
   let approvalManual = o.approvalNeedManual ?? Number.isFinite(o.rules.approvalNeed);
   let vetoManual = o.vetoNeedManual ?? Number.isFinite(o.rules.vetoNeed);
-  // hosting an online game (Play online → the connection → Host): people only, the first of them on this phone; undo
-  // and the others' tiles off, no hints, ratings without the best move - all but undo can be changed below (owner)
-  if (hostKind && o.net !== hostKind) {
-    o.net = hostKind;
-    o.players = o.players.map((x, p) => ({ name: p === 0 ? (x.cpu ? '' : x.name.trim()) || (settings.myName ?? '') : '', cpu: null, here: p === 0 }));
-    if (!o.players.includes(o.first)) o.first = null;
-    o.rules = { ...o.rules, hints: false, undo: false, open: false, rating: o.rules.rating === false ? false : 'score' };
-  }
-  root.innerHTML = `<div class="app" data-screen="new" data-game="tiles">
-  ${topbar({ left: `<a class="btn btn-ghost" href="${hostKind ? '#/online' : LIST_OF.tiles}">${t('back.games')}</a>`, right: modeTag('tiles') })}
+  const canStart = () => !starting && (!kind || ready) && o.players.length >= 2 && o.players.length <= maxPlayers;
+  const canRemove = player => !!player && !player.host && o.players.length > 2;
+  root.innerHTML = `<div class="app tl-setup" data-screen="new" data-game="tiles">
+  ${topbar({ left: backLink(hostKind ? '#/online' : LIST_OF.tiles), right: modeTag('tiles') })}
   <main class="main">
-    ${screenTitle('tiles', hostKind ? 'net.newTitle' : 'new.title')}
-    ${hostKind ? `<p class="help tl-online-kind"><span class="eyebrow">${t('net.step.kind')}</span> ${t('net.kind.' + hostKind)}</p>${hostInfo()}` : ''}
-    ${howTo('tiles')}
-    <form class="form" novalidate>
-      <div class="field">
-        <span class="eyebrow">${t('new.lang')}</span>
-        <div class="seg" role="radiogroup">${['pl', 'en'].map(l => `<button type="button" data-lang="${l}">${languageName(l)}</button>`).join('')}</div>
-      </div>
-      <div class="field">
-        <span class="eyebrow">${t('tiles.new.board')}</span>
-        <div class="tl-boards" role="radiogroup">${Object.keys(BOARDS).map(boardCard).join('')}</div>
-      </div>
-      <div class="field">
-        <div class="field-head"><span class="eyebrow">${t('tiles.new.players')}</span><span class="help">${t(hostKind ? 'net.playersOnline' : 'tiles.new.playersWhat')}</span></div>
-        <div class="tl-players"></div>
-      </div>
-      <details class="card polish" id="colours"><summary>${UI_ICONS.display}${t('tiles.visual')}</summary>
-        <div class="row"><div class="row-text"><strong>${t('tiles.tile')}</strong></div></div>
-        <div id="tile-looks">${tileSeg()}</div>
-        <p class="help"><span class="arrow">→</span> ${t('tiles.tileHelp')}</p>
-        <div class="row"><div class="row-text"><strong>${t('tiles.bonus')}</strong></div></div>
-        <div id="bonus">${bonusSeg()}</div>
-        <p class="help"><span class="arrow">→</span> ${t('tiles.bonusHelp')}</p>
-        <div class="row"><div class="row-text"><strong id="bonus-marks-label">${t('tiles.bonusMarks')}</strong></div></div>
-        <div id="bonus-marks">${bonusMarksSeg()}</div>
-        <div class="row"><div class="row-text"><strong>${t('tiles.boardStyle')}</strong></div></div>
-        <div id="board-style">${boardStyleSeg()}</div>
-        <p class="help"><span class="arrow">→</span> ${t('tiles.boardStyleHelp')}</p>
-        <div class="row"><div class="row-text"><strong id="board-frame-label">${t('tiles.frame')}</strong></div></div>
-        <div id="board-frame">${boardFrameSeg()}</div>
-        <div class="row"><div class="row-text"><strong>${t('tiles.cb')}</strong><span>${t('tiles.cbHelp')}</span></div>
-          <button type="button" id="tiles-cb" class="toggle" role="switch" aria-label="${t('tiles.cb')}"></button></div>
-      </details>
-      <details class="card tl-assists"${o.assistsOpen ? ' open' : ''}>
-        <summary>${UI_ICONS.assists}<span>${t('tiles.assists')}</span><span class="state"></span></summary>
-        <p class="help">${t('tiles.assists.help')}</p>
-        <div class="tl-hints" id="hints"></div>
-        <div class="assists-body"></div>
-      </details>
-      <p class="help-warn" role="status" hidden><span></span> <button type="button" class="btn-link" data-assists>${t('help.change')}</button></p>
-      <details class="card tl-rules"${o.rulesOpen ? ' open' : ''}>
-        <summary>${UI_ICONS.rules}<span>${t('tiles.rules')}</span><span class="state"></span></summary>
-        <div class="rules-body"></div>
-      </details>
-      ${nameField()}
-      <div class="cta">
-        <button class="btn btn-primary btn-lg btn-block" type="submit"></button>
-      </div>
+    ${screenTitle('tiles', 'new.title')}
+    <form class="form" id="tiles-setup-form" novalidate>
+      ${setupSection('players', 'tiles.new.players', `
+        <div class="tl-room-pick"${kinds.length ? '' : ' hidden'}>${setupSeg('room-kind', 'net.step.kind',
+          kinds.map(k => [k, t('net.kind.' + k)]), null)}</div>
+        <div class="tl-room-info" hidden><span class="tl-room-kind"></span><p class="help tl-room-note" role="status"></p>
+          <button type="button" class="btn btn-outline" data-room-act="retry" hidden>${t('tiles.bt.retry')}</button>
+          <button type="button" class="btn btn-outline" data-room-act="visible" hidden>${t('net.visible')}</button>
+          <button type="button" class="btn btn-outline" data-room-act="location" hidden>${t('tiles.bt.locationOpen')}</button></div>
+        <div class="tl-order"></div>
+        <div class="tl-players"></div><p class="tl-joined-note" role="status"></p>`)}
+      ${setupSection('board', 'tiles.setup.boardLang', `
+        <button class="tl-bcard tl-board-summary" type="button" data-boards aria-haspopup="dialog"></button>
+        <span class="tl-setup-label">${t('new.lang')}</span>
+        ${setupSeg('lang', 'new.lang', ['pl', 'en'].map(l => [l, languageName(l)]), o.lang)}
+        <details class="tl-setup-details" id="colours"><summary>${UI_ICONS.display}<span>${t('tiles.visual')}</span>${setupChevron}</summary>
+          <div class="row"><div class="row-text"><strong>${t('tiles.tile')}</strong></div></div>
+          <div id="tile-looks">${tileSeg()}</div>
+          <p class="help"><span class="arrow">→</span> ${t('tiles.tileHelp')}</p>
+          <div class="row"><div class="row-text"><strong>${t('tiles.bonus')}</strong></div></div>
+          <div id="bonus">${bonusSeg()}</div>
+          <p class="help"><span class="arrow">→</span> ${t('tiles.bonusHelp')}</p>
+          <div class="row"><div class="row-text"><strong id="bonus-marks-label">${t('tiles.bonusMarks')}</strong></div></div>
+          <div id="bonus-marks">${bonusMarksSeg()}</div>
+          <div class="row"><div class="row-text"><strong>${t('tiles.boardStyle')}</strong></div></div>
+          <div id="board-style">${boardStyleSeg()}</div>
+          <p class="help"><span class="arrow">→</span> ${t('tiles.boardStyleHelp')}</p>
+          <div class="row"><div class="row-text"><strong id="board-frame-label">${t('tiles.frame')}</strong></div></div>
+          <div id="board-frame">${boardFrameSeg()}</div>
+          <div class="row"><div class="row-text"><strong>${t('tiles.cb')}</strong><span>${t('tiles.cbHelp')}</span></div>
+            <button type="button" id="tiles-cb" class="toggle" role="switch" aria-label="${t('tiles.cb')}"></button></div>
+        </details>`)}
+      ${setupSection('time', 'tiles.setup.time', '<div class="time-body"></div>')}
+      ${setupSection('rules', 'tiles.rules', `
+        <p class="help-warn" role="status" hidden><span></span> <button type="button" class="btn-link" data-assists>${t('help.change')}</button></p>
+        <details class="tl-setup-details tl-rules">
+          <summary><span>${t('tiles.setup.moreRules')}</span><span class="state"></span>${setupChevron}</summary>
+          <div class="rules-body"></div>
+          <details class="tl-setup-details tl-assists">
+            <summary>${UI_ICONS.assists}<span>${t('tiles.assists')}</span><span class="state"></span>${setupChevron}</summary>
+            <p class="help">${t('tiles.assists.help')}</p>
+            <div class="tl-hints" id="hints"></div>
+            <div class="assists-body"></div>
+          </details>
+          ${nameField()}
+          ${howTo('tiles')}
+        </details>`)}
     </form>
   </main>
+  <div class="tl-setup-footer">
+    <div class="tl-invite" hidden>
+      <span class="tl-invite-code"><small>${t('net.web.code')}</small><strong>–</strong></span>
+      ${setupIconButton('copy', 'net.copy', SETUP_ICON.copy)}
+      ${setupIconButton('qr', 'net.qr', SETUP_ICON.qr)}
+      ${setupIconButton('share', 'net.share', SETUP_ICON.share)}
+    </div>
+    <button class="btn btn-primary" type="submit" form="tiles-setup-form">${t('tiles.setup.start')} <span class="arrow">→</span></button>
+  </div>
 </div>`;
   const $ = sel => root.querySelector(sel);
-  const form = $('form');
-  const list = () => ({ players: o.players.map(x => ({ name: '', cpu: x.cpu })) });   // for the default names
-  let levelPicker = null;
-  const nameAt = p => o.players[p].name.trim() || nameOf(list(), p);
+  const app = root.firstElementChild, form = $('form');
+  const displayName = (x, p) => seatName('', x.name) || nameOf({ players: o.players }, p);
   const standard = () => TL_RULE_KEYS.every(k => o.rules[k] === STANDARD[k]);
-  // one person against the computer: only then undo (owner, 2026-09-25)
-  const alone = () => o.players.filter(x => !x.cpu).length === 1 && o.players.some(x => x.cpu);
-  const canVeto = () => !!o.net || o.players.filter(x => !x.cpu).length > 1;
+  const alone = () => !kind && o.players.filter(x => !x.cpu).length === 1 && o.players.some(x => x.cpu);
+  const canVeto = () => !!kind || o.players.filter(x => !x.cpu).length > 1;
   const helps = () => setupPractice({ mode: 'tiles', rules: { ...o.rules, undo: alone() && o.rules.undo,
-    open: !o.net && o.players.filter(x => !x.cpu).length > 1 && o.rules.open } }) ? [t('practice')] : [];
+    open: !kind && o.players.filter(x => !x.cpu).length > 1 && o.rules.open } }) ? [t('practice')] : [];
 
   function paintPlayers() {
-    const last = o.players.length - 1, first = o.players.indexOf(o.first);
-    const localSeat = o.net ? o.players.findIndex(x => x.here) : -1;
-    // The label follows the seat order each time the list is drawn (owner, 2026-11-26).
-    $('.tl-players').innerHTML = o.players.map((x, p) => `<div class="tl-seat">
-      <span class="tl-seat-label">${t('tiles.playerN', { n: p + 1 })}</span>
-      <div class="tl-prow pc${p}">
-        <div class="top"><i class="tl-player-icon" aria-hidden="true">${playerIcon(o, p, localSeat)}</i>${o.net && !x.here ? `<strong>${esc(nameOf(list(), p))}</strong>` : `<input class="input" type="text" maxlength="16" data-name="${p}" value="${esc(x.name)}" placeholder="${esc(nameOf(list(), p))}" aria-label="${t('tiles.nameAria', { n: p + 1 })}">`}<span class="acts">
-          <button type="button" class="btn btn-ghost mv" data-up="${p}" aria-label="${esc(t('tiles.up', { name: nameAt(p) }))}"${p === 0 ? ' disabled' : ''}>↑</button><button type="button" class="btn btn-ghost mv" data-down="${p}" aria-label="${esc(t('tiles.down', { name: nameAt(p) }))}"${p === last ? ' disabled' : ''}>↓</button>${
-      o.players.length > 2 && !(o.net && x.here) ? `<button type="button" class="btn btn-ghost rm" data-rm="${p}" aria-label="${esc(t('tiles.remove', { name: nameAt(p) }))}">✕</button>` : ''}</span></div>
-        ${o.net ? `<p class="help"><span class="arrow">→</span> ${t(x.here ? 'tiles.bt.you' : 'net.namedOnJoin')}</p>` : `<div class="kind"><div class="seg">${['person', 'cpu'].map(k => `<button type="button" data-kind="${k}" data-p="${p}" class="${on((k === 'cpu') === !!x.cpu)}">${t(k === 'cpu' ? 'tiles.cpu' : 'tiles.person')}</button>`).join('')}</div></div>`}
-        ${x.cpu ? `<button type="button" class="tl-level-trigger" data-pick-level="${p}" data-level-colour="${x.cpu}" aria-haspopup="dialog">
-          ${botLevelIcon(x.cpu)}<span class="tl-level-summary"><span>${t('tiles.computerLevel')}</span>
-          <strong class="tl-level-name">${t(levelKey(x.cpu))}</strong></span><span class="arrow" aria-hidden="true">→</span>
-        </button>` : ''}
-      </div>
-    </div>`).join('') + (o.players.length < PLAYERS_MAX ? `<button type="button" class="btn btn-outline" data-add><i class="tl-setup-icon" aria-hidden="true">${TILE_SETUP_ICONS.addPlayer}</i>${t('tiles.addPlayer')}</button>` : '')
-      + `<div class="tl-first"><span class="eyebrow">${t('tiles.first')}</span><div class="chips" role="radiogroup">
-        <button type="button" class="chip ${on(first < 0)}" data-first="-1"><i class="tl-setup-icon" aria-hidden="true">${TILE_SETUP_ICONS.dice}</i>${t('tiles.first.random')}</button>${
-      o.players.map((_, p) => `<button type="button" class="chip pc${p} ${on(first === p)}" data-first="${p}"><i class="tl-player-icon" aria-hidden="true">${playerIcon(o, p, localSeat)}</i>${esc(nameAt(p))}</button>`).join('')}</div>
-        <p class="help"><span class="arrow">→</span> ${t('tiles.first.help')}</p></div>`;
+    const localSeat = o.players.findIndex(x => x.host);
+    $('.tl-setup-count').textContent = `${o.players.length} / ${maxPlayers}`;
+    $('.tl-order').innerHTML = setupSeg('order', 'tiles.setup.order', [['random', t('tiles.setup.random')], ['list', t('tiles.setup.list')]], o.random ? 'random' : 'list');
+    $('.tl-players').innerHTML = o.players.map((x, p) => {
+      const editable = !x.address && !x.cpu, label = esc(displayName(x, p));
+      const icon = playerIcon(o, p, localSeat);
+      const placeholder = esc(nameOf({ players: o.players.map(player => ({ cpu: player.cpu })) }, p));
+      const input = `<input class="input" type="text" maxlength="16" data-name="${p}" value="${esc(x.name)}" placeholder="${placeholder}" aria-label="${t('tiles.nameAria', { n: p + 1 })}">`;
+      const face = x.cpu ? `<button type="button" class="tl-player-icon tl-level-trigger" data-pick-level="${p}" aria-haspopup="dialog"
+        aria-label="${esc(t('tiles.computerLevel') + ': ' + t(levelKey(x.cpu)))}" title="${t('tiles.computerLevel')}">${icon}</button>`
+        : `<i class="tl-player-icon" aria-hidden="true">${icon}</i>`;
+      const remove = x.host ? '<span class="tl-remove-slot" aria-hidden="true"></span>'
+        : `<button type="button" class="tl-setup-tool tl-remove-slot" data-rm="${p}" aria-label="${esc(t('tiles.remove', { name: displayName(x, p) }))}"${canRemove(x) ? '' : ' disabled aria-describedby="tl-min-players"'}>${CLOSE_ICON}</button>`;
+      return `<div class="tl-prow pc${p}" data-seat="${p}">
+        <div class="top">${face}
+          <div class="tl-setup-who">
+            <div class="tl-setup-name"${x.host ? ` data-host-name="${x.name ? esc(x.name) : placeholder}"` : ''}>${editable ? input : `<strong>${label}</strong>`}${x.host ? hostCrown() : ''}</div>
+            ${x.address && x.device ? `<small>${esc(x.device)}</small>` : ''}
+          </div>
+          <div class="tl-setup-row-actions">
+            ${x.address ? `<small class="tl-setup-joined">${t('net.joined')}</small>` : ''}
+            ${!o.random ? `<button type="button" class="tl-setup-tool tl-grip" data-grip="${p}" aria-label="${esc(t('tiles.setup.reorder', { name: displayName(x, p) }))}" title="${esc(t('tiles.setup.reorderHelp'))}">${SETUP_ICON.grip}</button>` : ''}
+            ${remove}
+          </div>
+        </div>
+      </div>`;
+    }).join('') + (o.players.length === 2 ? `<p class="help tl-player-min" id="tl-min-players">${t('tiles.setup.minPlayers')}</p>` : '')
+      + (o.players.length < maxPlayers ? `<button type="button" class="btn btn-outline" data-add aria-haspopup="dialog"><i class="tl-setup-icon" aria-hidden="true">${TILE_SETUP_ICONS.addPlayer}</i>${t('tiles.addPlayer')}</button>` : '');
+  }
+
+  function showSetupDialog(title, body, options, className, trigger) {
+    if (dialog) dialog.close();
+    const opened = openDialog(title, body, options);
+    dialog = opened;
+    opened.dlg.classList.add(className);
+    opened.dlg.addEventListener('close', () => {
+      if (dialog !== opened) return;
+      dialog = null;
+      const focus = typeof trigger === 'function' ? trigger() : trigger;
+      if (focus && focus.isConnected) focus.focus();
+    }, { once: true });
+    return opened;
+  }
+  function showPlayerPicker(player) {
+    const addTitle = t('tiles.addPlayer'), levelTitle = t('tiles.computerLevel');
+    const types = `<div class="tl-player-types">
+      <button type="button" data-player-type="person" autofocus>${SETUP_ICON.person}${t('tiles.person')}</button>
+      <button type="button" data-player-type="computer">${SETUP_ICON.computer}${t('tiles.cpu')}</button>
+    </div>`;
+    const levels = `<div class="tl-level-list">${LEVEL_ORDER.map((level, i) => {
+      const selected = player && level === player.cpu;
+      const helpKey = 'tiles.lvHelp.' + level, help = t(helpKey);
+      return `<button type="button" class="tl-level-option" data-level-colour="${level}"${player ? ` aria-pressed="${selected}"` : ''}${selected || (!player && i === 0) ? ' autofocus' : ''}>
+        ${botLevelIcon(level)}<span><strong class="tl-level-name">${t(levelKey(level))}</strong>${help === helpKey ? '' : `<small>${help}</small>`}</span>
+        ${selected ? '<span aria-hidden="true">✓</span>' : ''}
+      </button>`;
+    }).join('')}</div>`;
+    let added;
+    const focusPlayer = x => $(`[data-pick-level="${o.players.indexOf(x)}"],[data-name="${o.players.indexOf(x)}"]`);
+    const title = player ? levelTitle : addTitle;
+    const { dlg, close } = showSetupDialog(title, `<div class="tl-picker-body">${player ? levels : types}</div>`,
+      {}, 'tl-level-dialog', () => player ? focusPlayer(player) : $('[data-add]') || (added && focusPlayer(added)));
+    dlg.setAttribute('aria-label', title);
+    const heading = dlg.querySelector('.gs-head .eyebrow'), body = dlg.querySelector('.tl-picker-body');
+    const showStep = (title, markup) => {
+      heading.innerHTML = title === levelTitle ? `<button type="button" class="tl-setup-tool" data-player-back aria-label="${t('back')}">${BACK_ICON}</button>${title}` : title;
+      dlg.setAttribute('aria-label', title);
+      body.innerHTML = markup;
+      body.querySelector('[autofocus]').focus();
+    };
+    dlg.addEventListener('click', e => {
+      const button = e.target.closest('button');
+      if (!button) return;
+      if (button.hasAttribute('data-player-back')) { showStep(addTitle, types); return; }
+      if (button.dataset.playerType === 'computer') { showStep(levelTitle, levels); return; }
+      const level = button.dataset.levelColour;
+      if (!level && button.dataset.playerType !== 'person') return;
+      if (player) {
+        player.cpu = level;
+      } else if (o.players.length < maxPlayers) {
+        added = { name: '', cpu: level || null };
+        o.players.push(added);
+      }
+      sync();
+      close();
+      if (added) suggestBig();
+    });
+  }
+  function confirmGuestRemoval(player) {
+    const title = t('tiles.setup.removeGuest');
+    const { dlg, close } = showSetupDialog(title,
+      `<p class="help">${esc(t('tiles.setup.removeGuestHelp', { name: displayName(player, o.players.indexOf(player)) }))}</p>
+        <div class="gs-acts"><button type="button" class="btn btn-ghost" data-cancel autofocus>${t('tiles.cancel')}</button>
+          <button type="button" class="btn btn-ghost btn-danger" data-confirm-remove>${t('tiles.setup.removePlayer')}</button></div>`,
+      { showClose: false }, 'tl-remove-dialog', () => $(`[data-rm="${o.players.indexOf(player)}"]`) || $('[data-add]'));
+    dlg.setAttribute('aria-label', title);
+    dlg.querySelector('[data-cancel]').addEventListener('click', close);
+    dlg.querySelector('[data-confirm-remove]').addEventListener('click', () => {
+      if (o.players.includes(player) && canRemove(player)) lobby.kick(player.address);
+      close();
+    });
+  }
+  function showBoards() {
+    const choices = Object.keys(BOARDS).map(b => {
+      const max = boardPlayerLimit(b), disabled = o.players.length > max;
+      return `<button type="button" class="tl-bcard ${on(b === o.board)}" data-board="${b}" aria-pressed="${b === o.board}"${disabled ? ' disabled' : ''}${b === o.board ? ' autofocus' : ''}>
+        ${boardMini(b, 61)}<span>${boardLabel(b, o.lang)}<small class="help">${t(`tiles.board.${b}.what`)}<span class="tl-board-limit"${disabled ? '' : ' hidden'}> · ${t('tiles.board.playerLimit', { n: max })}</span></small></span></button>`;
+    }).join('');
+    const { dlg, close } = showSetupDialog(t('tiles.setup.chooseBoard'), `<div class="tl-setup-boards">${choices}</div>`, {}, 'tl-board-dialog', $('[data-boards]'));
+    dlg.addEventListener('click', e => {
+      const b = e.target.closest('[data-board]');
+      if (!b || b.disabled || o.players.length > boardPlayerLimit(b.dataset.board)) return;
+      o.board = b.dataset.board;
+      close();
+      sync(false);
+    });
+  }
+  function suggestBig() {
+    if (bigSuggested || o.players.length < 4) return;
+    bigSuggested = true;
+    if (o.board === 'big') return;
+    const { dlg, close } = showSetupDialog(boardLabel('big', o.lang), `<p>${t('tiles.setup.bigHelp')}</p>
+      <div class="gs-acts"><button type="button" class="btn btn-primary" data-big autofocus>${t('tiles.setup.useBig')}</button></div>`,
+    { icon: boardMini('big', 70) }, 'tl-big-dialog', null);
+    dlg.querySelector('[data-big]').addEventListener('click', () => { o.board = 'big'; close(); sync(false); });
   }
   // Hints, a section of its own (owner, 2026-09-26): on or off, and how many of each level every player may take
   function paintHints() {
@@ -1048,94 +1164,236 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     $('.help-warn span').textContent = used.length ? t('help.setupPractice') : '';
   }
   function paintRules() {
-    const r = o.rules, per = r.time?.per ?? 'none';
-    // everyone's tiles: only with two people or more (owner, 2026-09-25: "play with your friend")
-    const friends = o.players.filter(x => !x.cpu).length > 1 && !o.net;   // on several phones each has their own
+    const r = o.rules, per = r.time ? r.time.per : 'none';
+    const friends = o.players.filter(x => !x.cpu).length > 1 && !kind;
     $('.rules-body').innerHTML = ruleRows(TL_RULES.filter(([k]) => k !== 'open' || friends))
-      + `<div class="rule"><span class="eyebrow">${t('tiles.r.time')}</span><div class="seg">${['none', 'move', 'game'].map(v =>
-        `<button type="button" data-time="${v}" class="${on(per === v)}">${t('tiles.r.time.' + v)}</button>`).join('')}</div>${per === 'none' ? '' : `<div class="seg">${TL_TIMES[per].map(s =>
-        `<button type="button" data-secs="${s}" class="${on(r.time.seconds === s)}">${s < 60 ? t('tiles.sec', { n: s }) : t('tiles.min', { n: s / 60 })}</button>`).join('')}</div><p class="help">${t('tiles.r.timeHelp.' + per)}</p>`}</div>`
       + (standard() ? '' : `<div class="rule"><button type="button" class="btn btn-outline" data-reset-rules>${t('tiles.rules.restore')}</button></div>`);
+    $('.time-body').innerHTML = setupSeg('time', 'tiles.r.time', ['none', 'move', 'game'].map(v => [v, t('tiles.r.time.' + v)]), per)
+      + (per === 'none' ? '' : setupSeg('secs', 'tiles.r.time', TL_TIMES[per].map(seconds => [seconds, timeValue({ seconds })]), r.time.seconds)
+      + `<p class="help">${t('tiles.r.timeHelp.' + per)}</p>`);
     $('.tl-rules .state').textContent = t(standard() ? 'tiles.rules.standard' : 'tiles.rules.own');
   }
-  const sync = () => {
-    root.querySelectorAll('[data-lang]').forEach(b => b.classList.toggle('on', b.dataset.lang === o.lang));
-    root.querySelectorAll('[data-board]').forEach(b => {
-      b.classList.toggle('on', b.dataset.board === o.board);
-      b.setAttribute('aria-checked', b.dataset.board === o.board);
-      // the size, and how many tiles in this language (Quick has its own set)
-      const n = BOARDS[b.dataset.board].length, tiles = fullBag(o.lang, b.dataset.board).length;
-      b.querySelector('.meta').innerHTML = `${n} × ${n} ${DOT} ${tiles} ${plural(tiles, 'tiles.tilesN')}`;
+  const snapshot = address => ({
+    board: o.board, lang: o.lang, rules: o.rules, random: o.random, host: o.players.findIndex(x => x.host),
+    you: o.players.findIndex(x => x.address === address),
+    players: o.players.map((x, p) => ({ name: displayName(x, p), cpu: x.cpu, device: x.device, joined: !!x.address })),
+  });
+  const paintStart = () => { $('[type=submit]').disabled = !canStart(); };
+  function sync(players = true, broadcast = true) {
+    if (o.players.length > boardPlayerLimit(o.board)) o.board = 'big';
+    const active = document.activeElement;
+    if (players) {
+      paintPlayers();
+      if (active && active.dataset.name !== undefined) {
+        const input = $(`[data-name="${active.dataset.name}"]`);
+        if (input) { input.focus(); input.setSelectionRange(active.selectionStart, active.selectionEnd); }
+      }
+    }
+    const card = $('[data-boards]');
+    card.innerHTML = boardSummary(o.board, o.lang) + `<span class="tl-change">${t('help.change')}${SETUP_ICON.next}</span>`;
+    root.querySelectorAll('[data-lang]').forEach(b => {
+      const current = b.dataset.lang === o.lang;
+      b.classList.toggle('on', current);
+      b.setAttribute('aria-pressed', current);
     });
-    // the same choices as in Settings and in the game (owner, 2026-09-25: "also on the setup")
-    $('#bonus').innerHTML = bonusSeg();
-    $('#board-style').innerHTML = boardStyleSeg();
-    $('#tiles-cb').classList.toggle('on', !!settings.tilesCb);
-    $('#tiles-cb').setAttribute('aria-checked', !!settings.tilesCb);
-    paintPlayers();
     paintHints();
     paintAssists();
     paintRules();
-    $('[type=submit]').innerHTML = `${t(o.net ? 'net.start.' + o.net : 'new.start')} <span class="arrow">→</span>`;
+    paintStart();
+    if (dialog && players) dialog.dlg.querySelectorAll('[data-board]').forEach(button => {
+      button.disabled = o.players.length > boardPlayerLimit(button.dataset.board);
+      button.querySelector('.tl-board-limit').hidden = !button.disabled;
+      button.classList.toggle('on', button.dataset.board === o.board);
+      button.setAttribute('aria-pressed', button.dataset.board === o.board);
+    });
+    if (lobby && broadcast) lobby.update();
     fitAll(root);
-  };
-  sync();
-  loadTileWords(o.lang, o.rules).catch(() => {});      // the word list, ready by the time Start is pressed
+  }
 
-  root.querySelectorAll('[data-lang]').forEach(b => b.addEventListener('click', () => {
-    o.lang = b.dataset.lang;
-    settings.newGame = { lang: o.lang };
+  function roomNote(key = '', vars) {
+    $('.tl-room-note').textContent = key ? t(key, vars) : '';
+    $('[data-room-act=retry]').hidden = ready || !key || key === 'net.opening';
+    $('[data-room-act=location]').hidden = !key.endsWith('.location');
+  }
+  function showCode() {
+    $('.tl-invite-code strong').textContent = ready ? code : '–';
+    for (const act of ['copy', 'share']) $(`[data-room-act=${act}]`).disabled = !ready;
+    const qr = $('[data-room-act=qr]');
+    qr.disabled = !qrPayload;
+    qr.innerHTML = qrPayload ? joinQrSvg(qrPayload) : SETUP_ICON.qr;
+    paintStart();
+  }
+  async function visible() {
+    const result = await wire.beVisible(300).catch(() => ({}));
+    if (!closed) $('[data-room-act=visible]').hidden = !!result.visible;
+  }
+  function openRoom() {
+    if (opening || ready || closed) return;
+    roomNote('net.opening');
+    opening = (async () => {
+      await link.listen();
+      if (closed) return;
+      const status = await netReady(kind).catch(() => 'retry');
+      if (closed) return;
+      if (status !== 'ok') { roomNote(readinessText(kind, status)); return; }
+      const state = await wire.state().catch(() => ({}));
+      if (closed) return;
+      if (kind === 'lan' && state.on === false) { roomNote('net.noWifi'); return; }
+      const hosted = await wire.host(roomLabel(code), code);
+      if (closed) return;
+      code = hosted && hosted.code || code;
+      qrPayload = joinPayload({ kind, ...hosted, code });
+      ready = true;
+      roomNote(kind === 'bt' ? 'tiles.bt.thisPhone' : '', { name: state.name || 'Lexling' });
+      showCode();
+      if (kind === 'bt' && !state.visible) visible();
+      beat = setInterval(() => {
+        lobby.tick();
+        if (kind === 'bt') wire.state().then(state => {
+          if (!closed && !handedOff) $('[data-room-act=visible]').hidden = state.visible !== false;
+        }).catch(() => {});
+      }, 5000);
+    })().catch(() => { if (!closed) roomNote('net.cannotHost'); }).then(() => { opening = null; });
+  }
+  function chooseRoom(selected) {
+    if (kind) return;
+    kind = settings.netKind = selected;
     saveSettings();
-    tlPending = o;
-    if (switchLang(o.lang, refresh, false)) return;
-    tlPending = null;
-    loadTileWords(o.lang, o.rules).catch(() => {});
+    code = newCode();
+    wire = net(kind);
+    maxPlayers = hostPlayerLimit(kind);
+    const previousHost = o.players[0];
+    o.players = [{ host: true, cpu: null, name: (!previousHost.cpu && previousHost.name.trim()) || settings.myName || '' }];
+    o.rules = { ...o.rules, hints: false, undo: false, open: false, rating: o.rules.rating === false ? false : 'score' };
+    bigSuggested = false;
+    $('.tl-room-pick').hidden = true;
+    $('.tl-room-info').hidden = false;
+    $('.tl-room-kind').textContent = t('net.kind.' + kind);
+    $('.tl-invite').hidden = false;
+    lobby = createLobbyHost({
+      code: () => kind === 'web' ? '' : code,
+      snapshot, canJoin: () => o.players.length < maxPlayers, starting: () => starting,
+      onJoin: ({ address, device, name }) => {
+        const player = { address, device, name, cpu: null };
+        if (kind === 'lan' && address === device) player.device = '';
+        o.players.push(player);
+        $('.tl-joined-note').textContent = t('net.playerJoined', { name: displayName(player, o.players.length - 1) });
+        sync(true, false);
+        suggestBig();
+      },
+      onLeave: peer => {
+        o.players = o.players.filter(x => x.address !== peer.address);
+        $('.tl-joined-note').textContent = '';
+        sync(true, false);
+      },
+      send: (id, text) => { wire.send(id, text).catch(() => {}); },
+      drop: id => setTimeout(() => wire.close(id).catch(() => {}), 300),
+    });
+    link = lobbyLink(kind, lobby);
+    showCode();
     sync();
-  }));
-  root.querySelectorAll('[data-board]').forEach(b => b.addEventListener('click', () => { o.board = b.dataset.board; sync(); }));
-  $('#tile-looks').addEventListener('click', e => { const b = e.target.closest('[data-tc]'); if (b) { settings.tilesTile = b.dataset.tc; saveSettings(); applyTileLook(); $('#tile-looks').innerHTML = tileSeg(); } });
-  $('#bonus').addEventListener('click', e => { const b = e.target.closest('[data-bonus]'); if (b) { settings.tilesBonus = bonusOf(b.dataset.bonus); saveSettings(); sync(); } });
-  $('#bonus-marks').addEventListener('click', e => { const b = e.target.closest('[data-bonus-marks]'); if (b) { settings.tilesBonusMarks = b.dataset.bonusMarks; saveSettings(); $('#bonus-marks').innerHTML = bonusMarksSeg(); } });
-  $('#board-style').addEventListener('click', e => { const b = e.target.closest('[data-board-style]'); if (b) { settings.tilesBoardStyle = b.dataset.boardStyle; saveSettings(); sync(); } });
-  $('#board-frame').addEventListener('click', e => { const b = e.target.closest('[data-board-frame]'); if (b) { settings.tilesFrame = b.dataset.boardFrame; saveSettings(); applyTileLook(); $('#board-frame').innerHTML = boardFrameSeg(); } });
-  $('#tiles-cb').addEventListener('click', () => { settings.tilesCb = !settings.tilesCb; saveSettings(); sync(); });
-  $('.tl-rules').addEventListener('toggle', e => { o.rulesOpen = e.target.open; });
-  $('.tl-assists').addEventListener('toggle', e => { o.assistsOpen = e.target.open; });
-  // "Change" by the warning: open the assists and bring them into view
-  $('[data-assists]').addEventListener('click', () => { $('.tl-assists').open = true; $('.tl-assists').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
-  $('.tl-players').addEventListener('input', e => {
+    openRoom();
+  }
+
+  function movePlayer(from, to) {
+    if (o.random || to === from || to < 0 || to >= o.players.length) return;
+    o.players.splice(to, 0, o.players.splice(from, 1)[0]);
+    sync();
+    $(`[data-grip="${to}"]`).focus();
+  }
+  const playersEl = $('.tl-players');
+  playersEl.addEventListener('pointerdown', e => {
+    const grip = e.target.closest('[data-grip]');
+    if (!grip || e.button !== 0) return;
+    drag = { from: +grip.dataset.grip, id: e.pointerId };
+    grip.setPointerCapture(e.pointerId);
+  });
+  playersEl.addEventListener('pointerup', e => {
+    if (!drag || drag.id !== e.pointerId) return;
+    const target = document.elementFromPoint(e.clientX, e.clientY);
+    const row = target && target.closest('[data-seat]');
+    const from = drag.from;
+    drag = null;
+    if (row && playersEl.contains(row)) movePlayer(from, +row.dataset.seat);
+  });
+  playersEl.addEventListener('pointercancel', () => { drag = null; });
+  playersEl.addEventListener('keydown', e => {
+    const grip = e.target.closest('[data-grip]');
+    if (!grip || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    movePlayer(+grip.dataset.grip, +grip.dataset.grip + (e.key === 'ArrowUp' ? -1 : 1));
+  });
+  playersEl.addEventListener('input', e => {
     const p = e.target.dataset.name;
     if (p === undefined) return;
-    o.players[+p].name = e.target.value;
-    // the name also shows in "Who starts"
-    const chip = $(`[data-first="${p}"]`);
-    if (chip) chip.lastChild.textContent = nameAt(+p);
+    const player = o.players[+p];
+    player.name = e.target.value;
+    if (player.host) e.target.parentNode.dataset.hostName = player.name || e.target.placeholder;
+    if (lobby) lobby.update();
   });
-  $('.tl-players').addEventListener('click', e => {
+
+  app.addEventListener('click', async e => {
     const b = e.target.closest('button');
-    if (!b) return;
-    if (b.dataset.pickLevel !== undefined) {
-      const seat = b.dataset.pickLevel, player = o.players[+seat];
-      const picker = pickComputerLevel(player.cpu, level => { player.cpu = level; sync(); });
-      levelPicker = picker;
-      picker.dlg.addEventListener('close', () => {
-        if (levelPicker !== picker) return;
-        levelPicker = null;
-        if (!form.isConnected) return;
-        const trigger = $(`[data-pick-level="${seat}"]`);
-        if (trigger) trigger.focus();
-      }, { once: true });
-      return;
+    if (!b || b.disabled) return;
+    const d = b.dataset;
+    if (d.roomKind) chooseRoom(d.roomKind);
+    else if (d.lang) {
+      o.lang = d.lang;
+      settings.newGame = { lang: o.lang };
+      saveSettings();
+      loadTileWords(o.lang, o.rules).catch(() => {});
+      sync(false);
+    } else if (d.order) {
+      o.random = d.order === 'random';
+      sync();
+      $(`[data-order="${d.order}"]`).focus();
+    } else if (d.boards !== undefined) showBoards();
+    else if (d.pickLevel !== undefined) showPlayerPicker(o.players[+d.pickLevel]);
+    else if (d.rm !== undefined) {
+      const player = o.players[+d.rm];
+      if (!canRemove(player)) return;
+      if (player.address) confirmGuestRemoval(player);
+      else { o.players.splice(+d.rm, 1); sync(); }
+    } else if (d.add !== undefined && o.players.length < maxPlayers) {
+      showPlayerPicker();
+    } else if (d.roomAct === 'retry') openRoom();
+    else if (d.roomAct === 'location') openLocation(kind);
+    else if (d.roomAct === 'visible') visible();
+    else if (d.roomAct === 'qr') showQrFullscreen(qrPayload);
+    else if (d.roomAct === 'copy' || d.roomAct === 'share') {
+      const share = d.roomAct === 'share';
+      const text = share ? t('net.shareText', { code, kind: t('net.kind.' + kind) }) : code;
+      try {
+        const C = window.Capacitor;
+        const android = share && C?.getPlatform?.() === 'android' ? C.Plugins?.AppUpdate ?? C.registerPlugin?.('AppUpdate') : null;
+        if (android?.shareRoomInvite && await android.shareRoomInvite({ text, title: t('net.share') }).then(() => true, () => false)) return;
+        if (share && navigator.share) await navigator.share({ text });
+        else {
+          const copied = await copyInvite(text);
+          if (!closed) $('.tl-room-note').textContent = t(copied ? 'net.copied' : 'net.copyFailed');
+        }
+      } catch (error) {
+        if (error.name !== 'AbortError' && !closed) $('.tl-room-note').textContent = t('net.copyFailed');
+      }
     }
-    const p = +b.dataset.p, swap = (i, j) => { [o.players[i], o.players[j]] = [o.players[j], o.players[i]]; };
-    if (b.dataset.kind) o.players[p].cpu = b.dataset.kind === 'cpu' ? o.players[p].cpu || 'medium' : null;
-    else if (b.dataset.up) swap(+b.dataset.up, +b.dataset.up - 1);
-    else if (b.dataset.down) swap(+b.dataset.down, +b.dataset.down + 1);
-    else if (b.dataset.first) o.first = o.players[+b.dataset.first] ?? null;
-    else if (b.dataset.rm) { if (o.first === o.players[+b.dataset.rm]) o.first = null; o.players.splice(+b.dataset.rm, 1); }
-    else if (b.dataset.add !== undefined) o.players.push({ name: '', cpu: o.net ? null : 'medium' });
-    else return;
-    sync();
+  });
+
+  $('#tile-looks').addEventListener('click', e => { const b = e.target.closest('[data-tc]'); if (b) { settings.tilesTile = b.dataset.tc; saveSettings(); applyTileLook(); $('#tile-looks').innerHTML = tileSeg(); } });
+  $('#bonus').addEventListener('click', e => { const b = e.target.closest('[data-bonus]'); if (b) { settings.tilesBonus = bonusOf(b.dataset.bonus); saveSettings(); $('#bonus').innerHTML = bonusSeg(); } });
+  $('#bonus-marks').addEventListener('click', e => { const b = e.target.closest('[data-bonus-marks]'); if (b) { settings.tilesBonusMarks = b.dataset.bonusMarks; saveSettings(); $('#bonus-marks').innerHTML = bonusMarksSeg(); } });
+  $('#board-style').addEventListener('click', e => { const b = e.target.closest('[data-board-style]'); if (b) { settings.tilesBoardStyle = b.dataset.boardStyle; saveSettings(); $('#board-style').innerHTML = boardStyleSeg(); } });
+  $('#board-frame').addEventListener('click', e => { const b = e.target.closest('[data-board-frame]'); if (b) { settings.tilesFrame = b.dataset.boardFrame; saveSettings(); applyTileLook(); $('#board-frame').innerHTML = boardFrameSeg(); } });
+  $('#tiles-cb').addEventListener('click', e => {
+    settings.tilesCb = !settings.tilesCb;
+    saveSettings();
+    e.currentTarget.classList.toggle('on', settings.tilesCb);
+    e.currentTarget.setAttribute('aria-checked', settings.tilesCb);
+  });
+  $('#tiles-cb').classList.toggle('on', !!settings.tilesCb);
+  $('#tiles-cb').setAttribute('aria-checked', !!settings.tilesCb);
+  $('[data-assists]').addEventListener('click', () => {
+    $('.tl-rules').open = $('.tl-assists').open = true;
+    $('.tl-assists').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   $('#hints').addEventListener('click', e => {
     const b = e.target.closest('button');
@@ -1144,50 +1402,75 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     else if (b.dataset.level) o.rules.hintMax = { ...(o.rules.hintMax ?? {}), [b.dataset.level]: b.dataset.max === 'null' ? null : +b.dataset.max };
     else if (b.dataset.cost) o.rules.hintCost = b.dataset.cost === 'null' ? null : b.dataset.cost;
     else return;
-    paintHints();
-    paintAssists();
-    fitAll(root);
+    sync(false);
   });
   const onRule = e => {
     const b = e.target.closest('button');
     if (!b) return;
     const v = b.dataset.v;
     if (b.dataset.approvalStep) { approvalManual = true; o.rules.approvalNeed += +b.dataset.approvalStep; }
-    if (b.dataset.vetoStep) { vetoManual = true; o.rules.vetoNeed += +b.dataset.vetoStep; }
+    else if (b.dataset.vetoStep) { vetoManual = true; o.rules.vetoNeed += +b.dataset.vetoStep; }
     else if (b.dataset.rule) o.rules[b.dataset.rule] = b.dataset.rule === 'bingo' ? +v : v === 'true' ? true : v === 'false' ? false : v;
     else if (b.dataset.time) o.rules.time = b.dataset.time === 'none' ? null : { per: b.dataset.time, seconds: b.dataset.time === 'move' ? 60 : 1500 };
     else if (b.dataset.secs) o.rules.time = { ...o.rules.time, seconds: +b.dataset.secs };
-    // Reset the Rules section only (owner, 2026-11-26).
     else if (b.dataset.resetRules !== undefined) TL_RULE_KEYS.forEach(k => { o.rules[k] = STANDARD[k]; });
     else return;
-    paintAssists();
-    paintRules();
-    fitAll(root);
+    sync(false);
   };
-  $('.rules-body').addEventListener('click', onRule);
-  $('.assists-body').addEventListener('click', onRule);
+  for (const field of ['.rules-body', '.assists-body', '.time-body']) $(field).addEventListener('click', onRule);
 
   form.addEventListener('submit', async e => {
     e.preventDefault();
-    const dict = await loadTileWords(o.lang, o.rules);
-    if ($('form') !== form) return;
-    settings.newGame = { lang: o.lang };
+    if (!canStart()) return;
+    starting = true;
+    paintStart();
+    const lang = o.lang, dictionary = o.rules.dictionary;
+    const dict = await loadTileWords(lang, o.rules).catch(() => null);
+    starting = false;
+    if (closed || !form.isConnected) return;
+    paintStart();
+    if (!dict || lang !== o.lang || dictionary !== o.rules.dictionary || !canStart()) return;
+    starting = true;
+    paintStart();
+    const order = seatOrder(o.players, o.random);
+    const players = order.map(x => ({ name: x.name.trim(), cpu: x.cpu }));
+    settings.newGame = { lang };
+    if (!kind) remember('tiles', { board: o.board, players: o.players.map(x => ({ ...x })), random: o.random, rules: o.rules });
     saveSettings();
-    const players = o.players.map(x => ({ name: o.net && !x.here ? '' : x.name.trim(), cpu: x.cpu })), first = o.players.indexOf(o.first);
-    if (!o.net) remember('tiles', { board: o.board, players, first, rules: o.rules });
-    saveSettings();
-    const humans = players.filter(x => !x.cpu).length, vsCpu = humans === 1 && players.some(x => x.cpu);
-    const state = tilesGame({ lang: o.lang, board: o.board, players, first: first >= 0 ? first : undefined, words: dict.tag,
-      rules: { ...o.rules, undo: vsCpu && o.rules.undo, open: humans > 1 && !o.net && o.rules.open, wordsVote: canVeto() && o.rules.check !== 'challenge' && o.rules.wordsVote === true, veto: canVeto() && o.rules.veto === true } });
-    // several phones: this one hosts - its player is the row marked "on this phone"; the others' seats fill as they join
-    const link = o.net ? { link: { kind: o.net, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), role: 'host', me: Math.max(0, o.players.findIndex(x => x.here)), seats: [] } } : {};
-    const game = newGame({ name: typedName(), mode: 'tiles', lang: o.lang, state, firstSet: first >= 0, order: [], turnMs: 0, ...link });
-    location.replace('#/game/' + game.id);   // Back from the game goes to the list, not to this form
+    const friends = players.filter(x => !x.cpu).length > 1;
+    const state = tilesGame({ lang, board: o.board, players, first: 0, words: dict.tag,
+      rules: { ...o.rules, undo: alone() && o.rules.undo, open: !kind && friends && o.rules.open,
+        wordsVote: friends && o.rules.check !== 'challenge' && o.rules.wordsVote === true, veto: friends && o.rules.veto === true } });
+    const room = kind ? {
+      kind, role: 'host', started: true, room: code, me: order.findIndex(x => x.host),
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+      local: order.map((x, i) => !x.address && !x.host ? i : -1).filter(i => i >= 0),
+      seats: order.map(x => x.address ? { address: x.address, device: x.device } : null),
+    } : null;
+    // Freeze the assignments while the game screen loads its dictionaries.
+    const game = newGame({ name: typedName(), mode: 'tiles', lang, state, firstSet: !o.random, order: [], turnMs: 0,
+      ...(room ? { link: room } : {}) });
+    if (room) {
+      handedOff = true;
+      link.handOff(game.id);
+    }
+    location.replace('#/game/' + game.id);
   });
+
+  sync();
+  if (hostKind) chooseRoom(hostKind);
+  loadTileWords(o.lang, o.rules).catch(() => {});
   return () => {
-    const picker = levelPicker;
-    levelPicker = null;
-    if (picker && picker.dlg.open) picker.close();
+    closed = true;
+    if (dialog) dialog.close();
+    dialog = null;
+    clearInterval(beat);
+    if (link && !handedOff) {
+      lobby.end();
+      link.stop();
+      Promise.resolve(opening).then(() => wire.close()).catch(() => {});
+      if (kind === 'bt' || kind === 'near') remindBt();
+    }
   };
 }
 
@@ -1202,12 +1485,12 @@ const devicesInfo = kinds => `<div class="card tl-hostinfo"><span class="eyebrow
 export function tilesOnlineScreen(root) {
   const kinds = netKinds();
   if (!kinds.length) {
-    root.innerHTML = `<div class="app">${topbar({ left: `<a class="btn btn-ghost" href="${LIST_OF.tiles}">${t('back.games')}</a>` })}<main class="main"><p role="status">${t('net.unavailable')}</p></main></div>`;
+    root.innerHTML = `<div class="app">${topbar({ left: backLink(LIST_OF.tiles) })}<main class="main"><p role="status">${t('net.unavailable')}</p></main></div>`;
     return;
   }
   let kind = kinds.includes(settings.netKind) ? settings.netKind : kinds[0] ?? 'bt';
   root.innerHTML = `<div class="app" data-screen="new" data-game="tiles">
-  ${topbar({ left: `<a class="btn btn-ghost" href="${LIST_OF.tiles}">${t('back.games')}</a>`, right: modeTag('tiles') })}
+  ${topbar({ left: backLink(LIST_OF.tiles), right: modeTag('tiles') })}
   <main class="main">
     ${screenTitle('online', 'net.online')}
     ${devicesInfo(kinds)}
@@ -1251,166 +1534,290 @@ export function tilesOnlineScreen(root) {
   });
 }
 
-// ── Tiles: Join a game (owner, 2026-09-27) ── on another phone, over Bluetooth (the phones nearby, and those paired
-// already) or Wi-Fi (the games announced on this network). Tap the one that waits for players; once its host lets this
-// phone in, the game comes over and is played here - kept only while it is played (the host's phone keeps it).
-export function tilesJoinScreen(root, chosen) {
+// ── Tiles: Join a room, then follow the host's setup until the game starts ──
+export function tilesJoinScreen(root, chosen, invite) {
   const kinds = netKinds();
   if (!kinds.length) return tilesOnlineScreen(root);
-  const kind = kinds.includes(chosen) ? chosen : kinds.includes(settings.netKind) ? settings.netKind : kinds[0] ?? 'bt';
-  // address → { name, rssi, seen }: phones found near by, dropped once not seen for a while
-  const found = new Map();
-  let busy = false, gone = false, joined = false, searching = false, answer = '', welcome = null, conn = null, party = null;
-  const handles = [];
-  root.innerHTML = `<div class="app" data-screen="new" data-game="tiles">
-  ${topbar({ left: `<a class="btn btn-ghost" href="#/online">${t('back.games')}</a>`, right: modeTag('tiles') })}
-  <main class="main">
-    ${screenTitle('join', 'net.join')}
-    <p class="help tl-online-kind"><span class="eyebrow">${t('net.step.kind')}</span> ${t('net.kind.' + kind)}</p>
-    <p class="help" id="join-help"></p>
-    ${settings.myName ? `<p>${t('net.joinAs', { name: `<strong>${esc(settings.myName)}</strong>` })} <a class="btn-link" href="#/settings">${t('net.joinAsChange')}</a></p>` : `<div class="field"><label class="eyebrow" for="my-name">${t('set.myName')}</label>${myNameInput()}</div>`}
-    <div class="card tl-join">
-      <p class="tl-join-note"></p>
-      ${kind === 'web' ? `<form class="tl-coderow" id="web-form"><input class="input" id="web-code" maxlength="9" value="${esc(settings.webCode ?? '')}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="KQ7M2P" aria-label="${
-        t('net.web.code')}"><button class="btn btn-primary" type="submit" id="web-join">${t('net.web.join')} <span class="arrow">→</span></button></form>` : ''}
-      <div class="tl-devices"></div>
+  const kind = kinds.includes(chosen) ? chosen : kinds.includes(settings.netKind) ? settings.netKind : kinds[0];
+  const wire = net(kind), found = new Map(), handles = [];
+  const pending = invite && invite.kind === kind ? invite : {};
+  const suppliedCode = typeof invite === 'string' ? invite : pending.code;
+  let gone = false, joined = false, busy = false, searching = false, available = false;
+  let wanted = suppliedCode && isCode(suppliedCode) ? suppliedCode : kind === 'web' ? pending.address || '' : '';
+  let qrName = pending.name, qrNote = '', stopScanner;
+  let party, conn, closeConn, room, address, gameCode, welcome;
+  let beat, retry, handshake, searchTimer, readinessTimer;
+  root.innerHTML = `<div class="app tl-setup tl-join-page" data-screen="new" data-game="tiles">
+    ${topbar({ left: backLink('#/online'), right: modeTag('tiles') })}
+    <main class="main">
+      <div class="tl-join-entry">
+        ${screenTitle('join', 'net.join')}
+        ${settings.myName ? `<p>${t('net.joinAs', { name: `<strong>${esc(settings.myName)}</strong>` })} <a class="btn-link" href="#/settings">${t('net.joinAsChange')}</a></p>` : `<div class="field"><label class="eyebrow" for="my-name">${t('set.myName')}</label>${myNameInput()}</div>`}
+        <form class="tl-join-form" id="join-form">
+          <label for="join-code" class="tl-setup-label">${t('net.web.code')}</label>
+          <div class="tl-coderow"><input class="input" id="join-code" maxlength="9" value="${esc(wanted || (kind === 'web' ? settings.webCode || '' : ''))}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="KQ7M2P">
+            <button class="btn btn-primary" type="submit">${t('net.web.join')} <span class="arrow">→</span></button></div>
+          <button type="button" class="btn btn-outline" data-scan>${SETUP_ICON.scan}${t('net.scan')}</button>
+        </form>
+        <p class="tl-join-note help" role="status">${t('net.joinHelp.' + kind)}</p>
+        <button type="button" class="btn btn-outline" data-location hidden>${t('tiles.bt.locationOpen')}</button>
+        <div class="tl-devices"></div>
+      </div>
+      <div class="tl-guest-room" hidden></div>
+    </main>
+    <div class="tl-setup-footer tl-guest-footer" hidden>
+      <p class="tl-guest-status" role="status"></p><a class="btn btn-outline" href="#/online">${t('net.leave')}</a>
     </div>
-  </main>
-</div>`;
+  </div>`;
   const $ = sel => root.querySelector(sel);
-  wireMyName(root);
-  const wire = () => net(kind);
-  const note = (key, vars, dots) => { $('.tl-join-note').innerHTML = (dots ? '<span class="tl-dots" aria-hidden="true"><i></i><i></i><i></i></span> ' : '') + t(key, vars); };
-  // what went wrong, small under the note - to tell a phone out of reach from one not hosting
-  const why = e => { const m = String(e?.message ?? e ?? '').replace(/^cannot connect:\s*/, ''); if (m) $('.tl-join-note').insertAdjacentHTML('beforeend', `<small class="tl-why">${esc(m)}</small>`); };
-  // not ready: why - with a button to Android's Location settings when that is it
-  const noteLocation = why => {
-    note('tiles.bt.' + why);
-    if (why === 'location') $('.tl-join-note').insertAdjacentHTML('beforeend', ` <button class="btn btn-outline" type="button" data-act="location">${t('tiles.bt.locationOpen')}</button>`);
+  const app = root.firstElementChild;
+  const note = (key, vars, dots) => {
+    $('.tl-join-note').innerHTML = (dots ? '<span class="tl-dots" aria-hidden="true"><i></i><i></i><i></i></span> ' : '') + t(key, vars);
+    $('[data-location]').hidden = !key.endsWith('.location');
   };
-  const paint = () => {
-    $('#join-help').textContent = t('net.joinHelp.' + kind);
-    if ($('#web-join')) $('#web-join').disabled = busy;
+  const roomStatus = key => { $('.tl-guest-status').textContent = t(key); };
+  wireMyName(root);
+  function paint() {
+    $('#join-form [type=submit]').disabled = busy || !available;
+    $('[data-scan]').disabled = busy;
     $('.tl-devices').innerHTML = [...found].sort(([, a], [, b]) => (b.rssi ?? -999) - (a.rssi ?? -999)).map(([address, { name }]) =>
       `<button type="button" class="tl-device" data-address="${esc(address)}"${busy ? ' disabled' : ''}><strong>${esc(name || address)}</strong>${name && kind === 'bt' ? `<span class="help">${esc(address)}</span>` : ''}</button>`).join('');
-  };
-  // its permission, its events, the list
+  }
+  async function on(event, fn) {
+    const handle = await wire.on(event, fn);
+    if (gone) handle.remove();
+    else handles.push(handle);
+  }
   async function start() {
     paint();
     const ready = await netReady(kind, true).catch(() => 'unsupported');
     if (gone) return;
-    // Bluetooth off, or not allowed, or Location off (Android 11 and older): said so, and the search starts by itself
-    // once it is on (owner: "refresh it all the time until you're connected or leave") - looked at every few seconds,
-    // never asked again and again
     if (ready !== 'ok') {
-      noteLocation(ready);
-      const wait = setInterval(async () => {
-        if (gone) return clearInterval(wait);
-        const st = await wire().state().catch(() => ({}));
-        if (st.on && st.allowed && !st.locationOff) { clearInterval(wait); start(); }
+      note(readinessText(kind, ready));
+      readinessTimer = setInterval(async () => {
+        const st = await wire.state().catch(() => ({}));
+        if (gone || !st.on || !st.allowed || st.locationOff) return;
+        clearInterval(readinessTimer);
+        start();
       }, 3000);
       return;
     }
-    const on = async (event, fn) => { const h = await wire().on(event, fn); if (gone) h.remove(); else handles.push(h); };
-    // the internet: no search - the host's code, typed in
-    if (kind === 'web') {
-      await on('message', ({ id, text }) => { if (id === conn) party?.message(text); });
-      await on('disconnected', ({ id }) => { if (id === conn && !answer) answer = 'lost'; });
-      if (!busy) note('net.web.enterCode');
-      return;
+    await on('message', ({ id, text }) => { if (!gone && id === conn) party.message(text); });
+    await on('disconnected', ({ id }) => { if (!gone && id === conn) lost(); });
+    if (kind !== 'web') {
+      await on('found', d => {
+        if (gone || (kind === 'bt' && ![0x100, 0x200, 0x1f00, 0, -1].includes(d.major ?? -1))) return;
+        const was = found.get(d.address), name = d.name || (was && was.name) || '';
+        found.set(d.address, { name, rssi: d.rssi ?? (was && was.rssi), seen: Date.now() });
+        if (!busy && !qrName && wanted && advertisedCode(name) === wanted) return join(d.address, wanted);
+        paint();
+      });
+      await on('searchDone', () => {
+        searching = false;
+        if (gone || busy) return;
+        for (const [a, d] of found) if (Date.now() - d.seen > 45000) found.delete(a);
+        paint();
+        if (qrName) {
+          const matches = [...found].filter(([, d]) => d.name === qrName);
+          qrName = '';
+          if (matches.length === 1) return join(matches[0][0], wanted || advertisedCode(matches[0][1].name));
+          qrNote = matches.length ? 'net.qr.btMultiple' : 'net.qr.btNotFound';
+        }
+        if (qrNote) note(qrNote);
+        else if (!wanted) note(found.size ? 'net.pick.' + kind : 'net.none.' + kind, {}, !found.size);
+        searchTimer = setTimeout(search, 1000);
+      });
+      if (kind === 'bt') await on('pairing', () => { if (busy && !conn && !gone) note('tiles.bt.pairing', {}, true); });
     }
-    // only what could host a game: phones, tablets and computers (not headphones, cars, watches…), and only found now -
-    // never the phone's list of devices paired over the years (owner, 2026-09-27: "everything except what it should")
-    await on('found', d => {
-      if (kind === 'bt' && ![0x100, 0x200, 0x1f00, 0, -1].includes(d.major ?? -1)) return;
-      const was = found.get(d.address);
-      found.set(d.address, { name: d.name || was?.name || '', rssi: d.rssi ?? was?.rssi, seen: Date.now() });
-      if (!gone) paint();
-    });
-    // a round done: those not seen for a while drop out, the list so far, and the next round
-    await on('searchDone', () => {
-      searching = false;
-      if (gone) return;
-      for (const [a, d] of found) if (Date.now() - d.seen > 45000) found.delete(a);
-      paint();
-      if (!busy) { note(found.size ? 'net.pick.' + kind : 'net.none.' + kind, {}, !found.size); setTimeout(search, 1000); }
-    });
-    await on('message', ({ id, text }) => { if (id === conn) party?.message(text); });
-    await on('disconnected', ({ id }) => { if (id === conn && !answer) answer = 'lost'; });
-    // Bluetooth: the direct connection did not come up - the last try pairs the phones (Android asks on both)
-    if (kind === 'bt') await on('pairing', () => { if (busy && !conn) note('tiles.bt.pairing', {}, true); });
-    if (!gone) search();
+    if (gone) return;
+    available = true;
+    paint();
+    if (pending.address) join(pending.address, kind === 'web' ? '' : wanted);
+    else if (qrName) search();
+    else if (wanted) enterCode(wanted);
+    else if (kind === 'web') note('net.web.enterCode');
+    else search();
   }
   async function search() {
     if (busy || gone || searching || kind === 'web') return;
-    if (kind === 'lan' && !(await wire().state().catch(() => ({}))).on) { note('net.noWifi'); return setTimeout(search, 3000); }
     searching = true;
-    paint();
-    if (!found.size) note('net.searching.' + kind, {}, true);
-    try { await wire().search(); } catch (e) {
+    if (kind === 'lan' && !(await wire.state().catch(() => ({}))).on) {
       searching = false;
-      paint();
-      if (/location/.test(e?.message ?? e)) noteLocation('location'); else note('tiles.bt.searchFailed');
-      setTimeout(search, 3000);
-    }
-  }
-  async function join(address) {
-    busy = true;
-    answer = '';
-    welcome = null;
-    paint();
-    let name = esc(found.get(address)?.name || address);
-    note('tiles.bt.joining', { name }, true);
-    await wire().stopSearch().catch(() => {});
-    searching = false;   // stopped, with no "done" to say so: else the search never started again (owner: "seen only once")
-    try { const j = await wire().join(address, true); conn = j.id; if (j.name) name = esc(j.name); } catch (e) {
-      busy = false;
-      const m = String(e?.message ?? e), key = kind !== 'web' ? 'tiles.bt.joinFailed' : /no game/.test(m) ? 'net.web.noGame' : /bad code/.test(m) ? 'net.web.badCode' : 'net.web.joinFailed';
-      if (!gone) { paint(); note(key, { name }); if (/joinFailed/.test(key)) why(e); setTimeout(search, 2500); }
+      if (!gone && !busy) { note('net.noWifi'); searchTimer = setTimeout(search, 3000); }
       return;
     }
-    if (kind === 'web') settings.webCode = address;   // there next time (back after the page was closed, or the next game)
-    saveSettings();
-    // The host lets this phone in (up to 2 minutes); its own name goes with it (owner, 2026-11-14).
-    party = createGuest({ name: settings.myName ?? '', send: text => { wire().send(conn, text).catch(() => {}); }, on: {
-      welcome: m => { welcome = m; }, refused: () => { answer = 'refused'; }, full: () => { answer = 'full'; }, version: () => { answer = 'version'; },
-    } });
-    party.connected();
-    note('tiles.bt.letInWait', { name }, true);
-    for (let i = 0; i < 480 && !welcome && !answer && !gone; i++) await new Promise(r => setTimeout(r, 250));
+    if (gone || busy) { searching = false; return; }
+    if (!qrNote && (!wanted || qrName) && !found.size) note('net.searching.' + kind, {}, true);
+    try { await wire.search(); } catch (e) {
+      searching = false;
+      if (gone || busy) return;
+      note(/location/.test(e?.message ?? e) ? 'tiles.bt.location' : 'tiles.bt.searchFailed');
+      searchTimer = setTimeout(search, 3000);
+    }
+  }
+  function closeConnection() {
+    clearTimeout(handshake);
+    clearInterval(beat);
+    const close = closeConn;
+    conn = null;
+    closeConn = null;
+    if (party) party.disconnected();
+    party = null;
+    if (close) return close().catch(() => {});
+  }
+  function fail(key) {
+    closeConnection();
+    room = null;
+    welcome = null;
+    $('.tl-join-entry').hidden = false;
+    $('.tl-guest-room').hidden = $('.tl-guest-footer').hidden = true;
+    wanted = '';
+    busy = false;
+    paint();
+    note(key, { name: esc((found.get(address) || {}).name || address) });
+    searchTimer = setTimeout(search, 2500);
+  }
+  function lost() {
     if (gone) return;
-    const fail = key => { wire().close(conn).catch(() => {}); conn = null; busy = false; paint(); note(key, { name }); setTimeout(search, 2500); };
-    if (!welcome) return fail({ refused: 'tiles.bt.refused', full: 'net.full', version: 'tiles.bt.version', lost: 'tiles.bt.joinFailed' }[answer] ?? 'tiles.bt.noGame');
-    const m = welcome, dict = await loadTileWords(m.setup.lang, m.setup.rules).catch(() => null);
+    closeConnection();
+    if (welcome) return; // the play screen will reconnect after loading the game
+    if (!room) return fail('tiles.bt.joinFailed');
+    roomStatus('net.hostDisconnected');
+    clearTimeout(retry);
+    retry = setTimeout(() => join(address, gameCode), 3000);
+  }
+
+  function showRoom(m) {
+    if (!Object.prototype.hasOwnProperty.call(BOARDS, m.board) || !['pl', 'en'].includes(m.lang) ||
+      !m.rules || !Array.isArray(m.players) || m.players.some(p => !p || typeof p.name !== 'string')) return;
+    clearTimeout(handshake);
+    room = m;
+    $('.tl-join-entry').hidden = true;
+    const view = $('.tl-guest-room');
+    const expanded = view.querySelector('details');
+    const rows = m.players.map((p, i) => `<div class="tl-prow pc${i}"><div class="top">
+      <i class="tl-player-icon" aria-hidden="true">${playerIcon(m, i, m.you)}</i>
+      <div class="tl-setup-who"><div class="tl-setup-name"><strong>${esc(p.name)}</strong>${i === m.host ? hostCrown() : ''}</div>
+        <small>${i === m.you ? t('net.thisDevice') : p.cpu ? esc(t(levelKey(p.cpu))) : esc(p.device || '')}</small></div>
+      ${p.joined ? `<small class="tl-setup-joined">${t('net.joined')}</small>` : ''}</div></div>`).join('');
+    const clock = m.rules.time;
+    const value = (label, text) => `<div class="tl-room-value"><span>${t(label)}</span><strong>${esc(text)}</strong></div>`;
+    const ruleSummary = [...TL_RULES, ...TL_ASSISTS, ['hints']].filter(([key]) => !['open', 'undo'].includes(key))
+      .map(([key]) => value('tiles.r.' + key, t(`tiles.r.${key}.${m.rules[key]}`))).join('');
+    view.innerHTML = screenTitle('tiles', 'new.title')
+      + setupSection('players', 'tiles.new.players', `<div class="tl-players">${rows}</div>`)
+      + setupSection('board', 'tiles.setup.boardLang', `<div class="tl-bcard tl-board-summary">${boardSummary(m.board, m.lang)}</div>${value('new.lang', languageName(m.lang))}`)
+      + setupSection('time', 'tiles.setup.time', value('tiles.r.time', t('tiles.r.time.' + (clock ? clock.per : 'none')) + (clock ? ' · ' + timeValue(clock) : '')))
+      + setupSection('rules', 'tiles.rules', `<details class="tl-setup-details"${expanded && expanded.open ? ' open' : ''}><summary><span>${t('tiles.setup.moreRules')}</span>${setupChevron}</summary>${ruleSummary}</details>`);
+    view.querySelector('.tl-setup-count').textContent = m.players.length;
+    view.hidden = $('.tl-guest-footer').hidden = false;
+    roomStatus('net.waitForStart');
+    fitAll(root);
+  }
+
+  async function began(m) {
+    if (welcome) return;
+    welcome = m;
+    clearTimeout(handshake);
+    const dict = await loadTileWords(m.setup.lang, m.setup.rules).catch(() => null);
+    if (gone || welcome !== m) return;
     if (!dict || dict.tag !== m.setup.words) return fail('tiles.bt.words');
-    // the game as the host has it, here only while it is played
     const state = m.log.reduce((st, x) => tilesApply(st, x, w => has(dict, w)), tilesGame(m.setup));
     putSave({ id: m.id, live: true, mode: 'tiles', lang: m.setup.lang, name: '', title: m.title, state, firstSet: true, order: [], turnMs: 0,
       guesses: [], status: 'playing', timeMs: 0, created: Date.now(),
-      link: { kind, role: 'guest', me: m.seat, id: m.id, conn, hostAddress: address, hostSeat: m.host, here: m.here, fresh: true } });
-    joined = gone = true;   // the game screen carries on with this connection
+      link: { kind, role: 'guest', started: m.started === true, me: m.seat, id: m.id, conn, hostAddress: address, hostSeat: m.host, here: m.here, fresh: true } });
+    joined = gone = true;
     location.replace('#/game/' + m.id);
   }
-  // on the screen itself, which goes when it is replaced: on #root, every visit to Join left one more handler behind,
-  // and one tap on a phone then started a join from each of them at once
-  root.firstElementChild.addEventListener('click', e => {
-    if (e.target.closest('[data-act=location]')) return openLocation(kind);
+
+  async function join(target, code = '') {
+    if (stopScanner) stopScanner();
+    qrName = qrNote = '';
+    busy = true;
+    address = target;
+    gameCode = code;
+    paint();
+    let name = esc((found.get(target) || {}).name || target);
+    if (room) roomStatus('net.hostDisconnected');
+    else note('tiles.bt.joining', { name }, true);
+    await wire.stopSearch().catch(() => {});
+    searching = false;
+    if (gone) return;
+    let connection;
+    try { connection = await wire.join(target, true); } catch (e) {
+      if (gone) return;
+      const reason = String(e?.message ?? e);
+      if (room) return kind === 'web' && /no game/.test(reason) ? fail('net.roomClosed') : lost();
+      fail(kind !== 'web' ? 'tiles.bt.joinFailed' : /no game/.test(reason) ? 'net.web.noGame' : /bad code/.test(reason) ? 'net.web.badCode' : 'net.web.joinFailed');
+      return;
+    }
+    const close = connection.close || (() => wire.close(connection.id));
+    if (gone) { close().catch(() => {}); return; }
+    conn = connection.id;
+    closeConn = close;
+    if (connection.name) name = esc(connection.name);
+    if (kind === 'web') { settings.webCode = target; saveSettings(); }
+    const current = conn;
+    party = createGuest({ name: settings.myName || '', code, send: text => { wire.send(current, text).catch(() => {}); }, on: {
+      lobby: showRoom, welcome: began, end: () => fail('net.roomClosed'), refused: () => fail('tiles.bt.refused'),
+      full: () => fail('net.full'), started: () => fail('net.alreadyStarted'), version: () => fail('tiles.bt.version'), badCode: () => fail('net.wrongCode'),
+    } });
+    if (!room) note('tiles.bt.letInWait', { name }, true);
+    handshake = setTimeout(() => room ? lost() : fail('tiles.bt.noGame'), room ? 15000 : 120000);
+    beat = setInterval(() => { if (room && !welcome && party && party.tick()) lost(); }, 3000);
+    party.connected();
+  }
+  function enterCode(code) {
+    qrName = qrNote = '';
+    wanted = code;
+    if (kind === 'web') return join(code);
+    const match = [...found].find(([, device]) => advertisedCode(device.name) === code);
+    if (match) return join(match[0], wanted);
+    note(kind === 'bt' ? 'net.pickBluetooth' : 'net.findCode', { code }, kind !== 'bt');
+    search();
+  }
+  app.addEventListener('click', e => {
+    if (e.target.closest('[data-scan]')) {
+      if (!busy) stopScanner = scanJoinQr(kind);
+      return;
+    }
+    if (e.target.closest('[data-location]')) return openLocation(kind);
     const d = e.target.closest('[data-address]');
-    if (d && !busy) join(d.dataset.address);
+    if (d && !busy && available) {
+      const typed = cleanCode($('#join-code').value);
+      const code = isCode(typed) ? typed : advertisedCode(found.get(d.dataset.address).name);
+      join(d.dataset.address, code);
+    }
   });
-  $('#web-form')?.addEventListener('submit', e => {
+  $('#join-form').addEventListener('submit', e => {
     e.preventDefault();
-    const code = cleanCode($('#web-code').value);
-    if (busy) return;
+    if (busy || !available) return;
+    const code = cleanCode($('#join-code').value);
     if (!isCode(code)) return note('net.web.badCode');
-    join(code);
+    enterCode(code);
   });
+  function shown(event) {
+    if (party) party.app(event.type === 'pause' ? false : document.visibilityState === 'visible');
+  }
+  const lifeEvents = ['visibilitychange', 'pause', 'resume'];
+  lifeEvents.forEach(event => document.addEventListener(event, shown));
   start();
   return () => {
     gone = true;
+    if (stopScanner) stopScanner();
     handles.splice(0).forEach(h => h.remove());
-    wire().stopSearch().catch(() => {});
-    if (!joined && conn) { party?.leave(); const w = wire(), c = conn; setTimeout(() => w.close(c).catch(() => {}), 300); }
+    lifeEvents.forEach(event => document.removeEventListener(event, shown));
+    clearTimeout(retry);
+    clearTimeout(searchTimer);
+    clearTimeout(handshake);
+    clearInterval(beat);
+    clearInterval(readinessTimer);
+    wire.stopSearch().catch(() => {});
+    if (!joined && conn) {
+      party.leave();
+      const close = closeConn;
+      setTimeout(() => close().catch(() => {}), 300);
+    }
     if (!joined && (kind === 'bt' || kind === 'near')) remindBt();
   };
 }
@@ -1436,7 +1843,7 @@ export function achievementsScreen(root) {
     return `<button class="ach-tile ${level < 0 ? 'locked' : 'earned'}" data-ach="${d.id}" style="--ink:${achievementInk(level)}" aria-label="${t('ach.' + d.id)} · ${level < 0 ? t('ach.locked') : level === 5 ? t('ach.earned') : t('tier.' + TIERS[level])} · ${t('ach.detail')}">${achievementIcon(d.id)}${level < 0 ? achievementLock : ''}<strong>${t('ach.' + d.id)}</strong>${d.th ? achievementPips(level) + achievementBar(d) : ''}</button>`;
   };
   root.innerHTML = `<div class="app" data-screen="achievements">
-    ${topbar({ left: `<a class="btn btn-ghost" href="#/">${t('back.menu')}</a>` })}
+    ${topbar({ left: menuLink() })}
     <main class="main">${screenTitle('achievements', 'ach.title')}
       <div class="ach-summary"><div class="ach-total"><b class="num">${num(reached)}</b><small>${t('ach.tiers', { a: num(reached), b: num(TIERED.length * TIERS.length) })}</small></div>
         <div class="ach-counts">${TIERS.map((tier, i) => {
@@ -1517,6 +1924,9 @@ export function statsScreen(root, _, refresh) {
       case 'tiles': {
         const best = value.bestWord, longest = value.longest;
         panel = games(played + finished)
+          + group('stats.tiles.records', [...new Set(Object.keys(BOARDS).map(sizeOf))].sort((a, b) => a - b)
+            .map(n => cell('stats.tiles.best', value.bestGames[n], 'star', `${n} × ${n}`)).join('')
+            + (value.bestGames.legacy == null ? '' : cell('stats.tiles.best', value.bestGames.legacy, 'star', t('stats.tiles.legacyBoard'))))
           + words(cell('stats.tiles.moves', value.words, 'words') + cell('stats.tilesPlaced', value.tiles, 'count')
             + cell('stats.tiles.wordsFormed', value.wordsFormed, 'words')
             + cell('stats.tiles.avgWordPoints', decimal(value.avgWordPoints), 'star')
@@ -1530,7 +1940,7 @@ export function statsScreen(root, _, refresh) {
     panel += times(value);
   }
   root.innerHTML = `<div class="app" data-screen="stats">
-    ${topbar({ left: `<a class="btn btn-ghost" href="#/">${t('back.menu')}</a>` })}
+    ${topbar({ left: menuLink() })}
     <main class="main">${screenTitle('stats', 'stats.title')}
       ${gameTabs(STAT_TABS, statsTab, 'tab', 'stats.general')}
       ${statsTab === 'general' ? '' : `<div class="st-filters"><div class="seg" role="radiogroup">${['all', 'pl', 'en'].map(l => `<button type="button" data-f-lang="${l}" class="${on(f.lang === l)}">${l === 'all' ? t('lang.both') : languageName(l)}</button>`).join('')}</div></div>`}
@@ -1575,7 +1985,7 @@ export async function collectionScreen(root, _, refresh) {
   const tabs = `${gameTabs(COL_TABS, colTab, 'ctab', 'col.all')}
     <div class="seg co-lang" role="radiogroup">${['all', 'pl', 'en'].map(l => `<button type="button" data-clang="${l}" class="${on(colLang === l)}">${l === 'all' ? t('lang.both') : languageName(l)}</button>`).join('')}</div>`;
   const shell = body => `<div class="app" data-screen="collection">
-  ${topbar({ left: `<a class="btn btn-ghost" href="#/">${t('back.menu')}</a>` })}
+  ${topbar({ left: menuLink() })}
   <main class="main">
     ${screenTitle('collection', 'col.title')}
     ${tabs}
@@ -1649,7 +2059,7 @@ export async function collectionScreen(root, _, refresh) {
     const range = lens.length ? Array.from({ length: lens.at(-1) - lens[0] + 1 }, (_, k) => lens[0] + k) : [];
     const words = byLen.get(colLen) ?? [], got = words.filter(w => w.got);
     map = words.map(w => w.got);
-    body = `<button type="button" class="btn btn-ghost co-back" data-cback>← ${t(colTab === 'connect' ? 'col.lengths' : 'col.categories')}</button>
+    body = `<button type="button" class="game-back co-back" data-cback aria-label="${t('back')}">${BACK_ICON}</button>
       <div class="card co-cat"><h2>${colTab === 'connect' ? letters(colCat) : t('cat.' + colCat)}</h2><p class="co-line"><span><b>${num(found)}</b> / ${num(total)} · ${pcs(found, total)}</span></p>${bar(found, total)}</div>
       ${range.length > 1 ? `<div class="co-lens">${range.map(n => { const ws = byLen.get(n) ?? [], g = ws.filter(w => w.got).length;
         return `<button type="button" class="co-len${n === colLen ? ' on' : ''}${ws.length ? '' : ' empty'}" data-clen="${n}"><span class="num">${n}</span><small class="${g ? 'got' : ''}">${num(g)}</small></button>`; }).join('')}</div>
@@ -1703,7 +2113,7 @@ export async function settingsScreen(root, _, refresh) {
     : waiting ? t('set.available', { v: settings.latest })
       : settings.lastCheck ? `${t('set.upToDate')} ${DOT} ${checkTime(settings.lastCheck, 'ota.lastCheck')}` : t('set.never');
   root.innerHTML = `<div class="app" data-screen="settings">
-  ${topbar({ left: `<a class="btn btn-ghost" href="#/">${t('back.menu')}</a>` })}
+  ${topbar({ left: menuLink() })}
   <main class="main">
     ${screenTitle('settings', 'set.title')}
     <details class="settings-section" data-section="general"${settingsSections.has('general') ? ' open' : ''}><summary><span class="category-icon" aria-hidden="true">${UI_ICONS.general}</span><span>${t('set.section.general')}</span><span class="category-arrow" aria-hidden="true">⌄</span></summary><div class="section-content">
@@ -1761,6 +2171,7 @@ export async function settingsScreen(root, _, refresh) {
     <details class="settings-section" data-section="support"${settingsSections.has('support') ? ' open' : ''}><summary><span class="category-icon" aria-hidden="true">${UI_ICONS.general}</span><span>${t('set.section.support')}</span><span class="category-arrow" aria-hidden="true">⌄</span></summary><div class="section-content">
       ${ota ? '<div data-ota-support></div>' : ''}
       <details><summary>${t('set.technical')}</summary><dl class="kv"><dt>${t('set.vectors')}</dt><dd>${t('set.vectorsReal', { d: dataIndex.dims })}</dd></dl></details>
+      ${backupMarkup()}
     </div></details>
     <details class="settings-section" data-section="about"${settingsSections.has('about') ? ' open' : ''}><summary><span class="category-icon" aria-hidden="true">${UI_ICONS.about}</span><span>${t('set.section.about')}</span><span class="category-arrow" aria-hidden="true">⌄</span></summary><div class="section-content">
       ${ota ? '<div data-ota-versions></div>' : `<p>${t('set.version', { v: VERSION })}</p>`}
@@ -1774,6 +2185,9 @@ export async function settingsScreen(root, _, refresh) {
           <li><a href="data/familiar-sources.txt" target="_blank" rel="noopener">${t('set.wordNotices')}</a></li>
           <li><a href="data/SCOWL-Copyright.txt" target="_blank" rel="noopener">${t('set.scowlNotice')}</a></li>
           <li><a href="img/reactions/LICENSE.txt" target="_blank" rel="noopener">${t('set.reactionNotice')}</a></li>
+          <li><a href="licenses/Phosphor-LICENSE.txt" target="_blank" rel="noopener">Phosphor Arrow Left Bold (MIT)</a></li>
+          <li><a href="licenses/fflate-LICENSE.txt" target="_blank" rel="noopener">fflate (MIT)</a></li>
+          <li><a href="licenses/fast-sha256-LICENSE.txt" target="_blank" rel="noopener">fast-sha256 (Unlicense)</a></li>
           <li><a href="https://www.wiktionary.org/" target="_blank" rel="noopener">${t('set.wiktionaryCredit')}</a></li>
         </ul></details>
       </div>
@@ -1786,6 +2200,16 @@ export async function settingsScreen(root, _, refresh) {
     if (el.open) settingsSections.add(el.dataset.section); else settingsSections.delete(el.dataset.section);
   }));
   if (ota) renderOtaSettings(root.querySelector('[data-ota-settings]'), root.querySelector('[data-ota-support]'), root.querySelector('[data-ota-versions]'));
+  wireBackup(root, () => {
+    setLang(settings.lang);
+    applyTheme();
+    applyTileLook();
+    applyButtonSize();
+    applyTextSize();
+    applyLettersContrast();
+    syncSound();
+    return refresh();
+  });
   wireMyName(root);
   // Save and show the same cleaned limits; invalid edits reset all three (owner, 2026-11-14).
   const tierInputs = [...root.querySelectorAll('[data-rare-tier]')];
@@ -1899,7 +2323,7 @@ export function whatsnewScreen(root) {
       + (release.version === otaNotes?.version && otaNotes.notes ? `<p class="ota-release-notes">${esc(otaNotes.notes)}</p>` : '');
   };
   root.innerHTML = `<div class="app" data-screen="whatsnew">
-    ${topbar({ left: `<a class="btn btn-ghost" href="#/settings" aria-label="${t('wn.backAria')}">${t('wn.back')}</a>` })}
+    ${topbar({ left: backLink('#/settings', t('wn.back')) })}
     <main class="main">${screenTitle('whatsnew', 'wn.title')}
       <section class="wn-panel wn-feature">
         <p class="wn-kicker">${t('wn.latest')}</p>

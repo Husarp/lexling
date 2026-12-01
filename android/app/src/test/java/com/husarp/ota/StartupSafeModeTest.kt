@@ -51,7 +51,7 @@ class StartupSafeModeTest {
         }
     }
 
-    @Test fun resetRestoresTheEmbeddedBundleAndReopensUpdateSetup() {
+    @Test fun resetRestoresTheEmbeddedBundleAndKeepsUpdateSettings() {
         val app = RuntimeEnvironment.getApplication() as OtaApplication
         val root = app.filesDir.resolve("ota")
         val downloaded = root.resolve("bundles/9.9.9").apply { mkdirs() }
@@ -68,7 +68,7 @@ class StartupSafeModeTest {
         assertFalse(downloaded.exists())
         assertFalse(staging.exists())
         assertFalse(paired.exists())
-        assertFalse(settings.getBoolean("setupAnswered", true))
+        assertTrue(settings.getBoolean("setupAnswered", false))
         assertFalse(settings.getBoolean("smallFixes", true))
     }
 }

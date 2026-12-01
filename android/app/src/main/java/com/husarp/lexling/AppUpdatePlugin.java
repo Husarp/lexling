@@ -55,6 +55,20 @@ public class AppUpdatePlugin extends Plugin {
         } catch (Exception e) { call.reject("cannot open: " + e.getMessage()); }
     }
 
+    @PluginMethod
+    public void shareRoomInvite(PluginCall call) {
+        String text = call.getString("text");
+        if (text == null || text.isEmpty()) { call.reject("no invitation"); return; }
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain");
+            send.putExtra(Intent.EXTRA_TEXT, text);
+            Intent chooser = Intent.createChooser(send, call.getString("title"));
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(chooser);
+            call.resolve();
+        } catch (Exception e) { call.reject("cannot share invitation", e); }
+    }
+
     /** Share a finished Tiles game as a PNG from app cache (owner, 2026-11-26). */
     @PluginMethod
     public void shareTilesImage(PluginCall call) {
@@ -74,22 +88,59 @@ public class AppUpdatePlugin extends Plugin {
             try (FileOutputStream out = new FileOutputStream(file)) {
                 out.write(Base64.decode(png, Base64.DEFAULT));
             }
-            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", file);
-            String title = call.getString("title");
-            Intent send = new Intent(Intent.ACTION_SEND);
-            send.setType("image/png");
-            send.putExtra(Intent.EXTRA_STREAM, uri);
-            send.putExtra(Intent.EXTRA_TEXT, call.getString("caption"));
-            send.setClipData(ClipData.newRawUri(title, uri));
-            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            Intent chooser = Intent.createChooser(send, title);
-            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(chooser);
+            shareFile(file, "image/png", call.getString("title"), call.getString("caption"));
             call.resolve();
         } catch (Exception e) {
             if (file != null) file.delete();
             call.reject("cannot share PNG", e);
         }
+    }
+
+    @PluginMethod
+    public void shareBackup(PluginCall call) {
+        String name = call.getString("name"), data = call.getString("data");
+        if (name == null || !name.matches("lexling-backup-\\d{4}-\\d{2}-\\d{2}\\.lexling") ||
+                data == null || data.length() > 22_369_624 || !data.startsWith("TFhCQUNLVVA")) {
+            call.reject("invalid backup");
+            return;
+        }
+        File folder = null, file = null;
+        try {
+            File cache = new File(getContext().getCacheDir(), "backup-share");
+            if (!cache.isDirectory() && !cache.mkdirs() && !cache.isDirectory()) throw new Exception("cannot create backup cache");
+            long cutoff = System.currentTimeMillis() - 86_400_000L;
+            File[] stale = cache.listFiles(f -> f.lastModified() < cutoff);
+            if (stale != null) for (File old : stale) {
+                File[] files = old.listFiles();
+                if (files != null) for (File child : files) child.delete();
+                old.delete();
+            }
+            // Separate cache directories keep the suggested filename exact for every share.
+            folder = new File(cache, java.util.UUID.randomUUID().toString());
+            if (!folder.mkdir()) throw new Exception("cannot stage backup");
+            file = new File(folder, name);
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                out.write(Base64.decode(data, Base64.NO_WRAP));
+            }
+            shareFile(file, "application/octet-stream", call.getString("title"), null);
+            call.resolve();
+        } catch (Exception e) {
+            if (file != null) file.delete();
+            if (folder != null) folder.delete();
+            call.reject("cannot share backup", e);
+        }
+    }
+
+    private void shareFile(File file, String type, String title, String caption) {
+        Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", file);
+        Intent send = new Intent(Intent.ACTION_SEND).setType(type);
+        send.putExtra(Intent.EXTRA_STREAM, uri);
+        if (caption != null) send.putExtra(Intent.EXTRA_TEXT, caption);
+        send.setClipData(ClipData.newRawUri(title, uri));
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent chooser = Intent.createChooser(send, title);
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        getContext().startActivity(chooser);
     }
 
     /** Starts downloading `url` into the cache as `name` (Lexling-X.Y.Z.apk). Resolves at once; progress() tells how it goes. */
