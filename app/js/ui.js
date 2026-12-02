@@ -199,7 +199,11 @@ export function openDialog(title, body, { icon = '', showClose = true } = {}) {
     ? `<button class="close-button gs-close" type="button" aria-label="${t('tiles.close')}">${CLOSE_ICON}</button>` : ''}</div>${body}`;
   const keys = e => {
     e.stopPropagation();
-    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    if (e.key === 'Escape' && Array.from(document.querySelectorAll('dialog.game-settings[open]')).at(-1) === dlg) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      close();
+    }
   };
   const close = () => { window.removeEventListener('keydown', keys, true); dlg.close(); dlg.remove(); };
   window.addEventListener('keydown', keys, true);

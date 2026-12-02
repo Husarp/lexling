@@ -340,9 +340,8 @@ function saveMeta(g) {
   return [languageName(g.lang),
     !g.friend && t(g.cat === 'all' ? 'cat.allLong' : 'cat.' + g.cat),
     !g.friend && g.band && g.band !== 'any' && t('band.' + g.band),
-    !g.friend && g.diff !== 'normal' && t('diff.' + g.diff),
-    g.friend && t('new.friend'),
-    ago(g.updated)].filter(Boolean).map(s => `<span>${s}</span>`).join(DOT);
+    !g.friend && g.diff && t('diff.' + g.diff),
+    g.friend && t('new.friend')].filter(Boolean).map(s => `<span>${s}</span>`).join(DOT);
 }
 
 function lettersMeta(g) {
@@ -350,8 +349,7 @@ function lettersMeta(g) {
     `${g.len} ${plural(g.len, 'lt.letters')}`,
     g.tries ? `${g.tries} ${plural(g.tries, 'lt.triesUnit')}` : t('lt.noLimit'),
     t('diff.' + (g.diffRandom ? 'random' : g.diff)),
-    g.marks && t('lt.marksShort'),
-    ago(g.updated)].filter(Boolean).map(s => `<span>${s}</span>`).join(DOT);
+    g.marks && t('lt.marksShort')].filter(Boolean).map(s => `<span>${s}</span>`).join(DOT);
 }
 
 // Each mode has its own list of games in progress, reached from its card on the menu - never one
@@ -360,91 +358,83 @@ function lettersMeta(g) {
 // green found, dashed finished by hints, empty still to find (design v4).
 function connectMeta(g) {
   return [languageName(g.lang), `${g.letters} ${plural(g.letters, 'lt.letters')}`, t('diff.' + (g.diffRandom ? 'random' : g.diff)),
-    g.marks && t('lt.marksShort'), ago(g.updated)].filter(Boolean).map(s => `<span>${s}</span>`).join(DOT);
+    g.marks && t('lt.marksShort')].filter(Boolean).map(s => `<span>${s}</span>`).join(DOT);
 }
 
 // A Tiles card: language, board, the computers' levels and scores with each player's colour.
 function tilesMeta(g) {
   const s = g.state, levels = s.players.filter(x => x.cpu).map(x => t(levelKey(x.cpu)));
-  return [languageName(g.lang), t('tiles.board.' + s.board), g.link ? t('net.tag.' + (g.link.kind ?? 'bt')) : levels.length ? [...new Set(levels)].join(', ') : t('stats.tiles.people'), ago(g.updated)]
+  return [languageName(g.lang), t('tiles.board.' + s.board), g.link ? t('net.tag.' + (g.link.kind ?? 'bt')) : levels.length ? [...new Set(levels)].join(', ') : t('stats.tiles.people')]
     .map(v => `<span>${v}</span>`).join(DOT);
 }
 
 export function games(root, mode, refresh) {
   if (!['letters', 'connect', 'tiles'].includes(mode)) mode = 'guess';
   const saves = listSaves().filter(g => g.mode === mode);
-  // most likely the game about to be resumed
-  if (saves.length) (mode === 'guess' ? preload(saves[0].lang) : loadWords(saves[0].lang).catch(() => {}));
-  const actions = g => `<div class="save-actions">
-    <a class="btn btn-primary" href="#/game/${g.id}">${UI_ICONS.resume}${t('games.resume')}</a>
+  // Warm the word data for the most likely game to be resumed.
+  const newest = saves[0];
+  if (newest) {
+    if (mode === 'guess') preload(newest.lang);
+    else loadWords(newest.lang).catch(() => {});
+    if (mode === 'tiles') {
+      loadTileWords(newest.lang, newest.state.rules).catch(() => {});
+      if (newest.state.rules?.rating !== false) loadTileWords(newest.lang, { dictionary: 'familiar' }).catch(() => {});
+    }
+  }
+  const card = (g, meta, progress) => {
+    const updated = new Date(g.updated || g.created);
+    return `<article class="card save" data-id="${g.id}">
+    ${modeTag(mode)}
     <div class="save-tools">
       <button class="btn btn-ghost btn-danger save-icon" type="button" data-act="delete" aria-label="${t('games.delete')}" title="${t('games.delete')}">${UI_ICONS.trash}</button>
       <button class="btn btn-ghost save-icon" type="button" data-act="rename" aria-label="${t('games.rename')}" title="${t('games.rename')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14Z"/></svg></button>
     </div>
-  </div>`;
+    <h2 class="save-name">${nameHtml(g)}${practiceBadge(g)}</h2>
+    ${Number.isFinite(+updated) ? `<time class="save-date" datetime="${updated.toISOString()}" title="${dateTime(updated)}">${UI_ICONS.time}${ago(updated)}</time>` : ''}
+    <div class="save-meta">${meta}</div>
+    <div class="save-progress">${progress}</div>
+    <a class="btn btn-primary save-resume" href="#/game/${g.id}">${UI_ICONS.resume}${t('games.resume')}</a>
+  </article>`;
+  };
   const guessCard = g => {
     const best = g.guesses.reduce((b, x) => !b || x.rank < b.rank ? x : b, null);
-    return `<article class="card save" data-id="${g.id}">
-  <div>
-    <h2 class="save-name">${nameHtml(g)}${practiceBadge(g)}</h2>
-    <div class="save-meta">${saveMeta(g)}</div>
-  </div>
-  ${actions(g)}
-  <div class="save-best"><span>${g.guesses.length} ${plural(g.guesses.length, 'n.guesses')}</span><div class="bar"><i style="--pct:${best ? best.pct : 0}%;--fill:${fillColor(best ? best.pct : 0)}"></i></div><span>${t('games.best')} ${
-    best ? `<b style="color:var(--text)">${esc(best.w)}</b> ${DOT} <b class="num" style="color:var(--text)">${num(best.rank)}</b>` : '—'}</span></div>
-</article>`;
+    const pct = best?.pct ?? 0;
+    return card(g, saveMeta(g), `<span><b class="num">${num(g.guesses.length)}</b> ${plural(g.guesses.length, 'n.guesses')}</span>
+      <span>${t('games.best')} ${best ? `<strong>${esc(best.w)}</strong> ${DOT} <b class="num">${num(best.rank)}</b>` : '—'}</span>
+      <span class="save-track" role="img" aria-label="${t('games.similarity', { n: num(Math.round(pct)) })}"><i style="--pct:${pct}%;--fill:${fillColor(pct)}"></i></span>`);
   };
   // A Letters card shows tries used and the last guess as bare squares - the colours, never the letters.
   const lettersCard = g => {
     const used = g.guesses.length, last = g.guesses.at(-1);
-    return `<article class="card save" data-id="${g.id}">
-  <div>
-    <h2 class="save-name">${nameHtml(g)}${practiceBadge(g)}</h2>
-    <div class="save-meta">${lettersMeta(g)}</div>
-  </div>
-  ${actions(g)}
-  <div class="save-last">${last
-    ? `<span><span>${g.tries ? t('games.triesOf', { g: `<b class="num">${used}</b>`, t: g.tries }) : `<b class="num">${used}</b> ${plural(used, 'lt.triesUnit')}`}</span></span>${
-      squares(feedback(last, g.secret).map(f => TILE[f]))}`
-    : `<span><span>${t('games.notStarted')}</span></span>`}</div>
-</article>`;
+    const count = `<b class="num">${num(used)}</b>`;
+    const tries = g.tries ? t('games.triesOf', { g: count, t: g.tries }) : `${count} ${plural(used, 'lt.triesUnit')}`;
+    return card(g, lettersMeta(g), last
+      ? `<span>${tries}</span>${squares(feedback(last, g.secret).map(f => TILE[f]), 15)}`
+      : `<span>${t('games.notStarted')}</span>`);
   };
   const connectCard = g => {
     const vis = visible(g.board, g.found, g.shown);
     const marks = g.board.words.map(x => g.found.includes(x.w) ? 'hit' : isDone(x, g.found, vis) ? 'hintd' : '');
     const done = marks.filter(Boolean).length;
-    return `<article class="card save" data-id="${g.id}">
-  <div>
-    <h2 class="save-name">${nameHtml(g)}${practiceBadge(g)}</h2>
-    <div class="save-meta">${connectMeta(g)}</div>
-  </div>
-  ${actions(g)}
-  <div class="save-last">${done || g.bonus.length
-    ? `<span><b class="num">${done}</b> / ${g.board.words.length} ${t('cn.wordsLow')}${DOT}<b class="num">${g.bonus.length}</b> ${plural(g.bonus.length, 'cn.bonusLow')}</span>`
-    : `<span>${t('cn.noWords')}</span>`}${squares(marks, 14)}</div>
-</article>`;
+    return card(g, connectMeta(g), `${done || g.bonus.length
+      ? `<span><b class="num">${num(done)}</b> / ${g.board.words.length} ${t('cn.wordsLow')}</span>
+        <span><b class="num">${num(g.bonus.length)}</b> ${plural(g.bonus.length, 'cn.bonusLow')}</span>`
+      : `<span>${t('cn.noWords')}</span>`}<span class="save-words">${squares(marks, 15)}</span>`);
   };
   const tilesCard = g => {
     const s = g.state, np = s.players.length;
     const player = (p, reverse = false) => {
       const face = `<i class="tl-player-icon pc${p}${s.players[p].cpu ? ' has-bot' : ''}" aria-hidden="true">${playerIcon(s, p)}</i>`;
       const name = `<span class="vs-name">${esc(nameOf(s, p))}</span>`;
-      const score = `<b class="num">${s.scores[p]}</b>`;
+      const score = `<b class="num">${num(s.scores[p])}</b>`;
       return `<span class="vs-player${reverse ? ' vs-away' : ''}">${reverse ? score + name + face : face + name + score}</span>`;
     };
     const vs = np === 2
-      ? `<span class="vs vs-pair">${player(0)}<span>:</span>${player(1, true)}</span>`
+      ? `<span class="vs vs-pair">${player(0)}<span aria-hidden="true">:</span>${player(1, true)}</span>`
       : `<span class="vs">${s.players.map((_, p) => player(p)).join('')}</span>`;
-    return `<article class="card save" data-id="${g.id}">
-  <div>
-    <h2 class="save-name">${nameHtml(g)}${practiceBadge(g)}</h2>
-    <div class="save-meta">${tilesMeta(g)}</div>
-  </div>
-  ${actions(g)}
-  <div class="save-last">${vs}</div>
-</article>`;
+    return card(g, tilesMeta(g), vs);
   };
-  const card = { guess: guessCard, letters: lettersCard, connect: connectCard, tiles: tilesCard }[mode];
+  const renderCard = { guess: guessCard, letters: lettersCard, connect: connectCard, tiles: tilesCard }[mode];
   // Tiles online (several phones): hosting and joining both start here - only where there is Bluetooth or Wi-Fi to do it
   const join = mode === 'tiles' && netKinds().length ? `<a class="btn btn-outline" href="#/online">${t('net.online')}</a>` : '';
   const start = () => `<a class="btn btn-primary new-game-action" href="${NEW_OF[mode]}">${t('games.new')} <span class="arrow">→</span></a>`;
@@ -453,15 +443,30 @@ export function games(root, mode, refresh) {
   ${topbar({ left: menuLink(), right: modeTag(mode) })}
   <main class="main">
     ${saves.length ? `<div class="head">${screenTitle(mode, 'games.title')}</div>` : ''}
-    <div class="games-scroll">${saves.length ? `<div class="saves">${saves.map(card).join('')}</div>` : `<div class="empty">
+    <div class="games-scroll">${saves.length ? `<div class="saves">${saves.map(renderCard).join('')}</div>` : `<div class="empty">
       <img class="empty-art" src="img/empty.webp" alt=""><img class="empty-art empty-art-light" src="img/empty-light.webp" alt=""><p class="display">${t('games.emptyTitle')}</p>
       <p class="help" style="max-width:36ch">${t('games.emptyText')}</p>
     </div>`}</div>
     <div class="games-actions">${join}${start()}</div>
   </main>
 </div>`;
+  let resuming = false;
   root.querySelectorAll('.save').forEach(el => {
     const id = el.dataset.id;
+    const resume = el.querySelector('.save-resume');
+    resume.addEventListener('click', event => {
+      if (resuming) { event.preventDefault(); return; }
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      resuming = true;
+      resume.setAttribute('aria-busy', 'true');
+      resume.setAttribute('aria-disabled', 'true');
+      const from = location.hash;
+      // Paint the busy state before cached word data can lead straight into game setup.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (resume.isConnected && location.hash === from) location.hash = resume.hash;
+      }));
+    });
     el.querySelector('[data-act=delete]').addEventListener('click', () => {
       const { dlg, close } = openDeleteDialog(t('games.deleteTitle'), t('games.deleteDescription'), UI_ICONS.trash);
       dlg.querySelector('[data-confirm]').addEventListener('click', () => { close(); deleteSave(id); refresh(); });
@@ -2300,9 +2305,28 @@ export async function settingsScreen(root, _, refresh) {
   </main>
   <footer class="footer"><span>Lexling v${VERSION}</span>${DOT}<span>© 2026 Husarp</span>${DOT}<span>${t('foot.rights')}</span></footer>
 </div>`;
-  root.querySelectorAll('[data-section]').forEach(el => el.addEventListener('toggle', () => {
-    if (el.open) settingsSections.add(el.dataset.section); else settingsSections.delete(el.dataset.section);
-  }));
+  const centerSelectedSwatches = section => {
+    for (const row of section.querySelectorAll('.board-swatch-picker')) {
+      const selected = row.querySelector('[aria-pressed="true"]');
+      if (!selected || row.scrollWidth <= row.clientWidth) continue;
+      const rowLeft = row.getBoundingClientRect().left + row.clientLeft;
+      const { left, width } = selected.getBoundingClientRect();
+      row.scrollLeft += left - rowLeft + (width - row.clientWidth) / 2;
+    }
+  };
+  root.querySelectorAll('details[data-section]').forEach(el => {
+    if (el.open) {
+      centerSelectedSwatches(el);
+      // Font loading widens the labels after the first layout: centre again then.
+      document.fonts?.ready.then(() => { if (el.isConnected && el.open) centerSelectedSwatches(el); });
+    }
+    el.addEventListener('toggle', () => {
+      if (el.open) {
+        settingsSections.add(el.dataset.section);
+        centerSelectedSwatches(el);
+      } else settingsSections.delete(el.dataset.section);
+    });
+  });
   if (ota) renderOtaSettings(root.querySelector('[data-ota-settings]'), root.querySelector('[data-ota-support]'), root.querySelector('[data-ota-versions]'));
   wireBackup(root, () => {
     setLang(settings.lang);

@@ -75,9 +75,22 @@ let clean;
 const realSetTimeout = globalThis.setTimeout;
 const realNow = Date.now;
 try {
-  clean = await start([{}, {}]);
-  check($('.tl-reaction-toggle'), null, 'one-phone multiplayer has no reactions');
-  clean();
+  const longName = 'Aleksandra Bardzo Długie Nazwisko';
+  for (const n of [2, 3, 4]) {
+    clean = await start(Array.from({ length: n }, () => ({ name: longName })));
+    check($('.tl-reaction-toggle'), null, 'one-phone multiplayer has no reactions');
+    const cards = [...document.querySelectorAll('.ps')];
+    check(cards.length, n, 'the score row has a card for every seat');
+    check(cards.filter(card => card.matches('.on')).map(card => card.dataset.who), ['0'],
+      'only the active player is highlighted');
+    check(cards.every(card => card.querySelector('.ps-head > .nm')?.textContent === longName &&
+      card.querySelector('.ps-scoreline > .sc > .total')?.textContent === '0' &&
+      card.querySelector('.ps-scoreline > .tm > svg[aria-hidden="true"]') &&
+      card.querySelector('.ps-scoreline > .tm > .tm-value')?.textContent === '0:00'), true,
+    'the full name is in the header and the score and clock share the bottom row');
+    check($('.ps-bag').previousElementSibling, $('.ps-row'), 'the bag stays beside the player row');
+    clean();
+  }
 
   setLang('pl');
   clean = await start([{ name: 'Ania' }, { name: 'Bartek' }, { name: 'Celina' }], { kind: 'lan', role: 'host', me: 0, id: 'game' });
@@ -91,6 +104,8 @@ try {
   peer({ t: 'hello', v: PROTOCOL }, 'other');
   $('[data-act=netLetIn]').click();
   check([toggle.hidden, toggle.disabled, toggle.getAttribute('aria-label')], [false, false, 'Reakcje'], 'linked play enables the translated button by default');
+  check([$('.ps.on .ps-head .nm .you')?.textContent, $('.ps.pc1 .ps-scoreline .tm-value')?.textContent],
+    ['(Ty)', '0:00'], 'linked play keeps the local seat label and the remote clock');
   document.dispatchEvent(new window.Event('pause'));
   check([sent.at(-1).t, sent.at(-1).paused, sent.at(-1).away[0]], ['here', true, true], 'Capacitor pause announces that the host is away');
   document.dispatchEvent(new window.Event('resume'));

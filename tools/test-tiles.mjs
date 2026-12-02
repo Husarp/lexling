@@ -92,19 +92,19 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
     const start = newGame({ lang: 'pl', board: 'romb', players: [{}, {}], first: 0, seed: 42 });
     const letters = [...'koszyków'].map((ch, c) => ({ r: 7, c, ch }));
     const placed = letters.filter(d => d.c !== 1);
-    const moves = [{ kind: 'play', placed: [letters[1]] }, { kind: 'play', placed },
+    const moves = [{ kind: 'play', placed: [letters[1]] }, { kind: 'play', placed, score: 164, words: [{ w: 'koszyków', score: 114 }] },
       { kind: 'play', placed: [{ ch: 'a', r: 7, c: 8 }] }];
     const context = {
       app, t, esc, pointsBreakdown: T.pointsBreakdown, replayBoard: T.replayBoard,
       settings: { tilesBonusMarks: 'letters' },
       S: { ...start, ...T.replayBoard(start, moves, 1), moves },
       placedOf: () => placed,
-      openDialog: (title, body) => { dlg.setAttribute('aria-label', title); dlg.innerHTML = body; return { dlg }; },
+      openDialog: (title, body) => { dlg.innerHTML = body; return { dlg }; },
     };
     runInNewContext(section('export const LABEL', 'export { playerIcon').replace('export ', '') +
       section('function pointsHtml', 'const ICON =') +
       section('const LETTER_PREMIUM', 'export const boardStyleSeg') +
-      section("  app.addEventListener('click', e => {\n    const b = e.target.closest('[data-points]');", '  // Online: the mover'), context);
+      section('  let closePoints;', '  // Online: the mover'), context);
     for (const level of T.LEVEL_ORDER) {
       dlg.innerHTML = botLevelIcon(level);
       const img = dlg.querySelector('img.bot-level-icon'), path = `img/bots/owl-${level}.webp`;
@@ -122,6 +122,8 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
     check('points popup: word calculation, bonus and total',
       ['row .tl-calc-result', 'bingo', 'total'].map(row => Array.from(dlg.querySelector(`.tl-calc-${row}`).children, el => el.textContent)),
       [['19 × 6', '114 pkt'], ['Premia za siedem płytek', '+50 pkt'], ['Suma', '164 pkt']]);
+    check('points popup: full Polish bonus names', dlg.querySelector('.tl-calc-legend').textContent,
+      '3× słowo · 3× litera · 2× litera · 2× słowo');
     const draft = dlg.innerHTML;
     context.S.cells = T.replayBoard(start, moves, moves.length).cells;
     for (const [i, trigger] of [[1, 'points']]) {
@@ -133,9 +135,15 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
     const marks = [...dlg.querySelectorAll('.tl-calc-bonus')];
     check('points popup: symbols preserve the four accessible premium names',
       marks.map(mark => mark.getAttribute('aria-label')), ['T', 't', 'd', 'D'].map(k => t('stats.tiles.bonus.' + k)));
-    check('points popup: symbols match across multipliers for each kind',
-      [marks[0].innerHTML === marks[3].innerHTML, marks[1].innerHTML === marks[2].innerHTML, marks.every(mark => mark.querySelector('svg'))],
-      [true, true, true]);
+    const symbols = marks.map(mark => mark.querySelector('svg').outerHTML);
+    check('points popup: symbols show their multipliers while keeping the same shape for each kind',
+      [symbols[0] === symbols[3], symbols[1] === symbols[2], marks.map(mark => mark.textContent)],
+      [true, true, ['3', '3', '2', '2']]);
+    context.S.moves[1] = { ...moves[1], score: 160 };
+    app.children[1].click();
+    check('points popup: a reconstructed score that differs from the save falls back to recorded points',
+      [dlg.querySelector('.tl-calc-word').textContent, dlg.querySelector('.tl-calc-total strong').textContent, dlg.querySelector('.tl-calc-letter')],
+      ['KOSZYKÓW', '160 pkt', null]);
     context.settings.tilesBonusMarks = 'letters';
     context.S = newGame({ lang: 'pl', players: [{}, {}], first: 0, seed: 42 });
     context.S.cells[6 * 15 + 7] = { ch: 'a' };
@@ -294,7 +302,7 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
     context.S.moves = Array.from({ length: 200 }, (_, i) => ({ ...original[0], p: i % 2, kind: i % 3 ? 'play' : 'pass' }));
     const rows = [...context.hist().matchAll(/<li class="pc[\s\S]*?<\/li>/g)].map(m => m[0]);
     check(`${lang}: long History includes every player's moves`, [rows.length, rows.filter(hasRare).length], [200, 133]);
-    check(`${lang}: every History row keeps all five aligned cells`, rows.every(row => (row.match(/<span class="(?:i|w|r|pct|who)"/g) ?? []).length === 5), true);
+    check(`${lang}: every History row keeps all five aligned cells`, rows.every(row => (row.match(/<span class="(?:i|w|r|pct|who)"|<button type="button" class="r"/g) ?? []).length === 5), true);
     context.histOf = 1;
     check(`${lang}: filtering History retains the computer's rarity`, (context.hist().match(/class="rare rare-/g) ?? []).length, 67);
     context.histOf = null; context.S.moves = original;
@@ -1157,8 +1165,9 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     let now = 100000;
     const S = { ...newGame({ lang: 'en', players: Array.from({ length: players }, (_, p) => ({ name: `P${p + 1}` })), first: 0, seed: 12, rules: { veto: true, ...rules } }),
       racks: Array.from({ length: players }, () => [...'caters?']), bag: [...'aeiourstn'] };
-    const chip = { textContent: '', classList: { toggle(k, on) { chip[k] = on; } } }, number = chip;
-    const otherChip = { textContent: '', classList: { toggle() {} } };
+    const number = { textContent: '' };
+    const chip = { querySelector: s => s === '.tm-value' ? number : null, classList: { toggle(k, on) { chip[k] = on; } } };
+    const otherChip = { querySelector: () => ({ textContent: '' }), classList: { toggle() {} } };
     const ctx = { S, game: { state: S, turnMs: 120, evals: [], link: { id: 'game' } }, t, esc, clock, apply, isWord: () => true, recordedWords: false, voteFits: T.voteFits, voteCertain: T.voteCertain, voteStatus: T.voteStatus,
       Date: { now: () => now }, VOTE_MS: 20000, voteAt: null, seenAt: 0, sentVote: null, lastVote: null, voteMoveAt: 0, voteResult: null, frozenLive: null, linked: false, host: false, linkMe: 0, solo: -1, open: false,
       gone: () => ctx.missing ?? [], missing: [],
@@ -1169,7 +1178,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       tilesMoveCue, turnCuePending: false, turnStartedAt: null, cues: [], playCue: cue => ctx.cues.push(cue),
       draft: [], stashedDraft: null, sel: -1, mode: 'play', picks: new Set(), levels: null, cursor: null, blankFor: -1, turnHints: ['remember hint'], redoStack: [],
       press: null, rackGap: -1, fresh: null, msg: null, tb: {}, n: 15, lang: 'en', settings: {}, dict: {}, histOf: null,
-      motionOn: () => false, motion: { offsetWidth: 390, querySelectorAll: () => [] }, scoreFlights: [], shuffleFlights: [],
+      motionOn: () => false, motion: { offsetWidth: 390, querySelectorAll: () => [] }, scoreFlights: [], shuffleFlights: [], incomingReveal: null,
       finishScoreFlight() {},
       scoreFlight: (move, before, waitForTiles) => ctx.scoreFlights.push({ p: move.p, score: move.score, waitForTiles }),
       landings: [],
@@ -1266,7 +1275,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     c.next();
     c.advance(1000); c.tickNow();
     const line = () => c.linkLineEl.outerHTML;
-    check(`${lang}: observer clock ticks without recording time`, [c.chip.textContent, c.S.clock[0], c.game.turnMs], ['0:01', 0, 120]);
+    check(`${lang}: observer clock ticks without recording time`, [c.number.textContent, c.S.clock[0], c.game.turnMs], ['0:01', 0, 120]);
     check(`${lang}: turn status has person icon, escaped bold name and three dots`,
       /class="tl-player-icon pc0"[^>]*><svg/.test(line()) && line().includes(`<strong>&lt;Mami&gt;</strong> ${moving}`) && line().includes('<i></i><i></i><i></i>'), true);
     const activity = { id: 'game', n: 0, placing: true };
@@ -1276,11 +1285,11 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     for (let i = 1; i < 30; i++) { c.advance(1000); c.tickNow(); }
     check(`${lang}: placed tiles take priority over thinking`, line().includes(placing), true);
     c.receiveDraft({ ...activity, placing: false });
-    check(`${lang}: clearing the draft after 30 seconds shows still thinking`, [c.chip.textContent, line().includes(still)], ['0:30', true]);
+    check(`${lang}: clearing the draft after 30 seconds shows still thinking`, [c.number.textContent, line().includes(still)], ['0:30', true]);
     c.away[0] = true; c.tickNow();
-    check(`${lang}: remote clock pauses while the mover is in another app`, c.chip.textContent, '0:30');
+    check(`${lang}: remote clock pauses while the mover is in another app`, c.number.textContent, '0:30');
     c.away[0] = false; c.missing = [0]; c.tickNow();
-    check(`${lang}: remote clock pauses while the mover is disconnected`, c.chip.textContent, '0:30');
+    check(`${lang}: remote clock pauses while the mover is disconnected`, c.number.textContent, '0:30');
     c.missing = []; c.act({ type: 'pass', ms: 29500 }, true); c.tickNow();
     check(`${lang}: logged time replaces the estimate at handover`, [c.totalTime(0), c.turnTime()], [29500, 1000]);
   }
@@ -1293,7 +1302,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
   const timedRemote = screen(2, { time: { per: 'move', seconds: 1 } });
   timedRemote.linked = timedRemote.host = true; timedRemote.linkMe = 1;
   timedRemote.tickNow(); timedRemote.tickNow();
-  check('remote per-move countdown does not time out from the watching host', [timedRemote.chip.textContent, timedRemote.S.log.length], ['−0:01', 0]);
+  check('remote per-move countdown does not time out from the watching host', [timedRemote.number.textContent, timedRemote.S.log.length], ['−0:01', 0]);
   const mover = screen(), flags = [];
   mover.linked = true; mover.party = { ready: true, seated: true, draft: m => flags.push(plain(m)) };
   mover.sendDraft();
@@ -1437,7 +1446,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
   guest.advance(500); guest.castVote(2, true); guest.castVote(1, false); guest.castVote(1, true);
   check('screen: a guest sends only its own vote once, waiting for the echo', [JSON.stringify(guest.S), proposals, guest.voteEl.innerHTML.includes('data-voter='), guest.voteEl.innerHTML.includes('P2') && guest.voteEl.innerHTML.includes('P3') && (guest.voteEl.innerHTML.match(/tl-vote-state choosing/g) ?? []).length === 2], [before, [[1, { type: 'vote', p: 1, veto: false, at: 0, ms: 500 }]], false, true]);
   guest.advance(21000); guest.tickNow();
-  check('screen: a guest updates the clock after expiry without closing the vote', [JSON.stringify(guest.S), guest.chip.textContent, guest.game.turnMs], [before, '0:21', 0]);
+  check('screen: a guest updates the clock after expiry without closing the vote', [JSON.stringify(guest.S), guest.number.textContent, guest.game.turnMs], [before, '0:21', 0]);
   for (const [name, rules, elapsed, host] of [['silence', {}, 20000, false], ['host silence', {}, 20000, true], ['timeout', { time: { per: 'move', seconds: 2 } }, 1900, true]]) {
     const c = screen(2, rules);
     c.linked = c.host = host; c.party = host ? { flush() {} } : null;
@@ -1453,11 +1462,11 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
   gameClock.act({ type: 'place', placed }); gameClock.advance(1000); gameClock.paintClock();
   check('screen clock: per-game time includes vote time without counting used twice', [gameClock.number.textContent, gameClock.totalTime(0)], ['0:09', 1120]);
   gameClock.advance(12000); gameClock.paintClock();
-  check('score-card countdown shows negative game overtime and red low time', [gameClock.chip.textContent, gameClock.chip.low], ['−0:04', true]);
+  check('score-card countdown shows negative game overtime and red low time', [gameClock.number.textContent, gameClock.chip.low], ['−0:04', true]);
   const cpuClock = screen(2, { time: { per: 'move', seconds: 0.01 } });
   cpuClock.S.players[0].cpu = 'easy';
   cpuClock.tickNow();
-  check('computer turn ignores even a tiny move limit', [cpuClock.S.log.length, cpuClock.game.turnMs, cpuClock.chip.textContent], [0, 120, '']);
+  check('computer turn ignores even a tiny move limit', [cpuClock.S.log.length, cpuClock.game.turnMs, cpuClock.number.textContent], [0, 120, '']);
 
 }
 

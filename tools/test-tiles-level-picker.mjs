@@ -126,11 +126,24 @@ assert.equal(root.querySelectorAll('.vs-player').length, 3);
 assert.deepEqual([...root.querySelectorAll('.vs .has-bot')].map(owl),
   ['img/bots/owl-expert.webp', 'img/bots/owl-easy.webp']);
 const state = listSaves()[0].state;
-newSave({ mode: 'tiles', lang: 'en', state: { ...state, players: state.players.slice(0, 2), scores: [120, 156] } });
+newSave({ mode: 'tiles', lang: 'en', state: { ...state, players: state.players.slice(0, 2), scores: [9, 156] },
+  link: { role: 'host', kind: 'web' } });
 games(root, 'tiles', () => {});
-const away = [...root.querySelector('.vs-pair .vs-away').children];
+const pair = root.querySelector('.vs-pair');
+const away = [...pair.querySelector('.vs-away').children];
+assert.equal(pair.querySelector('.vs-player:first-child .num').textContent, '9');
+assert.equal(pair.children[1].textContent, ':');
 assert.equal(away[0].textContent, '156');
 assert.equal(away[1].textContent, 'Sowa');
 assert.equal(owl(away[2]), 'img/bots/owl-expert.webp');
+assert.ok(pair.closest('.save').querySelector('.save-meta').textContent.includes(t('net.tag.web')));
+
+const four = newSave({ mode: 'tiles', lang: 'en',
+  state: { ...state, players: [...state.players, { name: '<Alicja>' }], scores: [4, 25, 167, -8] } });
+games(root, 'tiles', () => {});
+const fourPlayers = root.querySelector(`.save[data-id="${four.id}"] .vs`);
+assert.equal(fourPlayers.classList.contains('vs-pair'), false);
+assert.deepEqual([...fourPlayers.querySelectorAll('.vs-player .num')].map(el => el.textContent), ['4', '25', '167', '-8']);
+assert.equal(fourPlayers.lastElementChild.querySelector('.vs-name').textContent, '<Alicja>');
 window.close();
 console.log('Tiles player add, rename, remove, level picker, focus, and saved owls passed');

@@ -234,6 +234,39 @@ for (const [lang, warning] of [['en', 'You will lose this game forever.'], ['pl'
   assert.equal(trash(), null);
 }
 
+// The active lists share the card frame and keep each mode's own progress.
+const meaningSave = newGame({ lang: 'en', name: '<Animals>', cat: 'animals', diff: 'hard' });
+meaningSave.guesses.push({ w: 'cat', pct: 71, rank: 25 }, { w: 'hat', pct: 16, rank: 545 });
+const lettersSave = newGame({ mode: 'letters', lang: 'en', cat: 'all', len: 5, tries: 6, diff: 'normal', secret: 'stare' });
+lettersSave.guesses.push('stark');
+const connectSave = newGame({ mode: 'connect', lang: 'en', ring: 'stare', letters: 5, diff: 'hard',
+  board: connect.board, found: ['stare'], shown: [], bonus: ['tear'] });
+for (const [save, check] of [
+  [meaningSave, card => {
+    assert.match(card.querySelector('.save-name').textContent, /^<Animals>/);
+    assert.deepEqual([...card.querySelectorAll('.save-progress .num')].map(el => el.textContent), ['2', '25']);
+    assert.equal(card.querySelector('.save-track').getAttribute('aria-label'), t('games.similarity', { n: 71 }));
+    assert.equal(card.querySelector('.save-track i').style.getPropertyValue('--pct'), '71%');
+  }],
+  [lettersSave, card => {
+    assert.equal(card.querySelector('.save-progress .num').textContent, '1');
+    assert.equal(card.querySelectorAll('.save-progress .mt.hit').length, 4);
+    assert.equal(card.querySelectorAll('.save-progress .mt.miss').length, 1);
+  }],
+  [connectSave, card => {
+    assert.deepEqual([...card.querySelectorAll('.save-progress .num')].map(el => el.textContent), ['1', '1']);
+    assert.ok(card.querySelector('.save-words .mt.hit'));
+  }],
+]) {
+  games(root, save.mode, () => {});
+  const card = root.querySelector('.save');
+  assert.equal(card.querySelector('.mode-tag').textContent, t('mode.' + save.mode));
+  assert.equal(card.querySelector('.save-date').dateTime, new Date(save.updated).toISOString());
+  assert.equal(card.querySelector('.save-resume').hash, '#/game/' + save.id);
+  check(card);
+  deleteSave(save.id);
+}
+
 for (const lang of ['en', 'pl']) {
   setLang(lang);
   menu(root, null, () => {});

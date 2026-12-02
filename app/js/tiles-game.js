@@ -30,20 +30,24 @@ export { playerIcon } from './ui.js';
 
 function pointsHtml(detail) {
   const points = n => `<strong>${n} <small>${t('tiles.hist.pts')}</small></strong>`;
+  const bonusName = key => t('stats.tiles.bonus.' + key);
+  const bonuses = new Set();
   const tile = l => {
     const bonus = LABEL[l.premium], letter = esc(l.ch.toUpperCase());
+    if (bonus) bonuses.add(l.premium);
     return `<div class="tl-calc-letter${bonus ? ' ' + bonus : ''}">
       <span>${l.value}${l.multiplier > 1 ? '×' + l.multiplier : ''}</span>
       <b class="tl-calc-face"><span${l.blank ? ` aria-label="${letter} (${t('tiles.blankName')})"` : ''}>${letter}</span></b>
-      ${bonus ? `<small class="tl-calc-bonus"${settings.tilesBonusMarks === 'symbols' ? ` role="img" aria-label="${t('stats.tiles.bonus.' + l.premium)}"` : ''}>${premiumMark(bonus)}</small>` : ''}
+      ${bonus ? `<small class="tl-calc-bonus" role="img" aria-label="${bonusName(l.premium)}" title="${bonusName(l.premium)}">${premiumMark(bonus)}${settings.tilesBonusMarks === 'symbols' ? bonus[1] : ''}</small>` : ''}
     </div>`;
   };
   const words = detail.words.map(w => `<div class="tl-calc-row">
-    <div class="tl-calc-letters">${w.letters.map(tile).join('')}</div>
-    <div class="tl-calc-result">${w.multiplier > 1
-      ? `<span>${w.score / w.multiplier} × ${w.multiplier}</span>` : ''}${points(w.score)}</div>
+    ${w.letters ? `<div class="tl-calc-letters">${w.letters.map(tile).join('')}</div>` : `<b class="tl-calc-word">${esc(w.w.toUpperCase())}</b>`}
+    ${w.score == null ? '' : `<div class="tl-calc-result">${w.multiplier > 1
+      ? `<span>${w.score / w.multiplier} × ${w.multiplier}</span>` : ''}${points(w.score)}</div>`}
   </div>`);
-  return `<div class="tl-calculation"><div>${words.join('')}</div>${detail.bonus
+  return `<div class="tl-calculation"><div>${words.join('')}</div>${bonuses.size
+    ? `<p class="tl-calc-legend">${Array.from(bonuses, bonusName).join(' · ')}</p>` : ''}${detail.bonus
     ? `<div class="tl-calc-bingo"><span>${t('tiles.sevenBonus')}</span>${points('+' + detail.bonus)}</div>` : ''}
     <div class="tl-calc-total"><span>${t('tiles.pointsTotal')}</span>${points(detail.score)}</div></div>`;
 }
@@ -667,6 +671,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   const shuffleFlights = [];
   let settling = [];          // draft squares just placed by the player
   let returning = [];         // board tile positions waiting for the rack to repaint
+  let incoming = null, incomingReveal = null; // rack-to-board half of a draft swap
   let endStep = false, endStepWaiting = false;  // after the last score lands, show what the tiles left on the racks cost
   let thinking = false, toast = false, handOver = false, wide = false;
   let turnCuePending = !S.log.length, turnStartedAt = null;
@@ -853,7 +858,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     const out = placed.length === S.racks[S.turn].length && !S.bag.length;
     return checkMove(S, placed, S.rules.check === 'challenge' && !out ? () => true : isWord);
   }
-  // a person's time so far (owner, 2026-09-26): on their chip, in the name line, and on the result screen
+  // A player's elapsed time on their score card and on the result screen.
   const mmss = ms => { const x = Math.floor(ms / 1000), h = Math.floor(x / 3600), m = Math.floor(x / 60) % 60, sec = String(x % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`; };
   // S.clock already includes used; add only the part not yet credited by the action log.
   const timeOf = p => (S.clock?.[p] || 0) + (!S.over && p === S.turn ? liveMs() : 0);
@@ -867,8 +872,11 @@ export async function tilesGameScreen(root, id, archived = false) {
     const last = p => { const m = lastScoreMove(p), count = countOf(p); return m ? `<small class="delta">+${count ? count.now - count.from : m.kind === 'play' ? m.score : 0}</small>` : ''; };
     // A box per player: person/computer icon, name and score; the player to move ringed in the theme. With three players or more
     // the boxes scroll sideways, and the row follows the turn: the player to move slides to the front.
-    const chip = p => `<button type="button" class="ps pc${p}${!S.over && S.turn === p ? ' on' : ''}${isOut(p) ? ' out' : ''}" data-open="hist" data-who="${p}" aria-label="${esc(nameOf(S, p))}: ${S.scores[p]}"><span class="pb" aria-hidden="true">${iconOf(p)}</span><span class="nm">${esc(nameOf(S, p))}${linked && p === linkMe ? ` <small class="you">(${t('net.you')})</small>` : ''}</span>${cpu(p) ? '' : `<span class="tm">${mmss(timeOf(p))}</span>`}<span class="sc"><span class="total">${countOf(p)?.now ?? S.scores[p]}</span>${last(p)}${
-      thinking && S.turn === p ? `<span class="tl-dots" aria-label="${t('tiles.thinking')}"><i></i><i></i><i></i></span>` : ''}</span></button>`;
+    const chip = p => `<button type="button" class="ps pc${p}${!S.over && S.turn === p ? ' on' : ''}${isOut(p) ? ' out' : ''}" data-open="hist" data-who="${p}" aria-label="${esc(nameOf(S, p))}: ${S.scores[p]}">
+      <span class="ps-head"><span class="pb" aria-hidden="true">${iconOf(p)}</span><span class="nm">${esc(nameOf(S, p))}${linked && p === linkMe ? ` <small class="you">(${t('net.you')})</small>` : ''}</span></span>
+      <span class="ps-scoreline"><span class="sc"><span class="total">${countOf(p)?.now ?? S.scores[p]}</span>${last(p)}${
+        thinking && S.turn === p ? `<span class="tl-dots" aria-label="${t('tiles.thinking')}"><i></i><i></i><i></i></span>` : ''}</span>
+        ${cpu(p) ? '' : `<span class="tm">${UI_ICONS.time}<span class="tm-value"></span></span>`}</span></button>`;
     const was = status.querySelector('.ps-row')?.scrollLeft ?? 0;
     status.innerHTML = `<div class="ps-row${np > 2 ? ' many' : ''}">${S.players.map((_, p) => chip(p)).join('')}</div>
       <button class="ps-bag" type="button" data-open="unseen" aria-label="${t('tiles.unseen')}"><span class="nm">${t('tiles.bag')}</span><span class="sc">${S.bag.length}</span></button>
@@ -897,7 +905,7 @@ export async function tilesGameScreen(root, id, archived = false) {
       const el = status.querySelector(`.ps.pc${p} .tm`);
       if (!el) return;
       const left = T ? T.seconds * 1000 - (T.per === 'game' ? timeOf(p) : p === S.turn ? turnMs() : 0) : null;
-      el.textContent = T ? (left < 0 ? '−' : '') + clock(Math.ceil(Math.abs(left) / 1000) * 1000) : mmss(timeOf(p));
+      el.querySelector('.tm-value').textContent = T ? (left < 0 ? '−' : '') + clock(Math.ceil(Math.abs(left) / 1000) * 1000) : mmss(timeOf(p));
       el.classList.toggle('low', !!T && left < (T.per === 'move' ? 10000 : 60000));
     });
   }
@@ -997,7 +1005,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   // just drawn from the bag.
   const meaningWord = w => `<button type="button" class="mw" data-definition="${esc(w)}" title="${esc(t('meaning'))}">${esc(w)}</button>`;
   let meaningBusy = false, closeMeaning;
-  app.addEventListener('click', async e => {
+  async function showMeaning(e) {
     const button = e.target.closest('[data-definition]');
     if (!button || meaningBusy) return;
     meaningBusy = true;
@@ -1038,7 +1046,8 @@ export async function tilesGameScreen(root, id, archived = false) {
     } catch {
       if (app.isConnected && dlg.open) showMissing();
     } finally { meaningBusy = false; if (!dlg.open) closeMeaning = null; }
-  });
+  }
+  app.addEventListener('click', showMeaning);
   // The engine lists the main word first on a seven-tile play. Add the bonus there.
   // (owner, 2026-11-30): "KOSZYKÓW 68 + KO 2" instead of "KOSZYKÓW 18 + KO 2 + 50".
   const cardWords = (words, bingo, showSingleScore = false) => {
@@ -1084,7 +1093,8 @@ export async function tilesGameScreen(root, id, archived = false) {
     const words = play ? cardWords(m.words, m.bingo, true) : m.kind === 'vetoed'
       ? `${cardWords(m.words, false)} · ${t(m.approval ? 'tiles.hist.notApproved' : 'tiles.hist.vetoed')}`
       : t(m.kind === 'swap' ? 'tiles.look.swap' : 'tiles.look.pass');
-    return `<div class="mc ${cls} pc${m.p}${multiword}${under ? ' has-best' : ''}">${whoCell(m.p)}${cardText(play ? 'w' : 'w quiet', (m.hinted ? hintMark() : '') + words)}${play ? `<button type="button" class="pt" data-points="${i}" aria-label="${t('tiles.pointsExplain')}">${m.score}</button>` : '<span class="pt">–</span>'}<span class="rr">${
+    const score = play ? `<button type="button" class="pt" data-points="${i}" title="${t('tiles.pointsExplain')}">${m.score}</button>` : '<span class="pt">–</span>';
+    return `<div class="mc ${cls} pc${m.p}${multiword}${under ? ' has-best' : ''}"${play ? ` data-move-points="${i}"` : ''}>${whoCell(m.p)}${cardText(play ? 'w' : 'w quiet', (m.hinted ? hintMark() : '') + words)}${score}<span class="rr">${
       band ? `<small class="rate rate-${band}"><span class="bn">${t('tiles.rate.' + band)}</span> <span class="bn rate-dot">·</span> <span>${pctOf(credit, reference)}%</span></small>` : ''}${rarityChip(m)}</span>${under ? cardText('bw', under) : ''}</div>`;
   }
   const endWarning = () => endingNext(S) ? ' ' + t('tiles.endWarning', { n: S.zeros, limit: 2 * S.players.filter((_, p) => !isOut(p)).length }) : '';
@@ -1143,7 +1153,7 @@ export async function tilesGameScreen(root, id, archived = false) {
         const lines = box.clientHeight + 1 >= 2 * lineHeight() ? 2 : 1;
         copy.style.setProperty('--move-lines', lines);
         copy.classList.add('clipped');
-        if (!show) {
+        if (!show && !box.matches('[data-move-points] > .w')) {
           const button = document.createElement('button');
           button.type = 'button';
           button.className = 'mc-show';
@@ -1183,7 +1193,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     const theirs = latest >= 0 && S.moves[latest].p !== me ? latest : -1;
     const message = (p, side, html) => `<div class="mc ${side} pc${p}">${whoCell(p)}${cardText('msg', html)}</div>`;
     const card = text ? message(me, 'me', text)
-      : res && !res.error ? `<div class="mc me live pc${me}${res.words.length > 1 ? ' multiword' : ''}">${whoCell(me)}${cardText('w', (draft[0].hint ? hintMark() : '') + cardWords(res.words, draft.length === 7, true))}<button type="button" class="pt" data-points="draft" aria-label="${t('tiles.pointsExplain')}">${res.score}</button><span class="rr">${
+      : res && !res.error ? `<div class="mc me live pc${me}${res.words.length > 1 ? ' multiword' : ''}" data-move-points="draft">${whoCell(me)}${cardText('w', (draft[0].hint ? hintMark() : '') + cardWords(res.words, draft.length === 7, true))}<button type="button" class="pt" data-points="draft" title="${t('tiles.pointsExplain')}">${res.score}</button><span class="rr">${
         draft[0].hint ? `<small class="hlv">${t('tiles.hint.' + draft[0].hint)}${hintPaid ? ' −' + hintPaid : ''}</small>` : ''}</span></div>`
       : mine >= 0 ? moveCard(mine, 'me')
       : message(me, 'me', linked && remote(S.turn) ? t('tiles.say.waiting') : prompt);
@@ -1202,19 +1212,33 @@ export async function tilesGameScreen(root, id, archived = false) {
     paintThinkingTime();
   }
 
-  app.addEventListener('click', e => {
-    const b = e.target.closest('[data-points]');
-    if (!b || b.disabled) return;
-    let state = S, placed = placedOf();
-    if (b.dataset.points !== 'draft') {
-      const i = +b.dataset.points;
-      placed = S.moves[i].placed;
-      state = { ...S, cells: replayBoard(S, S.moves, i).cells };
+  let closePoints;
+  function showPoints(e) {
+    const control = e.target.closest('button, a');
+    const target = control ?? e.target.closest('[data-move-points]');
+    const id = control ? target.dataset.points : target?.dataset.movePoints;
+    if (id == null || target.disabled || e.defaultPrevented) return;
+    let detail;
+    if (id === 'draft') detail = pointsBreakdown(S, placedOf());
+    else {
+      const i = Number(id), move = S.moves[i];
+      // Older saves can lack placements. Only show reconstructed tile values if they match the recorded move.
+      if (move.placed?.length && S.moves.slice(0, i).every(m => !['play', 'withdrawn'].includes(m.kind) || m.placed?.length)) {
+        const state = { ...S, cells: replayBoard(S, S.moves, i).cells };
+        const scored = pointsBreakdown(state, move.placed);
+        if (scored.score === move.score && (!move.words || (scored.words.length === move.words.length
+          && scored.words.every((w, j) => w.w === move.words[j].w && (move.words[j].score ?? w.score) === w.score)))) detail = scored;
+      }
+      detail ??= { words: move.words ?? [], score: move.score };
     }
-    const detail = pointsBreakdown(state, placed);
-    const { dlg } = openDialog(t('tiles.pointsExplain'), pointsHtml(detail));
+    const title = t('tiles.pointsExplain');
+    if (closePoints) closePoints();
+    const { dlg, close } = openDialog(title, pointsHtml(detail));
     dlg.classList.add('tl-points-dialog');
-  });
+    dlg.setAttribute('aria-label', title);
+    closePoints = () => { if (dlg.open) close(); };
+  }
+  app.addEventListener('click', showPoints);
   // Online: the mover's activity or the connection, above the move cards (owner, 2026-11-26).
   function linkNotice() {
     const status = linkNote || (!host && (!linkUp ? 'net.hostDisconnected' : party?.paused ? 'net.hostAway' : !party?.ready ? 'net.hostSyncing' : ''));
@@ -1271,6 +1295,8 @@ export async function tilesGameScreen(root, id, archived = false) {
   }
   function paintRack() {
     cancelShuffle();
+    incomingReveal?.cancel();
+    incomingReveal = null;
     motion.querySelectorAll('.tl-rack-flight').forEach(el => el.remove());
     if (shown < 0) { rackEl.innerHTML = '<span class="rt" style="visibility:hidden"></span>'.repeat(7); return; }
     const tiles = rackOf(shown), dragging = press?.drag && press.kind === 'rack' && !inDraft(press.slot);
@@ -1400,7 +1426,9 @@ export async function tilesGameScreen(root, id, archived = false) {
       const ev = rated && m.kind === 'play' && game.evals?.[i], reference = referenceOf(ev), credit = creditOf(m.score, ev), r = rateOf(credit, reference);
       const best = r && bestOn() && hasBetter(ev, m.score) ? `<small class="best">${bestWas(ev)}</small>` : '';
       const rating = r ? `<small class="rate rate-${r}">${pctOf(credit, reference)}%</small>` : rated && (m.kind === 'pass' || m.kind === 'swap') ? '–' : '';
-      return `<li class="pc${m.p}${quiet ? ' quiet' : ''}"><span class="i">${m.kind === 'hint' ? '' : no}</span><span class="w">${w}${best}${hintsOf.has(i) ? hintLine(hintsOf.get(i)) : ''}</span><span class="r">${m.kind === 'hint' ? (m.cost ? '−' + m.cost : '–') : quiet ? '–' : m.score}</span>${
+      const score = quiet ? `<span class="r">${m.kind === 'hint' && m.cost ? '−' + m.cost : '–'}</span>`
+        : `<button type="button" class="r" data-points="${i}" title="${t('tiles.pointsExplain')}">${m.score}</button>`;
+      return `<li class="pc${m.p}${quiet ? ' quiet' : ''}"${quiet ? '' : ` data-move-points="${i}"`}><span class="i">${m.kind === 'hint' ? '' : no}</span><span class="w">${w}${best}${hintsOf.has(i) ? hintLine(hintsOf.get(i)) : ''}</span>${score}${
         column ? `<span class="pct">${rating}${rarityChip(m)}</span>` : ''}<span class="who">${iconOf(m.p)}${esc(nameOf(S, m.p))}</span></li>`;
     }).filter(Boolean).reverse();
     const head = `<li class="head"><span></span><span>${t('tiles.look.played')}</span><span>${t('tiles.hist.pts')}</span>${column ? `<span>${t(rated && rare ? 'tiles.under.both' : rare ? 'tiles.hist.rarity' : 'tiles.hist.rating')}</span>` : ''}<span>${t('tiles.hist.who')}</span></li>`;
@@ -1433,12 +1461,12 @@ export async function tilesGameScreen(root, id, archived = false) {
       const label = wordList.length ? wordList.map(w => `<span>${esc(w.w.toUpperCase())}${
         play && wordList.length > 1 && w.score != null ? ` <small>${w.score}</small>` : ''}</span>`).join(' + ')
         : esc(action);
-      const score = play ? points(m.score) : m.kind === 'hint' && m.cost ? points(signedPoints(-m.cost)) : '—';
+      const score = play ? `<button type="button" data-points="${i}" title="${t('tiles.pointsExplain')}"><b>${points(m.score)}</b></button>`
+        : `<b>${m.kind === 'hint' && m.cost ? points(signedPoints(-m.cost)) : '—'}</b>`;
       const line = `<span class="tl-summary-row${play ? '' : ' quiet'}">
         <small>${m.kind === 'hint' ? '' : '#' + ++no}</small><span class="tl-summary-words">${label}</span>
-        <b>${score}</b>${rated ? `<span data-end-rating="${i}">—</span>` : ''}</span>`;
-      // owner 2026-12-02: expanding each move "adds nothing" - the summary shows the row only
-      return `<li data-player="${m.p}">${line}
+        ${score}${rated ? `<span data-end-rating="${i}">—</span>` : ''}</span>`;
+      return `<li data-player="${m.p}"${play ? ` data-move-points="${i}"` : ''}>${line}
         ${endPlayer(S, m.p)}</li>`;
     }).filter(Boolean).reverse();
     return rows.length ? `<ol class="tl-summary-moves${rated ? ' rated' : ''}">${rows.join('')}</ol>` : `<p class="help">${t('tiles.hist.empty')}</p>`;
@@ -1606,15 +1634,15 @@ export async function tilesGameScreen(root, id, archived = false) {
     pin(copy, { x: box.left, y: box.top }, origin);
     return copy;
   }
-  function queueReturn(tiles, slot) {
+  function queueReturn(tiles) {
     if (!tiles.length || !motionOn() || !motion.offsetWidth) return;
     for (const d of tiles) {
       const tile = tileAt(d.r * n + d.c);
-      if (tile) returning.push({ slot: slot ?? d.slot, box: tile.getBoundingClientRect() });
+      if (tile) returning.push({ slot: d.slot, box: tile.getBoundingClientRect() });
     }
   }
   function returnFlight() {
-    if (!returning.length) return;
+    if (!returning.length && !incoming) return;
     const board = boardEl.getBoundingClientRect(), origin = motion.getBoundingClientRect();
     const flights = [];
     for (const { slot, box } of returning) {
@@ -1625,6 +1653,12 @@ export async function tilesGameScreen(root, id, archived = false) {
     }
     returning = [];
     const duration = 230, start = performance.now();
+    function revealAfterFlight(tile, flight, from = 0) {
+      const reveal = tile.animate([{ opacity: from }, { opacity: 1 }], { duration: 1, delay: duration, fill: 'backwards' });
+      // The copy and its destination share the document timeline, starting with this update.
+      flight.startTime = reveal.startTime = start;
+      return reveal;
+    }
     for (const { tile, box, end } of flights) {
       const from = centerOf(box);
       const visible = box.right > board.left && box.left < board.right && box.bottom > board.top && box.top < board.bottom;
@@ -1636,9 +1670,19 @@ export async function tilesGameScreen(root, id, archived = false) {
         ...(visible ? [{ opacity: 1, offset: .12 }] : []),
         { transform: 'none', opacity: 1 },
       ], duration, 0);
-      const reveal = tile.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1, delay: duration, fill: 'backwards' });
-      // The copy and its rack tile share the document timeline, starting with this update.
-      flight.startTime = reveal.startTime = start;
+      // Owner 2026-12-02: the dimmed tile stays in its rack slot until the copy lands on it.
+      revealAfterFlight(tile, flight, .35);
+    }
+    if (incoming) {
+      const { tile, box, square } = incoming;
+      incoming = null;
+      const target = tileAt(square), end = target?.getBoundingClientRect();
+      if (!end?.width) return;
+      const flight = fly(rackCopy(tile, box, origin), [
+        { transform: 'none' },
+        { transform: offset(centerOf(box), centerOf(end), end.width / box.width) },
+      ], duration, 0);
+      incomingReveal = revealAfterFlight(target, flight);
     }
   }
   function rackFlight(p, returned) {
@@ -2322,17 +2366,22 @@ export async function tilesGameScreen(root, id, archived = false) {
     playCue('tile');
     follow(other.r, other.c);
   }
-  function swapRackTile(di, slot) {
-    const d = draft[di], tiles = rackOf(shown), x = tiles[slot];
-    queueReturn([d], slot);
-    [tiles[slot], tiles[d.slot]] = [tiles[d.slot], x];
-    setOrder(shown, tiles);
-    putSave(game);
-    draft[di] = { slot: d.slot, r: d.r, c: d.c, ch: x === BLANK ? '' : x, blank: x === BLANK };
-    settling = [d.r * n + d.c];
+  function swapRackTile(di, slot, dragged = false) {
+    const d = draft[di], x = rackOf(shown)[slot];
+    queueReturn([d]);
+    if (motionOn() && motion.offsetWidth) {
+      const tile = rackEl.querySelector(`.rt[data-slot="${slot}"]`);
+      const box = ((dragged && dragEl) || tile)?.getBoundingClientRect();
+      if (tile && box?.width) incoming = { tile, box, square: d.r * n + d.c };
+    }
+    const placed = { slot, r: d.r, c: d.c, ch: x === BLANK ? '' : x, blank: x === BLANK };
+    if (dragged) {
+      draft.splice(di, 1);
+      di = draft.push(placed) - 1;
+    } else draft[di] = placed;
     sel = -1; cursor = null; msg = null;
     playCue('tile');
-    follow(d.r, d.c);
+    follow(d.r, d.c, dragged ? nextSquare(d.r, d.c) : null);
     if (x === BLANK) openPicker(di);
   }
   function drop(p, x, y) {
@@ -2341,7 +2390,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     const sq = squareAt(x, y, g.board, g.grid);
     const target = swapTarget(p, sq);
     if (p.kind === 'rack') {
-      if (target >= 0) { draft.splice(target, 1); return placeAt(p.slot, sq.r, sq.c); }
+      if (target >= 0) return swapRackTile(target, p.slot, true);
       if (sq && myTurn() && mode === 'play' && free(sq.r, sq.c)) return placeAt(p.slot, sq.r, sq.c);
       if (overRack(x, y, g.rack)) reorder(p.slot, gapAt(x, g.centres));
       return;
@@ -2788,6 +2837,8 @@ export async function tilesGameScreen(root, id, archived = false) {
     window.addEventListener('keydown', tabKeys, true);
     dlg.addEventListener('close', () => window.removeEventListener('keydown', tabKeys, true), { once: true });
     dlg.addEventListener('click', e => {
+      if (e.target.closest('[data-definition]')) return showMeaning(e);
+      if (e.target.closest('[data-move-points]')) return showPoints(e);
       const tab = e.target.closest('[data-tab]'), filter = e.target.closest('[data-filter]');
       if (tab) selectTab(tab.dataset.tab);
       if (filter) {
@@ -3181,6 +3232,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     paintEnd();
     return () => {
       if (closeMeaning) closeMeaning();
+      if (closePoints) closePoints();
       cells.disconnect();
     };
   }
@@ -3193,8 +3245,11 @@ export async function tilesGameScreen(root, id, archived = false) {
     const card = e.target.closest('.mc');
     if (!card || e.target.closest('.mw, [data-points]')) return;
     const field = e.target.closest('.w, .msg, .bw');
-    const copy = (field && field.querySelector('.mc-copy.clipped')) || card.querySelector('.mc-copy.clipped');
+    const scored = card.hasAttribute('data-move-points');
+    if (scored && !field?.matches('.bw')) return;
+    const copy = field?.querySelector('.mc-copy.clipped') || (!scored && card.querySelector('.mc-copy.clipped'));
     if (!copy) return;
+    e.preventDefault();
     const title = t('tiles.match.move');
     const body = copy.parentElement.matches('.w:not(.quiet)') ? copy.textContent.toUpperCase() : copy.textContent;
     const { dlg, close } = openDialog(title, `<p class="tl-move-detail">${esc(body)}</p>`);
@@ -3286,6 +3341,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     finishScoreFlight();
     stop();
     if (closeMeaning) closeMeaning();
+    if (closePoints) closePoints();
     if (closeMoveDetail) closeMoveDetail();
     if (linked) { stopLink(); if (!host) deleteSave(game.id); if (kind === 'bt' || kind === 'near') remindBt(); }
     document.removeEventListener('keydown', onKey, true);

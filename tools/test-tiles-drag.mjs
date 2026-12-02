@@ -54,6 +54,10 @@ window.HTMLElement.prototype.getBoundingClientRect = function () {
   if (this === board || this === grid) return rect(0, 60, 300, 300);
   if (this === rack) return rect(0, 420, 300, 40);
   if (this.parentElement === rack) return rect([...rack.children].indexOf(this) * 40, 420, 40, 40);
+  if (this.matches('.tb .t')) {
+    const i = +this.dataset.i;
+    return rect((i % 15) * 20, 60 + Math.floor(i / 15) * 20, 20, 20);
+  }
   return nativeRect.call(this);
 };
 play.setPointerCapture = id => { captured = id; };
@@ -141,9 +145,10 @@ try {
   // A return vacates the board during release and keeps an invisible copy at the starting position.
   const motion = $('.tl-motion'), animations = [];
   Object.defineProperty(motion, 'offsetWidth', { value: 300 });
-  window.HTMLElement.prototype.animate = function (keyframes) {
-    animations.push({ tile: this, keyframes });
-    return {};
+  window.HTMLElement.prototype.animate = function (keyframes, options) {
+    const animation = { cancel() {} };
+    animations.push({ tile: this, keyframes, options, animation });
+    return animation;
   };
   const draft = $('.t.new[data-i="114"]');
   draft.getBoundingClientRect = () => rect(180, 200, 20, 20);
@@ -166,9 +171,50 @@ try {
   pointer('up', 150, 190);
   assert.equal($('.t.new[data-i="112"]'), null);
   assert.equal(motion.querySelector('.tl-rack-flight'), null);
+
+  // Both swap gestures preserve rack slots and start their two flights on the same timeline.
+  reduced = false;
+  for (const dragged of [false, true]) {
+    if (dragged) {
+      const random = Math.random;
+      try {
+        Math.random = () => 0;
+        $('[data-act="shuffle"]').click();
+      } finally {
+        Math.random = random;
+      }
+    }
+    const letters = [...rack.children].map(tile => tile.textContent);
+    if (dragged) assert.notEqual(letters[0], 't1');
+    pointer('down', 20, 420, $('.rt[data-slot="0"]'));
+    pointer('up', 20, 420);
+    pointer('down', 150, 190, grid);
+    pointer('up', 150, 190);
+    animations.length = 0;
+    pointer('down', 60, 420, $('.rt[data-slot="1"]'));
+    if (dragged) {
+      pointer('move', 150, 190);
+      frame();
+      $('.tl-drag').getBoundingClientRect = () => rect(124, 145, 52, 52);
+      pointer('up', 150, 190);
+    } else {
+      pointer('up', 60, 420);
+      pointer('down', 150, 190, $('.t.new[data-i="112"]'));
+      pointer('up', 150, 190);
+    }
+    assert.equal($('.t.new[data-i="112"]').textContent, letters[1]);
+    assert.equal($('.tl-rack .rt[data-slot="0"]:not(.used)').textContent, letters[0]);
+    assert.equal($('.tl-rack .rt[data-slot="1"].shadow').textContent, letters[1]);
+    assert.deepEqual([...rack.children].map(tile => tile.textContent), letters);
+    const flights = animations.filter(({ tile }) => tile.matches('.tl-rack-flight'));
+    assert.deepEqual(flights.map(({ tile, options }) => [tile.textContent, options.duration]), [[letters[0], 230], [letters[1], 230]]);
+    assert.equal(flights[0].animation.startTime, flights[1].animation.startTime);
+    pointer('down', 150, 190, $('.t.new[data-i="112"]'));
+    pointer('up', 150, 190);
+  }
 } finally {
   cleanup();
   window.close();
 }
 
-console.log('7 Tiles pointer cases passed (rack selection, drag batching, scroll, release, cancellation, return, reduced motion)');
+console.log('9 Tiles pointer cases passed (rack selection, drag batching, scroll, release, cancellation, return, reduced motion, tap and drag swaps)');

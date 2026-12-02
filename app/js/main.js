@@ -47,7 +47,17 @@ async function render(navigated = true) {
   const mine = ++latest;
   if (navigated) { cleanup?.(); cleanup = null; }
   const refresh = () => render(false);   // same screen again (language / theme / list changed): no fade, no scroll jump
-  const done = await (ROUTES[name] || menu)(root, param, refresh, code);
+  const resume = name === 'game' && root.querySelector('.save-resume[aria-busy=true]');
+  const resumeFrom = resume && resume.hash === location.hash ? shown : null;
+  let done;
+  try {
+    done = await (ROUTES[name] || menu)(root, param, refresh, code);
+  } catch (error) {
+    if (!resumeFrom) throw error;
+    console.error(error);
+    if (mine === latest && location.hash === resume.hash) location.replace(resumeFrom);
+    return;
+  }
   // A screen may await its word data (~1.3 s for Polish). If the player navigated on meanwhile, this
   // render lost the race: undo it rather than leaving its timer running over somebody else's screen.
   if (mine !== latest) return done?.();

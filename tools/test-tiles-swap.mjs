@@ -28,11 +28,12 @@ function screen(draft = []) {
     touches: new Map(), pinch: null, follows: 0, paints: 0, saved: 0, game: {},
     cues: [], playCue: cue => c.cues.push(cue),
     follow: () => c.follows++, paintTurn: () => c.paints++, paintBoard() {}, paintRack() {},
-    returns: [], queueReturn: (tiles, slot) => c.returns.push(tiles.map(d => slot === undefined ? d.slot : slot)),
+    returns: [], queueReturn: tiles => c.returns.push(tiles.map(d => d.slot)),
     myTurn: () => c.active && !c.pending, waitingMove: () => !!c.pending, rackOf: () => c.tiles,
     setOrder: (_, tiles) => { c.tiles = tiles; }, putSave: () => c.saved++,
     openPicker: i => { c.picker = i; }, peek: i => { c.peeked = i; },
-    lang: 'en', fresh: null, shuffleFlights: [], rackEl: { children: [] }, motion: { querySelectorAll: () => [] }, esc: s => s, valueOf: () => 1,
+    lang: 'en', fresh: null, shuffleFlights: [], incomingReveal: null, motionOn: () => false,
+    rackEl: { children: [] }, motion: { querySelectorAll: () => [] }, esc: s => s, valueOf: () => 1,
     t: (key, vars) => key === 'tiles.locate' ? `Highlight ${vars.tile} on the board` : 'Blank',
     picks: new Set(), tb: { querySelector: selector => ({ animate: (_, options) => { c.located = [selector, options.duration]; } }) },
     inDraft: slot => c.draft.some(d => d.slot === slot),
@@ -81,6 +82,7 @@ for (const replacedBlank of [false, true]) {
   c.drop(p, 7, 7);
   check('rack replacement keeps other draft tiles', c.draft, [other, tile(1, 'a', 7, 7)]);
   check('replaced tile returns to rack by releasing its slot', c.inDraft(a.slot), false);
+  check('rack replacement queues a return to the original slot', c.returns, [[a.slot]]);
   check('rack replacement leaves rack order intact', c.tiles, ['t', 'a', 'r', '?']);
 }
 {
@@ -126,14 +128,14 @@ for (const kind of ['rack', 'tile']) {
   check('rack tap over a draft never replaces it', c.draft, [a, b]);
   check('rack tap selects its tile', c.sel, 2);
   c.tapTile(0);
-  check('board tap swaps in the selected letter and preserves its neighbour', c.draft, [tile(0, 'r', 7, 7), b]);
-  check('board tile returns to the selected slot', c.tiles, ['r', 'a', 't', '?']);
-  check('swap animates back to the selected slot and clears selection', [c.returns, c.sel], [[[2]], -1]);
+  check('board tap swaps in the selected letter and preserves its neighbour', c.draft, [tile(2, 'r', 7, 7), b]);
+  check('tap replacement leaves rack order intact', c.tiles, ['t', 'a', 'r', '?']);
+  check('swap queues a return to the original slot and clears selection', [c.returns, c.sel], [[[0]], -1]);
   c.paintRack();
-  check('the incoming tile now shadows its new slot', c.rackEl.innerHTML.includes('class="rt used shadow" data-slot="0"'), true);
+  check('the incoming tile shadows its own slot', c.rackEl.innerHTML.includes('class="rt used shadow" data-slot="2"'), true);
   c.tapTile(0);
   // owner 2026-12-01: one tap on a tile put down this turn takes it back, it never selects it
-  check('one tap returns the tile to its shadow', [c.sel, c.draft, c.returns, c.follows], [-1, [b], [[2], [0]], 1]);
+  check('one tap returns the tile to its shadow', [c.sel, c.draft, c.returns, c.follows], [-1, [b], [[0], [2]], 1]);
 }
 {
   const a = tile(0, 't', 7, 7), blank = tile(3, 'z', 7, 8, { blank: true }), c = screen([a, blank]);
@@ -146,12 +148,13 @@ for (const kind of ['rack', 'tile']) {
   const a = tile(0, 't', 7, 7), c = screen([a]);
   c.tap({ kind: 'rack', slot: 3 });
   c.tapTile(0);
-  check('tap swap opens the incoming blank picker', [c.picker, c.draft], [0, [tile(0, '', 7, 7, { blank: true })]]);
-  check('incoming blank swaps rack slots', c.tiles, ['?', 'a', 'r', 't']);
+  check('tap swap opens the incoming blank picker', [c.picker, c.draft], [0, [tile(3, '', 7, 7, { blank: true })]]);
+  check('incoming blank keeps its original slot', c.tiles, ['t', 'a', 'r', '?']);
   c.draft[0].ch = 'z';
   c.tap({ kind: 'rack', slot: 1 });
   c.tapTile(0);
-  check('outgoing blank returns unassigned to the selected rack slot', [c.tiles, c.draft], [['a', '?', 'r', 't'], [tile(0, 'a', 7, 7)]]);
+  check('outgoing blank returns unassigned to its original rack slot', [c.tiles, c.draft, c.returns],
+    [['t', 'a', 'r', '?'], [tile(1, 'a', 7, 7)], [[0], [3]]]);
 }
 {
   const blank = tile(3, 'z', 7, 7, { blank: true }), a = tile(1, 'a', 7, 8), c = screen([blank, a]);

@@ -1,5 +1,18 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
 export const whatsnew = [
+  { version: '0.80.0', date: '2026-12-02', en: [
+    'Tiles: tap a move card to see how its points were counted, and a swapped tile goes back to its own place in the rack.',
+    'Player cards: the clock sits next to the score with a clock icon, and names line up on the left.',
+    'Your games: new game cards in every game, and Resume reacts at once while the game loads.',
+    'Bonus squares: 3W always red, 2W orange, 2L light blue and 3L azure in every look, an even inlay and a full felt grid.',
+    'Fades at the top of scrolled lists too, and Settings opens on your chosen board style and bonus look.',
+  ], pl: [
+    'Kafelki: stuknij kartę ruchu, by zobaczyć, jak policzono punkty, a zamieniona płytka wraca na swoje miejsce na stojaku.',
+    'Karty graczy: zegar obok wyniku z ikoną zegara, a imiona wyrównane do lewej.',
+    'Twoje gry: nowe karty gier we wszystkich grach, a Wznów reaguje od razu, gdy gra się wczytuje.',
+    'Pola premiowe: 3S zawsze czerwone, 2S pomarańczowe, 2L jasnoniebieskie, 3L błękitne w każdym wyglądzie, równa intarsja i pełna siatka na filcu.',
+    'Zanikanie także u góry przewijanych list, a Ustawienia otwierają się na wybranym stylu planszy i wyglądzie pól.',
+  ] },
   { version: '0.79.0', date: '2026-12-02', en: [
     'Tiles: board styles (oak, walnut, ebony, marble, felt) with a choice of bonus squares, and a smoother, faster board.',
     'A new end of game: one summary of all moves, a clearer score chart, highlights drawn in tiles and a result card with artwork.',
@@ -25,19 +38,6 @@ export const whatsnew = [
     'Dołącz do gry, skanując jej kod QR, i zrób kopię zapasową danych gry w Ustawieniach.',
     'Animacja punktów: +50 leci do swojego słowa, każde słowo ma wstążkę z ramką, a plansza zawsze wypełnia szerokość ekranu.',
     'Czytelniejsze ustawienia aktualizacji, nowa strzałka wstecz, przycisk „Sprawdź, co to znaczy” dla słów bez znaczenia i wiele poprawek.',
-  ] },
-  { version: '0.77.0', date: '2026-11-30', en: [
-    'Tiles: points now fly from the letters into a number for each word, the word bonus multiplies it, and the total flies to whoever made the move.',
-    'Tiles: smoother dragging, move cards that never jump, replays that lay words tile by tile, and the wrong word shown right under the board.',
-    'New looks: your star in your theme colour, bigger computer owls with a level list, a moving menu wallpaper and new menu buttons.',
-    'Clearer windows and settings: one close button style, a Menu label in games, settings split into sections, and sizes in MB.',
-    'Notices slide in from the top, language names follow your language, and many small fixes and speed-ups.',
-  ], pl: [
-    'Kafelki: punkty lecą z liter do liczby nad każdym słowem, premia słowna ją mnoży, a suma leci do tego, kto zagrał.',
-    'Kafelki: płynniejsze przeciąganie, karty ruchów, które już nie skaczą, powtórka układająca słowa płytka po płytce i błędne słowo tuż pod planszą.',
-    'Nowy wygląd: Twoja gwiazdka w kolorze motywu, większe sowy komputera z listą poziomów, ruchoma tapeta menu i nowe przyciski menu.',
-    'Czytelniejsze okna i ustawienia: jeden styl zamykania, napis Menu w grach, ustawienia podzielone na sekcje i rozmiary w MB.',
-    'Powiadomienia wysuwają się z góry, nazwy języków są w Twoim języku, do tego wiele drobnych poprawek i przyspieszeń.',
   ] },
 ];
 

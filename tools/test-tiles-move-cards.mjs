@@ -88,6 +88,24 @@ try {
   root.querySelector('.ps[data-who="0"]').click();
   const word = w => root.querySelector(`[data-definition="${w}"]`);
   const dialogs = () => [...document.querySelectorAll('dialog[open]')];
+  const scoreDetail = () => [
+    [...dialogs().at(-1).querySelectorAll('.tl-calc-word')].map(w => w.textContent),
+    dialogs().at(-1).querySelector('.tl-calc-total strong').textContent,
+  ];
+  root.querySelector('.mc.me .who').click();
+  check(scoreDetail(), [['EXAMPLE'], '5 pts'], 'the avatar opens recorded points on an old save without placements');
+  dialogs()[0].querySelector('.gs-close').click();
+  root.querySelector('.ps[data-who="0"]').click();
+  root.querySelector('.tl-hist li .who').click();
+  check(scoreDetail(), [['EXAMPLE'], '5 pts'], 'the history row opens the same points window');
+  dialogs()[0].querySelector('.gs-close').click();
+  root.querySelector('.ps[data-who="0"]').click();
+  root.querySelector('.tl-opts').click();
+  dialogs()[0].querySelector('.tl-hist [data-points="1"]').click();
+  check(scoreDetail(), [['EMPTY'], '5 pts'], 'the Options history score opens its own points window');
+  dialogs().at(-1).querySelector('.gs-close').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  check(dialogs().map(d => d.classList.contains('tl-options')), [true], 'Escape closes the points window above Options');
+  dialogs()[0].querySelector('.gs-close').click();
   word('example').click();
   const [dlg] = dialogs();
   check(dlg.querySelector('.def-loading').textContent.trim(), 'Loading meaning…', 'loading appears in the click handler');
@@ -165,6 +183,11 @@ try {
     ['Znaczenie', 'ŻÓŁĆ', 'Brak znaczenia w słowniku', 0], 'Check Word opens the same meaning window without navigating away');
   setLang('en');
 
+  await start({ ...state, moves: [{ kind: 'pass', p: 0 }, { kind: 'swap', p: 1, n: 2 }] });
+  root.querySelector('.mc.me .w').click();
+  root.querySelector('.mc.them .w').click();
+  check(dialogs().length, 0, 'pass and exchange cards have no points window');
+
   await start({ ...state, moves: [{ kind: 'play', p: 1, bingo: true, score: 79,
     words: [{ w: 'letters', score: 11 }, { w: 'students', score: 18 }] }] });
   check(cardScore('them'), ['letters 61 + students 18', '79'], 'main word gets the bingo even when the cross-word is longer');
@@ -192,10 +215,10 @@ try {
   fit();
   check([box.style.fontSize, copy.style.getPropertyValue('--move-lines')], ['11px', '2'], 'clamp after reaching the readable minimum');
   copy.click();
-  check(dialogs()[0].querySelector('.tl-move-detail').textContent, 'LETTERS 61 + STUDENTS 18', 'tap reveals the complete text');
+  check(scoreDetail(), [['LETTERS', 'STUDENTS'], '79 pts'], 'tapping the clipped text shows both words and total');
   dialogs()[0].querySelector('.gs-close').click();
-  box.querySelector('.mc-show').click();
-  check(dialogs()[0].querySelector('.tl-move-detail').textContent, 'LETTERS 61 + STUDENTS 18', 'keyboard button reveals the same text');
+  root.querySelector('.mc.them button.pt').click();
+  check(scoreDetail(), [['LETTERS', 'STUDENTS'], '79 pts'], 'the score button reveals the same words and total');
   dialogs()[0].querySelector('.gs-close').click();
   lines = () => 2;
   fit();
@@ -220,6 +243,13 @@ try {
   root.querySelector('[data-act=undo]').click();
   check([getSave(id).state.moves, getSave(id).state.cells, getSave(id).state.words], [stale.moves, stale.cells, stale.words],
     'Undo after a resumed move preserves the saved board, history and tag');
+  const botStart = newGame({ lang: 'en', players: [{ cpu: 'easy' }, {}], first: 0, seed: 1, rules: { rating: false } });
+  const botMove = apply(botStart, oldAction, () => true);
+  await start(botMove);
+  root.querySelector('.mc.them .bot-level-icon').click();
+  check([[...dialogs()[0].querySelectorAll('.tl-calc-face')].map(l => l.textContent).join(''),
+    dialogs()[0].querySelector('.tl-calc-total strong').textContent], ['XY', '24 pts'], 'the computer avatar opens the played tile breakdown');
+  dialogs()[0].querySelector('.gs-close').click();
   const challengeStart = newGame({ lang: 'en', players: [{}, {}], first: 0, seed: 1,
     words: dict.tag - 1, rules: { open: true, check: 'challenge', rating: false } });
   const suspended = apply(challengeStart, oldAction, () => true);
@@ -268,6 +298,10 @@ try {
   window.HTMLElement.prototype.animate = function (frames, timing) { animations.push([+this.dataset.i, timing.delay]); };
   cleanup = await tilesGameScreen(root, done.id, true);
   check(variants(root.querySelectorAll('.tl-fs .player-star')), ['pc0', 'pc1'], 'the two-player result uses the same seat colours');
+  root.querySelector('.tl-summary-words').click();
+  check([[...dialogs()[0].querySelectorAll('.tl-calc-face')].map(l => l.textContent).join(''),
+    dialogs()[0].querySelector('.tl-calc-total strong').textContent], ['AT', '4 pts'], 'the result history opens reconstructed tile points');
+  dialogs()[0].querySelector('.gs-close').click();
   const step = key => root.querySelector(`[data-step=${key}]`).click();
   const replayTiles = () => root.querySelectorAll('.tl-final .tb .t').length;
   root.querySelector('[data-replay]').click();
