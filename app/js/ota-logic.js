@@ -132,8 +132,9 @@ export function failureKind(code, message = '') {
 }
 
 // Owner 2026-12-02: the game works offline, so a failed automatic check stays quiet. The notice comes back only after
-// a week without a successful check, and at most once a week (a manual check still reports at once).
-export const CONNECTION_NOTICE_GAP = 7 * 24 * 60 * 60 * 1000;
+// two weeks without a successful check (any successful check starts the count again), and at most once in two weeks
+// (a manual check still reports at once).
+export const CONNECTION_NOTICE_GAP = 14 * 24 * 60 * 60 * 1000;
 export function connectionNoticeDue(checks, { shownAt = 0, firstSeenAt = 0, now = Date.now() } = {}) {
   const lastSuccess = Math.max(0, ...[checks?.web, checks?.shell].filter(Boolean).map(item => item.lastSuccessAt || 0));
   const reachedAt = lastSuccess || firstSeenAt || now;

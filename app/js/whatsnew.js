@@ -2,10 +2,10 @@
 export const whatsnew = [
   { version: '0.80.2', date: '2026-12-02', en: [
     'Tiles: the turn passes to the next player only after the points finish counting up.',
-    'Update notices no longer pop up whenever you are offline: only after a week without a check, and at most once a week.',
+    'Update notices no longer pop up whenever you are offline: only after two weeks without internet.',
   ], pl: [
     'Kafelki: tura przechodzi na kolejnego gracza dopiero, gdy skończą liczyć się punkty.',
-    'Powiadomienie o aktualizacjach nie wyskakuje już za każdym razem bez internetu: dopiero po tygodniu bez sprawdzenia i najwyżej raz w tygodniu.',
+    'Powiadomienie o aktualizacjach nie wyskakuje już za każdym razem bez internetu: dopiero po dwóch tygodniach bez sieci.',
   ] },
   { version: '0.80.1', date: '2026-12-02', en: [
     'Tiles: opening the move history no longer shrinks the screen or pushes the rack down, and your last move card is never squeezed into a narrow strip.',

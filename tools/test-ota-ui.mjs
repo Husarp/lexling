@@ -615,8 +615,10 @@ test('rollback takes priority and stays dismissed across replayed snapshots', as
   assert.equal(game.get('.ota-banner').dataset.notice, 'available');
 });
 
-test('a connection failure stays quiet until a week without a successful check, then at most weekly', async () => {
-  const week = 7 * 24 * 60 * 60 * 1000, now = Date.now();
+test('a connection failure stays quiet until two weeks without a successful check, then at most every two weeks', async () => {
+  const week = 14 * 24 * 60 * 60 * 1000, now = Date.now();
+  // being online (a successful check) starts the two weeks again
+  assert.equal(connectionNoticeDue({ web: { lastSuccessAt: now - 10 * 86400000 } }, { shownAt: now - 20 * 86400000, now }), false);
   assert.equal(connectionNoticeDue({ web: { lastSuccessAt: now - week + 60000 } }, { now }), false);
   assert.equal(connectionNoticeDue({ web: { lastSuccessAt: now - week } }, { now }), true);
   assert.equal(connectionNoticeDue({ web: { lastSuccessAt: now - 2 * week } }, { shownAt: now - 3 * 86400000, now }), false);
@@ -637,7 +639,7 @@ test('check failures are claimed once while visible and Retry checks again', asy
   await game.frame();
   await game.frame();
   assert.deepEqual(game.calls('claimCheckNotice'), [[{ token: base.token }]]);
-  assert.match(game.get('.ota-banner').textContent, /No update check for a week.*works fine offline/s);
+  assert.match(game.get('.ota-banner').textContent, /No update check for two weeks.*works fine offline/s);
   game.click('.ota-banner [data-ota-action=check]');
   await game.emit();
   assert.equal(game.calls('claimCheckNotice').length, 1);
