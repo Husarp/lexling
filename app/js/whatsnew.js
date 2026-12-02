@@ -1,5 +1,10 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
 export const whatsnew = [
+  { version: '0.80.1', date: '2026-12-02', en: [
+    'Tiles: opening the move history no longer shrinks the screen or pushes the rack down, and your last move card is never squeezed into a narrow strip.',
+  ], pl: [
+    'Kafelki: otwarcie historii ruchów nie zmniejsza już ekranu ani nie spycha stojaka w dół, a karta Twojego ostatniego ruchu nie ściska się w wąski pasek.',
+  ] },
   { version: '0.80.0', date: '2026-12-02', en: [
     'Tiles: tap a move card to see how its points were counted, and a swapped tile goes back to its own place in the rack.',
     'Player cards: the clock sits next to the score with a clock icon, and names line up on the left.',
@@ -25,19 +30,6 @@ export const whatsnew = [
     'Gry na kilku telefonach: dołączanie kodem działa, każdy gracz ma swój kolor, reakcje pokazują, kto je wysłał, a czas namysłu tyka.',
     'Stuknij położoną płytkę, by ją cofnąć, komputer czeka na Twoje punkty, animacja tasowania i większe karty graczy.',
     'Imię ustawiasz raz, statystyki według języka, czytelniejsze ustawienia aktualizacji, nowe okno znaczenia i wiele poprawek.',
-  ] },
-  { version: '0.78.0', date: '2026-12-01', en: [
-    'Tiles: a Big 21 × 21 board with 200 tiles and games for up to 10 players.',
-    'New game screens redesigned: illustrated sections, a board window, add players in one tap, and the room code, QR and Start for games on several phones.',
-    'Join a game by scanning its QR code, and back up or restore your game data in Settings.',
-    'Score animation: +50 flies into its word, each word gets a framed ribbon, and the board always fills the screen width.',
-    'Clearer update settings, new back arrow, a "look it up" button for words without a meaning, and many fixes.',
-  ], pl: [
-    'Kafelki: Duża plansza 21 × 21 z 200 płytkami i gry nawet dla 10 graczy.',
-    'Nowe ekrany Nowej gry: ilustrowane sekcje, okno wyboru planszy, dodawanie graczy jednym dotknięciem oraz kod, QR i Start w grach na kilku telefonach.',
-    'Dołącz do gry, skanując jej kod QR, i zrób kopię zapasową danych gry w Ustawieniach.',
-    'Animacja punktów: +50 leci do swojego słowa, każde słowo ma wstążkę z ramką, a plansza zawsze wypełnia szerokość ekranu.',
-    'Czytelniejsze ustawienia aktualizacji, nowa strzałka wstecz, przycisk „Sprawdź, co to znaczy” dla słów bez znaczenia i wiele poprawek.',
   ] },
 ];
 

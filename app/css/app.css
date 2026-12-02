@@ -1010,10 +1010,14 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .tl-dock .btn-ghost.wide+.play{flex:1 1 0}
 
 /* ── History / letters left: over the board on phones, in the side column on wide screens ── */
-.tl-panel{grid-area:board;z-index:5;align-self:start;max-height:100%;min-height:0;overflow:auto;display:grid;gap:var(--space-3);align-content:start;padding:var(--space-3);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);box-shadow:var(--shadow-md);scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.tl-panel{grid-area:board;z-index:5;align-self:stretch;height:0;min-height:100%;overflow:auto;display:grid;gap:var(--space-3);align-content:start;padding:var(--space-3);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);box-shadow:var(--shadow-md);scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .tl-panel-head{display:flex;gap:var(--space-2);align-items:center}
 .tl-panel-head .seg{flex:1;min-width:0}
-@container (min-width:900px){.tl-panel{grid-area:panel;align-self:stretch;box-shadow:none;border-color:var(--line-soft)}}
+/* Owner 2026-12-02: a long history must not grow the board row - that refitted the whole screen (top bar jumped,
+   rack pushed off the bottom). The panel covers the board's area and scrolls inside it; short check results keep
+   their own height. */
+.tl-check-panel{align-self:start;height:auto;min-height:0;max-height:100%}
+@container (min-width:900px){.tl-panel{grid-area:panel;align-self:stretch;height:auto;min-height:0;box-shadow:none;border-color:var(--line-soft)}}
 .tl-hist{list-style:none;padding:0;display:grid;grid-template-columns:2.5ch minmax(0,1fr) auto auto;column-gap:8px}
 .tl-hist li{display:grid;grid-column:1 / -1;grid-template-columns:subgrid;align-items:center;gap:var(--space-3);min-height:40px;padding:var(--space-1) 0;border-bottom:1px solid var(--line-soft);font-size:calc(14px * var(--text-scale))}
 .tl-hist .i{color:var(--text-dim);font-variant-numeric:tabular-nums}
@@ -1676,7 +1680,6 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .tl-moves .mcards{grid-template-columns:24px minmax(0,1fr) auto auto;column-gap:0}
 @supports (grid-template-columns:subgrid){
   .tl-moves .mcards .mc{grid-column:1 / -1;grid-template-columns:subgrid}
-  .compact-tiles .tl-moves .mcards .mc{grid-column:auto;grid-template-columns:18px minmax(0,1fr) auto auto}
 }
 .tl-moves .mc .pt{margin-right:8px}
 .tl-moves .hlv{font:600 11px/1 var(--font-body);color:var(--text-muted);white-space:nowrap}
@@ -2565,6 +2568,9 @@ canvas.co-dots{display:block;width:100%}
   .compact-tiles .tl-moves{min-height:0}
   .compact-tiles .tl-moves .mcards{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:58px;grid-gap:4px}
   .compact-tiles .tl-moves .me:only-child{grid-column:1 / -1}
+  /* Side by side only here: elsewhere a compact screen keeps the cards stacked full width (owner 2026-12-02: a
+     tall History panel made the fit compact on a 800 px phone and squeezed your card into the 24 px name column). */
+  .compact-tiles .tl-moves .mcards .mc{grid-column:auto}
   .compact-tiles .tl-moves .mc{grid-template-columns:18px minmax(0,1fr) auto auto;grid-column-gap:4px;padding:2px 4px}
   .compact-tiles .tl-moves .mc.multiword{grid-template-rows:minmax(0,1fr) 24px}
   .compact-tiles .tl-moves .mc.multiword>.w{grid-column:1 / -1;grid-row:1;margin-inline-start:0}
