@@ -667,7 +667,10 @@ export async function tilesGameScreen(root, id, archived = false) {
   // tabs (owner, 2026-09-25); over the board on a phone, beside it when wide (History until another is opened)
   let panel = null, histOf = null;   // histOf: the player whose History a score chip opened, or null for everyone's
   let msg = null;             // what just happened, for the message line: { html, err }
-  let scoreCount = null, cancelScoreFlight = null, flightEndedAt = 0;
+  let scoreCount = null, cancelScoreFlight = null, flightEndedAt = 0, turnCueAfterFlight = false, flightNext = false;
+  // Owner 2026-12-02: while a move's points still count up, the turn stays with its mover on screen (ring, dots, dock,
+  // turn sound); the next player's turn shows when the animation ends.
+  const turnOnScreen = () => scoreCount ? scoreCount.move.p : S.turn;
   const shuffleFlights = [];
   let settling = [];          // draft squares just placed by the player
   let returning = [];         // board tile positions waiting for the rack to repaint
@@ -729,7 +732,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     + (settings.tilesBonusMarks === 'symbols' ? ' symbols' : '');
   const waitingMove = () => linked && !host && !!party?.pending;
   // A seated guest can lay out and submit a word during a pause or reconnect.
-  const myTurn = () => !S.over && !S.vote && !thinking && !toast && !handOver && !cpu(S.turn) && shown === S.turn
+  const myTurn = () => !S.over && !S.vote && !thinking && !scoreCount && !toast && !handOver && !cpu(S.turn) && shown === S.turn
     && (linked && !host ? party?.seated && !waitingMove() && !ended && !startWaits() : netOk());
   // the others' turns count too: watching them is part of Tiles, so only 3 minutes without a tap stop the clock
   const trackPlayTime = () => playClock(app, game, () => !S.over, 180000);
@@ -872,10 +875,10 @@ export async function tilesGameScreen(root, id, archived = false) {
     const last = p => { const m = lastScoreMove(p), count = countOf(p); return m ? `<small class="delta">+${count ? count.now - count.from : m.kind === 'play' ? m.score : 0}</small>` : ''; };
     // A box per player: person/computer icon, name and score; the player to move ringed in the theme. With three players or more
     // the boxes scroll sideways, and the row follows the turn: the player to move slides to the front.
-    const chip = p => `<button type="button" class="ps pc${p}${!S.over && S.turn === p ? ' on' : ''}${isOut(p) ? ' out' : ''}" data-open="hist" data-who="${p}" aria-label="${esc(nameOf(S, p))}: ${S.scores[p]}">
+    const chip = p => `<button type="button" class="ps pc${p}${!S.over && turnOnScreen() === p ? ' on' : ''}${isOut(p) ? ' out' : ''}" data-open="hist" data-who="${p}" aria-label="${esc(nameOf(S, p))}: ${S.scores[p]}">
       <span class="ps-head"><span class="pb" aria-hidden="true">${iconOf(p)}</span><span class="nm">${esc(nameOf(S, p))}${linked && p === linkMe ? ` <small class="you">(${t('net.you')})</small>` : ''}</span></span>
       <span class="ps-scoreline"><span class="sc"><span class="total">${countOf(p)?.now ?? S.scores[p]}</span>${last(p)}${
-        thinking && S.turn === p ? `<span class="tl-dots" aria-label="${t('tiles.thinking')}"><i></i><i></i><i></i></span>` : ''}</span>
+        thinking && turnOnScreen() === p ? `<span class="tl-dots" aria-label="${t('tiles.thinking')}"><i></i><i></i><i></i></span>` : ''}</span>
         ${cpu(p) ? '' : `<span class="tm">${UI_ICONS.time}<span class="tm-value"></span></span>`}</span></button>`;
     const was = status.querySelector('.ps-row')?.scrollLeft ?? 0;
     status.innerHTML = `<div class="ps-row${np > 2 ? ' many' : ''}">${S.players.map((_, p) => chip(p)).join('')}</div>
@@ -1597,8 +1600,10 @@ export async function tilesGameScreen(root, id, archived = false) {
     const { move, to } = scoreCount;
     cancelScoreFlight();
     cancelScoreFlight = scoreCount = null;
+    if (!S.over && app.isConnected) { paintStatus(); paintDock(); }
     writeScore(move.p, to, move.score);
     followTurn();
+    if (turnCueAfterFlight) { turnCueAfterFlight = false; playCue('turn'); }
     if (endStepWaiting) {
       endStepWaiting = false;
       endStep = true;
@@ -1607,10 +1612,12 @@ export async function tilesGameScreen(root, id, archived = false) {
   }
   function scoreFlight(move, before, waitForTiles) {
     const p = move.p, from = before.scores[p];
-    const card = scoreCard(p);
-    if (!card) return;
-    const row = card.parentElement;
+    if (!scoreCard(p)) { if (turnCueAfterFlight) { turnCueAfterFlight = false; playCue('turn'); } return; }
     scoreCount = { move, from, now: from, to: S.scores[p] };
+    // next() already painted the new turn: show the mover's turn again until the count-up ends.
+    paintStatus();
+    paintDock();
+    const card = scoreCard(p), row = card.parentElement;
     writeScore(p, from, 0);
     // Keep the mover in view until the count-up ends, then follow the turn again.
     if (row.classList.contains('many')) {
@@ -1778,7 +1785,9 @@ export async function tilesGameScreen(root, id, archived = false) {
       else if (cue) playCue(cue);
       putSave(game);
       if (vetoed && !linked && !open && solo < 0) shown = -1;
+      flightNext = !!(animate && motion.offsetWidth && played);
       next(replaying);
+      flightNext = false;
     }
     if (animate && motion.offsetWidth) {
       if (played) {
@@ -1822,7 +1831,8 @@ export async function tilesGameScreen(root, id, archived = false) {
     if (netOk()) turnStartedAt ??= Date.now() - turnMs();
     if (!replaying && turnCuePending && netOk()) {
       turnCuePending = false;
-      if (!remote(p) && !cpu(p)) playCue('turn');
+      // The move that just ended may still count its points (scoreFlight starts right after next()).
+      if (!remote(p) && !cpu(p)) { if (flightNext) turnCueAfterFlight = true; else playCue('turn'); }
     }
     if (remote(p)) { shown = solo; thinking = true; paintAll(); return; }   // their move comes over the link
     if (cpu(p)) { shown = solo; thinking = true; paintAll(); think(); return; }

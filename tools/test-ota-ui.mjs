@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { VERSION } from '../app/js/version.js';
 import { getLang, setLang, languageName, LANG_NAMES } from '../app/js/i18n.js';
-import { checkStatus, defaults, failureKind, failureStatus, isNewShell, noticeKey, offers, selectFlow, sizeText, speedText, updateAgeAllows } from '../app/js/ota-logic.js';
+import { checkStatus, connectionNoticeDue, defaults, failureKind, failureStatus, isNewShell, noticeKey, offers, selectFlow, sizeText, speedText, updateAgeAllows } from '../app/js/ota-logic.js';
 
 const tests = [];
 const test = (name, run) => tests.push([name, run]);
@@ -185,7 +185,7 @@ test('a successful check with neither manifest available clears the blocked stat
   await game.ready();
   game.renderSettings();
   const label = game.get('[data-ota-check]');
-  assert.equal(label.textContent, 'Can’t reach the update server');
+  assert.equal(label.textContent, 'Couldn’t check for updates');
   const success = { lastAttemptAt: 20, lastSuccessAt: 20 };
   game.state.updateChecks = { failed: false, web: success, shell: success };
   await game.emit();
@@ -615,15 +615,29 @@ test('rollback takes priority and stays dismissed across replayed snapshots', as
   assert.equal(game.get('.ota-banner').dataset.notice, 'available');
 });
 
+test('a connection failure stays quiet until a week without a successful check, then at most weekly', async () => {
+  const week = 7 * 24 * 60 * 60 * 1000, now = Date.now();
+  assert.equal(connectionNoticeDue({ web: { lastSuccessAt: now - week + 60000 } }, { now }), false);
+  assert.equal(connectionNoticeDue({ web: { lastSuccessAt: now - week } }, { now }), true);
+  assert.equal(connectionNoticeDue({ web: { lastSuccessAt: now - 2 * week } }, { shownAt: now - 3 * 86400000, now }), false);
+  assert.equal(connectionNoticeDue({}, { firstSeenAt: now - 86400000, now }), false);
+  assert.equal(connectionNoticeDue({}, { firstSeenAt: now - week, now }), true);
+  const snapshot = { updateChecks: { noticePending: true, failed: true, web: { lastSuccessAt: now - 3600000 } } };
+  const game = await boot({ snapshot, overrides: { claimCheckNotice: () => ({ code: 'UNREACHABLE' }) } });
+  await game.ready();
+  assert.equal(game.calls('claimCheckNotice').length, 1);
+  assert.equal(game.get('.ota-banner'), null);
+});
+
 test('check failures are claimed once while visible and Retry checks again', async () => {
   const snapshot = { updateChecks: { noticePending: true, failed: true } };
-  const game = await boot({ snapshot, overrides: { claimCheckNotice: () => ({ code: 'TLS' }) } });
+  const game = await boot({ snapshot, saved: { 'lx.ota.firstSeenAt': '1' }, overrides: { claimCheckNotice: () => ({ code: 'TLS' }) } });
   await game.markReady();
   assert.equal(game.calls('claimCheckNotice').length, 0);
   await game.frame();
   await game.frame();
   assert.deepEqual(game.calls('claimCheckNotice'), [[{ token: base.token }]]);
-  assert.match(game.get('.ota-banner').textContent, /Sign in to public Wi-Fi or try mobile data/);
+  assert.match(game.get('.ota-banner').textContent, /No update check for a week.*works fine offline/s);
   game.click('.ota-banner [data-ota-action=check]');
   await game.emit();
   assert.equal(game.calls('claimCheckNotice').length, 1);

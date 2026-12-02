@@ -3,7 +3,7 @@ import { t, esc, dateTime, checkTime } from './i18n.js';
 import { settings, saveSettings } from './store.js';
 import { newer, WHATS_NEW_NOTICE_MS } from './whatsnew.js';
 import { CLOSE_ICON } from './close-icon.js';
-import { defaults, isNewShell, offers, selectFlow, failureStatus, noticeKey, sizeText, amountText, speedText, failureKind, checkStatus, apkDownloadNote } from './ota-logic.js';
+import { defaults, isNewShell, offers, selectFlow, failureStatus, noticeKey, sizeText, amountText, speedText, failureKind, checkStatus, apkDownloadNote, connectionNoticeDue } from './ota-logic.js';
 
 import { animateNotice } from './notice.js';
 
@@ -261,9 +261,18 @@ function mount(ota) {
       if (!failure?.message && !failure?.code) return;
       const kind = failureKind(failure.code, failure.message);
       if (kind === 'offline') return;
+      const manual = requestedAt && Date.now() - requestedAt < 120000;
+      const quiet = kind === 'blocked' && !manual;
+      if (quiet) {
+        if (!read('lx.ota.firstSeenAt')) write('lx.ota.firstSeenAt', String(Date.now()));
+        if (!connectionNoticeDue(state.updateChecks, {
+          shownAt: Number(read('lx.ota.connectionNoticeAt')) || 0, firstSeenAt: Number(read('lx.ota.firstSeenAt')) || 0,
+        })) return;
+        write('lx.ota.connectionNoticeAt', String(Date.now()));
+      }
       checkClaimed = true;
       write('lx.ota.checkClaimed', '1', true);
-      retryNotice = { type: 'retry', kind, version: VERSION };
+      retryNotice = { type: 'retry', kind, quiet, version: VERSION };
       paint();
     } catch { claimAttempted = false; }
     finally { claiming = false; }
@@ -401,8 +410,9 @@ function mount(ota) {
       note = t('ota.rollbackNote', { v: item.from });
       action = button('logs', t('ota.rollbackDetails'), 'primary');
     } else if (item.type === 'retry') {
-      label = t('ota.check.' + item.kind);
-      if (item.kind === 'blocked') note = t('ota.blockedHint');
+      label = t(item.quiet ? 'ota.connectionQuiet' : 'ota.check.' + item.kind);
+      if (item.quiet) note = t('ota.connectionQuietNote');
+      else if (item.kind === 'blocked') note = t('ota.blockedHint');
       action = button('check', t('ota.retry'), 'primary');
     } else if (item.type === 'stale') {
       label = t('ota.staleCheck');

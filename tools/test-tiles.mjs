@@ -1179,7 +1179,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       draft: [], stashedDraft: null, sel: -1, mode: 'play', picks: new Set(), levels: null, cursor: null, blankFor: -1, turnHints: ['remember hint'], redoStack: [],
       press: null, rackGap: -1, fresh: null, msg: null, tb: {}, n: 15, lang: 'en', settings: {}, dict: {}, histOf: null,
       motionOn: () => false, motion: { offsetWidth: 390, querySelectorAll: () => [] }, scoreFlights: [], shuffleFlights: [], incomingReveal: null,
-      finishScoreFlight() {},
+      finishScoreFlight() {}, scoreCount: null, flightNext: false, turnCueAfterFlight: false,
       scoreFlight: (move, before, waitForTiles) => ctx.scoreFlights.push({ p: move.p, score: move.score, waitForTiles }),
       landings: [],
       BLANK, STANDARD, wordsMade, LABEL: { d: 'l2', t: 'l3', D: 'w2', T: 'w3' }, sizeOf, premiums, centre: T.centre, valueOf: T.valueOf,

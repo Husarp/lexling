@@ -1,5 +1,12 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
 export const whatsnew = [
+  { version: '0.80.2', date: '2026-12-02', en: [
+    'Tiles: the turn passes to the next player only after the points finish counting up.',
+    'Update notices no longer pop up whenever you are offline: only after a week without a check, and at most once a week.',
+  ], pl: [
+    'Kafelki: tura przechodzi na kolejnego gracza dopiero, gdy skończą liczyć się punkty.',
+    'Powiadomienie o aktualizacjach nie wyskakuje już za każdym razem bez internetu: dopiero po tygodniu bez sprawdzenia i najwyżej raz w tygodniu.',
+  ] },
   { version: '0.80.1', date: '2026-12-02', en: [
     'Tiles: opening the move history no longer shrinks the screen or pushes the rack down, and your last move card is never squeezed into a narrow strip.',
   ], pl: [
@@ -17,19 +24,6 @@ export const whatsnew = [
     'Twoje gry: nowe karty gier we wszystkich grach, a Wznów reaguje od razu, gdy gra się wczytuje.',
     'Pola premiowe: 3S zawsze czerwone, 2S pomarańczowe, 2L jasnoniebieskie, 3L błękitne w każdym wyglądzie, równa intarsja i pełna siatka na filcu.',
     'Zanikanie także u góry przewijanych list, a Ustawienia otwierają się na wybranym stylu planszy i wyglądzie pól.',
-  ] },
-  { version: '0.79.0', date: '2026-12-02', en: [
-    'Tiles: board styles (oak, walnut, ebony, marble, felt) with a choice of bonus squares, and a smoother, faster board.',
-    'A new end of game: one summary of all moves, a clearer score chart, highlights drawn in tiles and a result card with artwork.',
-    'Games on several phones: joining by code works, every player has their own colour, reactions show who sent them, and a ticking thinking time.',
-    'Tap a placed tile to take it back, the computer waits for your points, a shuffle animation and bigger player cards.',
-    'Your name is asked once, statistics by language, clearer update settings, a new meaning window and many fixes.',
-  ], pl: [
-    'Kafelki: style planszy (dąb, orzech, heban, marmur, filc) z wyborem wyglądu pól premiowych oraz płynniejsza, szybsza plansza.',
-    'Nowy koniec gry: jedno podsumowanie ruchów, czytelniejszy wykres, najciekawsze słowa z płytek i karta wyniku z grafiką.',
-    'Gry na kilku telefonach: dołączanie kodem działa, każdy gracz ma swój kolor, reakcje pokazują, kto je wysłał, a czas namysłu tyka.',
-    'Stuknij położoną płytkę, by ją cofnąć, komputer czeka na Twoje punkty, animacja tasowania i większe karty graczy.',
-    'Imię ustawiasz raz, statystyki według języka, czytelniejsze ustawienia aktualizacji, nowe okno znaczenia i wiele poprawek.',
   ] },
 ];
 
