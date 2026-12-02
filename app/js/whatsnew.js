@@ -1,5 +1,10 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
 export const whatsnew = [
+  { version: '0.80.4', date: '2026-12-02', en: [
+    'Tiles: a tile you tap onto the board now flies there from the rack, like taking it back in reverse.',
+  ], pl: [
+    'Kafelki: płytka położona stuknięciem leci teraz na planszę ze stojaka, jak przy zdejmowaniu, tylko odwrotnie.',
+  ] },
   { version: '0.80.3', date: '2026-12-02', en: [
     'The update notice now shows only after two weeks without internet; going online starts the two weeks again.',
   ], pl: [
@@ -11,11 +16,6 @@ export const whatsnew = [
   ], pl: [
     'Kafelki: tura przechodzi na kolejnego gracza dopiero, gdy skończą liczyć się punkty.',
     'Powiadomienie o aktualizacjach nie wyskakuje już za każdym razem bez internetu: dopiero po dwóch tygodniach bez sieci.',
-  ] },
-  { version: '0.80.1', date: '2026-12-02', en: [
-    'Tiles: opening the move history no longer shrinks the screen or pushes the rack down, and your last move card is never squeezed into a narrow strip.',
-  ], pl: [
-    'Kafelki: otwarcie historii ruchów nie zmniejsza już ekranu ani nie spycha stojaka w dół, a karta Twojego ostatniego ruchu nie ściska się w wąski pasek.',
   ] },
 ];
 

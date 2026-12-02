@@ -2158,13 +2158,18 @@ export async function tilesGameScreen(root, id, archived = false) {
   }
 
   // ── placing: tap, drag, type ──
-  function placeAt(slot, r, c, typed = '') {
+  function placeAt(slot, r, c, typed = '', dragged = false) {
     if (!myTurn() || mode !== 'play' || !free(r, c)) return;
     if (draft[0]?.hint) draft = [];     // the hint's word makes way for the player's own
     const x = rackOf(shown)[slot];
+    // Owner 2026-12-02: a tapped or typed tile flies from the rack onto its square - taking it back, in reverse.
+    // A dragged tile is already under the finger and just settles.
+    const tile = !dragged && motionOn() && motion.offsetWidth ? rackEl.querySelector(`.rt[data-slot="${slot}"]`) : null;
+    const box = tile?.getBoundingClientRect();
+    if (box?.width) incoming = { tile, box, square: r * n + c };
     draft.push({ slot, r, c, ch: x === BLANK ? typed : x, blank: x === BLANK });
     placedOnce = true;
-    settling = [r * n + c];
+    settling = incoming ? [] : [r * n + c];
     sel = -1; msg = null;
     playCue('tile');
     follow(r, c, typed ? cursor : nextSquare(r, c));
@@ -2401,7 +2406,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     const target = swapTarget(p, sq);
     if (p.kind === 'rack') {
       if (target >= 0) return swapRackTile(target, p.slot, true);
-      if (sq && myTurn() && mode === 'play' && free(sq.r, sq.c)) return placeAt(p.slot, sq.r, sq.c);
+      if (sq && myTurn() && mode === 'play' && free(sq.r, sq.c)) return placeAt(p.slot, sq.r, sq.c, '', true);
       if (overRack(x, y, g.rack)) reorder(p.slot, gapAt(x, g.centres));
       return;
     }
