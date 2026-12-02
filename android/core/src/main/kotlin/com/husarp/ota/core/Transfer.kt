@@ -81,7 +81,7 @@ fun InputStream.readBytesLimited(limit: Int): ByteArray {
 
 class Installer(private val root: File, private val embedded: Manifest, private val transport: Transport,
                 private val log: EventLog, private val available: () -> Long = { root.usableSpace },
-                private val progress: (String) -> Unit = {}, private val transferProgress: (Long, Long, Long) -> Unit = { _, _, _ -> }, private val beforeDownload: () -> Unit = {}) {
+                private val progress: (String) -> Unit = {}, private val transferProgress: (Long, Long) -> Unit = { _, _ -> }, private val beforeDownload: () -> Unit = {}) {
     fun stage(m: Manifest, current: Manifest, currentOverlay: (String) -> File?, manifestUrl: String): File? {
         val totalSize = m.files.sumOf { it.size }
         if (available() < 2 * totalSize) { log.add("Decision: storage low; need ${2 * totalSize} bytes, skip and retry later"); return null }
@@ -95,6 +95,7 @@ class Installer(private val root: File, private val embedded: Manifest, private 
         val pool = Executors.newFixedThreadPool(4)
         val failure = AtomicReference<Exception?>()
         val networkBytes = AtomicLong()
+        val coveredBytes = AtomicLong()
         try {
             val tasks = m.files.mapIndexed { index, f -> pool.submit {
                 try {
@@ -103,11 +104,15 @@ class Installer(private val root: File, private val embedded: Manifest, private 
                         log.add("Overlay ${f.path}: unchanged from APK; serve embedded")
                     } else {
                         val destination = File(filesDir, f.path); destination.parentFile!!.mkdirs()
+                        val source = if (currentByPath[f.path]?.sha256 == f.sha256) currentOverlay(f.path) else null
                         if (destination.isFile && valid(destination, f)) {
+                            if (source == null) synchronized(this) {
+                                coveredBytes.addAndGet(f.size)
+                                transferProgress(coveredBytes.get(), networkBytes.get())
+                            }
                             log.add("Hash check ${f.path}: OK (verified staged file reused)")
                         } else {
                             destination.delete()
-                            val source = if (currentByPath[f.path]?.sha256 == f.sha256) currentOverlay(f.path) else null
                             if (f.size == 0L) {
                                 FileOutputStream(destination).use { it.fd.sync() }
                                 log.add("Overlay ${f.path}: create empty file, 0 network bytes")
@@ -116,7 +121,7 @@ class Installer(private val root: File, private val embedded: Manifest, private 
                                 log.add("Overlay ${f.path}: reuse current overlay, 0 network bytes")
                             } else {
                                 val url = URI(manifestUrl).resolve(f.asset).toString()
-                                download(url, destination, f, index + 1, m.files.size, networkBytes) { failure.get()?.let { throw it } }
+                                download(url, destination, f, index + 1, m.files.size, networkBytes, coveredBytes) { failure.get()?.let { throw it } }
                             }
                             val started = System.nanoTime()
                             if (!valid(destination, f)) throw IntegrityException("Hash/size mismatch: ${f.path}")
@@ -157,11 +162,11 @@ class Installer(private val root: File, private val embedded: Manifest, private 
         }
     }
     private fun valid(file: File, f: BundleFile) = file.length() == f.size && hash(file) == f.sha256
-    private fun download(url: String, target: File, f: BundleFile, index: Int, count: Int, networkBytes: AtomicLong, checkFailure: () -> Unit) {
+    private fun download(url: String, target: File, f: BundleFile, index: Int, count: Int, networkBytes: AtomicLong, coveredBytes: AtomicLong, checkFailure: () -> Unit) {
         val part = File(target.parentFile, target.name + ".part")
         if (part.length() > f.size) part.delete()
         var offset = if (part.isFile) part.length() else 0L
-        val started = System.nanoTime(); var received = 0L; var lastProgress = 0L
+        val started = System.nanoTime(); var received = 0L; var lastProgress = 0L; var lastDetail = 0L
         if (offset > 0) log.add("Resume ${f.path} at $offset/${f.size} bytes")
         if (offset != f.size || !part.exists()) {
             checkFailure(); synchronized(this) { beforeDownload() }
@@ -172,6 +177,7 @@ class Installer(private val root: File, private val embedded: Manifest, private 
                     if (offset > 0) log.add("Server ignored Range for ${f.path}; safely restart file")
                     offset = 0
                 } else throw IOException("Unexpected HTTP ${r.status}")
+                coveredBytes.addAndGet(offset)
                 FileOutputStream(part, offset > 0).use { out ->
                     val buffer = ByteArray(65536)
                     while (true) {
@@ -179,24 +185,30 @@ class Installer(private val root: File, private val embedded: Manifest, private 
                         val n = r.body.read(buffer); if (n < 0) break
                         if (offset + received + n > f.size) throw IntegrityException("Oversized file: ${f.path}")
                         out.write(buffer, 0, n); received += n
-                        networkBytes.addAndGet(n.toLong())
                         val elapsed = (System.nanoTime() - started) / 1_000_000
-                        if (elapsed - lastProgress >= 250) {
-                            synchronized(this) {
-                                transferProgress(offset + received, f.size, networkBytes.get())
-                                progress("File $index/$count ${f.path}: ${offset + received}/${f.size} bytes · ${"%.1f".format(received * 1000.0 / elapsed.coerceAtLeast(1) / 1024)} KB/s")
+                        synchronized(this) {
+                            networkBytes.addAndGet(n.toLong())
+                            coveredBytes.addAndGet(n.toLong())
+                            if (elapsed - lastProgress >= 100) {
+                                transferProgress(coveredBytes.get(), networkBytes.get())
+                                lastProgress = elapsed
                             }
-                            lastProgress = elapsed
+                            if (elapsed - lastDetail >= 250) {
+                                progress("File $index/$count ${f.path}: ${offset + received}/${f.size} bytes · ${"%.1f".format(received * 1000.0 / elapsed.coerceAtLeast(1) / 1024)} KB/s")
+                                lastDetail = elapsed
+                            }
                         }
                     }
                     out.fd.sync()
                 }
             }
+        } else {
+            coveredBytes.addAndGet(offset)
         }
         if (part.length() != f.size) throw IOException("Incomplete file ${f.path}: ${part.length()}/${f.size}; will resume")
         check(part.renameTo(target)) { "File rename failed" }
         val ms = (System.nanoTime() - started) / 1_000_000
         val detail = "File downloaded ${f.path}: $received bytes (file ${f.size}), ${"%.1f".format(received * 1000.0 / ms.coerceAtLeast(1) / 1024)} KB/s · $index/$count"
-        log.add(detail, ms); synchronized(this) { transferProgress(f.size, f.size, networkBytes.get()); progress(detail) }
+        log.add(detail, ms); synchronized(this) { transferProgress(coveredBytes.get(), networkBytes.get()); progress(detail) }
     }
 }

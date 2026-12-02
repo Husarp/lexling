@@ -32,7 +32,7 @@ function screen(draft = []) {
     myTurn: () => c.active && !c.pending, waitingMove: () => !!c.pending, rackOf: () => c.tiles,
     setOrder: (_, tiles) => { c.tiles = tiles; }, putSave: () => c.saved++,
     openPicker: i => { c.picker = i; }, peek: i => { c.peeked = i; },
-    lang: 'en', fresh: null, rackEl: { children: [] }, motion: { querySelectorAll: () => [] }, esc: s => s, valueOf: () => 1,
+    lang: 'en', fresh: null, shuffleFlights: [], rackEl: { children: [] }, motion: { querySelectorAll: () => [] }, esc: s => s, valueOf: () => 1,
     t: (key, vars) => key === 'tiles.locate' ? `Highlight ${vars.tile} on the board` : 'Blank',
     picks: new Set(), tb: { querySelector: selector => ({ animate: (_, options) => { c.located = [selector, options.duration]; } }) },
     inDraft: slot => c.draft.some(d => d.slot === slot),
@@ -42,7 +42,7 @@ function screen(draft = []) {
       && !c.draft.some((d, i) => i !== skip && d.r === r && d.c === col),
   };
   const release = source.slice(source.indexOf('  const release = (e, cancelled) => {'), source.indexOf("  play.addEventListener('pointerup'"));
-  runInNewContext(['placeAt', 'nextSquare', 'rackOrder', 'reorder', 'gapAt', 'moveDrag', 'stopDrag', 'returnSelectedDraft', 'tap', 'swapTarget', 'swapDraft', 'swapRackTile', 'drop', 'paintRack', 'locateTile'].map(fn).join('\n') + release + '\nthis.release = release;', c);
+  runInNewContext(['placeAt', 'nextSquare', 'rackOrder', 'reorder', 'gapAt', 'moveDrag', 'stopDrag', 'returnSelectedDraft', 'tap', 'swapTarget', 'swapDraft', 'swapRackTile', 'drop', 'cancelShuffle', 'paintRack', 'locateTile'].map(fn).join('\n') + release + '\nthis.release = release;', c);
   c.hover = (p, x, y) => { c.dragGeometry = null; c.press = p; c.moveDrag(x, y); };
   c.tapTile = (di, heldMs = 100, cancelled = false) => {
     c.press = { id: 1, kind: 'tile', di, at: 10, drag: false };
@@ -132,23 +132,15 @@ for (const kind of ['rack', 'tile']) {
   c.paintRack();
   check('the incoming tile now shadows its new slot', c.rackEl.innerHTML.includes('class="rt used shadow" data-slot="0"'), true);
   c.tapTile(0);
-  check('the first tap selects the draft tile', [c.sel, c.draft], [0, [tile(0, 'r', 7, 7), b]]);
-  c.tapTile(0);
-  check('a second tap returns the tile to its shadow', [c.sel, c.draft, c.returns, c.follows], [-1, [b], [[2], [0]], 1]);
+  // owner 2026-12-01: one tap on a tile put down this turn takes it back, it never selects it
+  check('one tap returns the tile to its shadow', [c.sel, c.draft, c.returns, c.follows], [-1, [b], [[2], [0]], 1]);
 }
 {
   const a = tile(0, 't', 7, 7), blank = tile(3, 'z', 7, 8, { blank: true }), c = screen([a, blank]);
   c.tapTile(0);
-  c.tapTile(1);
-  check('two draft taps swap squares and keep the chosen blank', [c.sel, c.draft, c.returns],
-    [-1, [{ ...a, c: 8 }, { ...blank, c: 7 }], []]);
-  c.tapTile(1);
-  c.tap({ kind: 'rack', slot: 2 });
-  check('tapping the rack returns the selected draft to its own slot', [c.sel, c.draft, c.returns],
-    [-1, [{ ...a, c: 8 }], [[3]]]);
+  check('a draft tap returns that tile only, never selects it', [c.sel, c.draft, c.returns], [-1, [blank], [[0]]]);
   c.tapTile(0);
-  c.tap({ kind: 'board', cell: { r: 7, c: 9 } });
-  check('tapping an empty square recalls the selected draft', [c.sel, c.draft, c.returns], [-1, [], [[3], [0]]]);
+  check('a tapped blank returns too', [c.sel, c.draft, c.returns], [-1, [], [[0], [3]]]);
 }
 {
   const a = tile(0, 't', 7, 7), c = screen([a]);
@@ -168,8 +160,7 @@ for (const kind of ['rack', 'tile']) {
   c.tapTile(0, 600);
   check('holding a blank opens the picker and preserves its letter', [c.picker, c.draft], [0, [blank, a]]);
   c.tapTile(0);
-  c.tapTile(0);
-  check('two short taps return a blank to the rack', c.draft, [a]);
+  check('one short tap returns a blank to the rack', c.draft, [a]);
 }
 {
   const a = tile(0, 't', 7, 7), b = tile(1, 'a', 7, 8, { hint: 'small' }), c = screen([a, b]);
@@ -236,7 +227,8 @@ for (const kind of ['rack', 'tile']) {
       const zoom = { z: 2, x: -0.3, y: -0.2 }, cursor = { r: 7, c: 9, down: false };
       Object.assign(c, { stashedDraft: null, blankFor: -1, levels: null, zoom: { ...zoom }, cursor, manualOverview: true,
         dock: {}, t, app: { isConnected: true }, turnHints: [], zoomOut() { c.zoom = { z: 1, x: 0, y: 0 }; },
-        panel: null, pickerOpen: () => false, wide: false, toast: false, paintOver() {}, refit() {}, canExchange: () => true,
+        panel: null, pickerOpen: () => false, wide: false, toast: false, refit() {}, canExchange: () => true,
+        over: { firstElementChild: null }, overlayPaints: 0, paintOver() { c.overlayPaints++; },
         act(action) { c.action = action; c.resetTurn(); } });
       runInNewContext([fn('paintDock'), fn('resetTurn'), tools, fn('onKey'), 'this.tools = TOOLS;'].join('\n'), c);
       c.tools[mode]();
@@ -259,8 +251,13 @@ for (const kind of ['rack', 'tile']) {
       check(`${lang} ${mode}: empty draft keeps the regular Cancel label`, c.dock.innerHTML.includes(t('tiles.cancel')), true);
       c.tools.cancel();
       Object.assign(c, { draft: copy(original), zoom: { ...zoom }, sel: 2 });
+      const overlayPaints = c.overlayPaints;
       c.tools.recall();
       check(`${lang} ${mode}: recall queues all tiles together and keeps the view`, [c.returns, c.draft, c.zoom, c.sel], [[[1, 3]], [], zoom, -1]);
+      check(`${lang} ${mode}: recall leaves the empty overlay alone`, c.overlayPaints, overlayPaints);
+      c.over.firstElementChild = {};
+      c.tools.recall();
+      check(`${lang} ${mode}: recall updates an open overlay`, c.overlayPaints, overlayPaints + 1);
     }
   }
 }
@@ -269,7 +266,7 @@ for (const kind of ['rack', 'tile']) {
   const c = { S: { board: 'test', lang: 'en', cells: Array(225).fill(null) },
     draft: [tile(0, 't', 7, 7)], sizeOf: () => 15, premiums: () => Array(225).fill(''), centre: () => 112,
     settings: {}, LABEL: {}, esc: s => s, valueOf: () => 1 };
-  const board = source.slice(source.indexOf('export function boardInner'), source.indexOf('\n}', source.indexOf('export function boardInner')) + 2).replace('export ', '');
+  const board = source.slice(source.indexOf('function boardMarks('), source.indexOf('const historyAction')).replace('export ', '');
   runInNewContext(board, c);
   const html = c.boardInner(c.S, { draft: c.draft, drop: 112, bad: true });
   check('occupied target face renders drop highlight even on an invalid move', /class="t new bad drop"/.test(html), true);

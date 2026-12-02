@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { plain, parseMeaning, lookupMeaning } from '../app/js/meaning.js';
+import { JSDOM } from 'jsdom';
+import { setLang } from '../app/js/i18n.js';
+import { plain, parseMeaning, lookupMeaning, meaningBody, meaningDefinitions } from '../app/js/meaning.js';
 let passed = 0;
 const check = (name, actual, expected) => { assert.deepEqual(actual, expected, name); passed++; };
 const pl = text => ({ parse: { wikitext: { '*': `== kot ({{język polski}}) ==\n{{znaczenia}}\n${text}\n{{odmiana}}\n: (1.1) ignored\n== cat ({{język angielski}}) ==\n{{znaczenia}}\n: (1.1) ignored` } } });
@@ -37,4 +39,19 @@ check('houses reads base', houseCalls, 2);
 check('missing fallback', (await lookupMeaning('missing-form', 'en', 'missing-base', async () => ({ status: 404 }))).meanings, []);
 await assert.rejects(lookupMeaning('network-error', 'en', undefined, async () => { throw new Error('offline'); })); passed++;
 await assert.rejects(lookupMeaning('http-error', 'en', undefined, async () => ({ ok: false, status: 503 }))); passed++;
+const { window } = new JSDOM();
+globalThis.document = window.document;
+const container = document.createElement('div');
+setLang('pl');
+container.innerHTML = meaningBody('z\u0307ółć', '<svg aria-hidden="true"></svg>');
+check('one tile per Polish letter, including decomposed input',
+  [...container.querySelectorAll('.def-tiles span')].map(tile => tile.textContent), ['Ż', 'Ó', 'Ł', 'Ć']);
+const search = container.querySelector('[data-meaning-search]');
+check('Polish search starts hidden with an accessible label',
+  [search.hidden, search.textContent, search.title, search.getAttribute('aria-label')], [true, '', 'Szukaj w sieci', 'Szukaj w sieci']);
+const result = container.querySelector('.def-result');
+result.innerHTML = meaningDefinitions({ base: 'test <b>', meanings: ['A <sample>.', 'Drugie znaczenie.'] });
+check('base and definitions display as text', [result.querySelector('p').textContent, [...result.querySelectorAll('li')].map(li => li.textContent)],
+  ['Forma słowa test <b>', ['A <sample>.', 'Drugie znaczenie.']]);
+window.close();
 console.log(`Meaning: ${passed} checks passed`);

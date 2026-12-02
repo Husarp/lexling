@@ -20,7 +20,7 @@ class Element {
     this.style = { setProperty(k, v) { this[k] = v; } };
     this.firstElementChild = this;
   }
-  set innerHTML(html) { this.html = html; this.buttons = [...html.matchAll(/<button\b([^>]*)>/g)].map(m => new Element(m[1])); this.inputs = [...html.matchAll(/<input\b([^>]*)>/g)].map(m => new Element(m[1])); }
+  set innerHTML(html) { this.html = html; this.buttons = [...html.matchAll(/<button\b([^>]*)>/g)].map(m => new Element(m[1])); this.inputs = [...html.matchAll(/<(?:input|select)\b([^>]*)>/g)].map(m => new Element(m[1])); }
   get innerHTML() { return this.html; }
   matches(selector) {
     if (selector.startsWith('.')) return this.classList.contains(selector.slice(1));
@@ -30,7 +30,16 @@ class Element {
   }
   closest(selector) { return this.matches(selector) ? this : null; }
   querySelectorAll(selector) { return [...(this.buttons || []), ...(this.inputs || [])].filter(b => selector.split(',').some(s => b.matches(s.trim()))); }
-  querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
+  querySelector(selector) {
+    if (selector === '#board-bonus-look') {
+      const match = this.html?.match(/<div([^>]*id="board-bonus-look"[^>]*)>([\s\S]*?)<\/div>/);
+      if (!match) return null;
+      const group = new Element(match[1]);
+      group.innerHTML = match[2];
+      return group;
+    }
+    return this.querySelectorAll(selector)[0] ?? null;
+  }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
   fire(target = this, type = 'click') { for (const fn of this.listeners[type] ?? []) fn({ target }); }
@@ -112,9 +121,15 @@ for (const lang of ['en', 'pl']) {
   const root = new Element();
   let refreshes = 0;
   await settingsScreen(root, null, () => { refreshes++; });
-  check(`${lang}: Tiles controls are grouped in Games`, root.innerHTML.split('data-section="games"')[1].split('</details>')[0].includes('data-k="tilesUnder"'), true);
+  check(`${lang}: Tiles controls are grouped in Tiles`, root.innerHTML.split('data-section="tiles"')[1].split('</details>')[0].includes('data-k="tilesUnder"'), true);
+  const general = 'data-section="general"';
+  check(`${lang}: remember toggle is in General`, root.innerHTML.split(general)[1].split('</details>')[0].includes('data-toggle="rememberSetup"'), true);
+  // owner 2026-12-02: What's new right after the Updates section
+  const markup = root.innerHTML, updatesAt = markup.indexOf('data-section="updates"'), newsAt = markup.indexOf('href="#/whatsnew"');
+  check(`${lang}: What's new comes after Updates`, updatesAt >= 0 && newsAt > updatesAt, true);
+  check(`${lang}: Tiles heading is translated`, root.innerHTML.split('data-section="tiles"')[1].split('</summary>')[0].includes(t('mode.tiles')), true);
   for (const key of ['tiles.under', 'tiles.underHelp', 'tiles.under.rating', 'tiles.under.rarity', 'tiles.under.both', 'set.rareTiers', 'set.rareTiersHelp', 'set.rareReset', 'tiles.rare.tier.purple', 'tiles.rare.tier.gold', 'tiles.rare.tier.blue']) check(`${lang}: ${key} is translated`, t(key) !== key, true);
-  for (const key of ['general', 'games', 'display', 'time', 'online', 'about']) {
+  for (const key of ['general', 'display', 'time', 'online', 'about']) {
     check(`${lang}: ${key} category has a translated heading`, t('set.section.' + key) !== 'set.section.' + key && root.innerHTML.includes(t('set.section.' + key)), true);
   }
   const theme = settings.theme;

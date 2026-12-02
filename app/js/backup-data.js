@@ -1,3 +1,5 @@
+import { boardBonusPreference, boardMaterialPreference } from './board-material.js';
+
 export const BACKUP_SECTIONS = ['stats', 'achievements', 'games', 'collection', 'settings'];
 const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -16,9 +18,9 @@ const switches = ['langChosen', 'sound', 'fuzzy', 'vibration', 'phoneKb', 'lette
   'tilesLast', 'tilesRate', 'tilesReactions', 'tiles3d', 'rememberSetup', 'btRemind', 'updateCheck',
   'waitForUpdates', 'showClock', 'playRemind'];
 const choices = {
-  lang: ['en', 'pl'], theme: ['light', 'dark', 'system'], tilesBonus: [true, false, 'text'],
+  lang: ['en', 'pl'], theme: ['light', 'dark', 'system'],
   tilesBoardStyle: ['classic', 'muted'], tilesBonusMarks: ['letters', 'symbols'],
-  tilesFrame: ['plain', 'wood', 'carved'], tilesUnder: ['rating', 'rarity', 'both'],
+  tilesUnder: ['rating', 'rarity', 'both'],
 };
 const appearanceKeys = ['palette', 'accent', 'tilesTile'];
 
@@ -29,6 +31,10 @@ export function backupPreferences(source, edited = false) {
   if (!object(source)) return prefs;
   for (const key of switches) if (typeof source[key] === 'boolean') prefs[key] = source[key];
   for (const key of Object.keys(choices)) if (choices[key].includes(source[key])) prefs[key] = source[key];
+  const bonusLook = boardBonusPreference(source.tilesBonusLook, source.tilesBonus);
+  if (bonusLook !== undefined) prefs.tilesBonusLook = bonusLook;
+  const material = boardMaterialPreference(source.tilesBoardMaterial, source.tilesFrame);
+  if (material !== undefined) prefs.tilesBoardMaterial = material;
   for (const key of appearanceKeys) if (typeof source[key] === 'string' && /^[a-z]{1,24}$/.test(source[key])) prefs[key] = source[key];
   for (const key of ['buttonSize', 'textSize']) {
     if ((typeof source[key] === 'string' || typeof source[key] === 'number') && /^\d{2,3}$/.test(source[key])) prefs[key] = String(source[key]);

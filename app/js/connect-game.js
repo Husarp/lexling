@@ -5,7 +5,7 @@ import { counts, getSave, getFinished, putSave, recordMove, noteMove, recordConn
 import { loadWords } from './engine.js';
 import { WORD_MIN, cellsOf, visible, isDone, nextHint, judge } from './connect.js';
 import { isLetterKey } from './letters.js';
-import { topbar, menuLink, backToResults, keepButton, wireKeep, resultHref, saveExitButton, outcome, gearButton, wireGear, wordLink, gameTitle, flashTap } from './ui.js';
+import { topbar, menuLink, backToResults, keepButton, wireKeep, resultHref, practiceBadge, saveExitButton, outcome, gearButton, wireGear, wordLink, gameTitle, flashTap } from './ui.js';
 import { fitAll } from './fit.js';
 import { playCue } from './sound.js';
 import { bump, recordAchievementEnd, recordConnectBonus } from './achievements.js';
@@ -64,7 +64,7 @@ export async function connectGameScreen(root, id, archived = false) {
   }
 
   root.innerHTML = `<div class="app" data-screen="connect">
-  ${topbar({ left: archived ? backToResults() : '', gameMenu: !archived, right: gameTitle(game, archived) })}
+  ${archived ? topbar({ left: backToResults(), right: gameTitle(game, true) }) : ''}
   <main class="main"></main>
 </div>`;
   const app = root.firstElementChild, main = app.querySelector('main');
@@ -112,7 +112,7 @@ export async function connectGameScreen(root, id, archived = false) {
       + stat(t('cn.letters'), n, false)
       + stat(t('cn.level'), t('diff.' + (game.diffRandom ? 'random' : game.diff)))
       + stat(t('game.language'), languageName(game.lang))
-      + `<div class="status-actions">${saveExitButton('connect')}${gearButton('gs-inrow')}</div>`;
+      + `<div class="status-actions">${saveExitButton('connect')}${practiceBadge(game)}${gearButton('gs-inrow')}</div>`;
   }
 
   // ── the slot between the board and the circle: the word while dragging, the answer after ──
@@ -288,8 +288,6 @@ export async function connectGameScreen(root, id, archived = false) {
     game.hints++;
     putSave(game);   // counts() marks practice from the revealed letter and flags any existing record
     noteMove(game, connectRecord());
-    const title = app.querySelector('.topbar .side.end');
-    if (title) title.innerHTML = gameTitle(game);
     const warning = $('.practice-hint');
     if (warning) warning.hidden = true;
     flashTap($('.hint-btn'));

@@ -38,10 +38,10 @@ export const UI_ICONS = {
 
 // Shared seat symbols keep setup and play consistent (owner, 2026-11-20).
 const playerSvg = paths => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
-export function playerIcon(S, p, localSeat = -1) {
+export function playerIcon(S, p) {
   if (S.players[p].cpu) return botLevelIcon(S.players[p].cpu);
-  const local = p === (localSeat < 0 ? S.players.findIndex(x => !x.cpu) : localSeat);
-  return `<span class="player-star${local ? '' : ' neutral'}" aria-hidden="true"></span>`;
+  // Owner 2026-12-01: every phone uses the same star colour for a seat.
+  return `<span class="player-star pc${p}" aria-hidden="true"></span>`;
 }
 export const TILE_SETUP_ICONS = {
   dice: playerSvg('<rect x="3" y="3" width="18" height="18" rx="3"></rect><path d="M7 7h.01M17 7h.01M12 12h.01M7 17h.01M17 17h.01"></path>'),
@@ -134,7 +134,8 @@ function openExternal(url) {
 }
 const BOOK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>';
 // a button under a word ("What it means ↗"), or the word itself as a link (dotted underline) in a list
-export const meaningButton = (word, lang) => `<button type="button" class="btn btn-ghost mean" data-mean="${esc(word)}" data-lang="${lang}">${BOOK}${t('meaning')} <span class="arrow">↗</span></button>`;
+export const meaningButton = (word, lang, { local = false } = {}) => `<button type="button" class="btn btn-ghost mean" ${local
+  ? `data-definition="${esc(word)}"` : `data-mean="${esc(word)}" data-lang="${lang}"`}>${BOOK}${t('meaning')}${local ? '' : ' <span class="arrow">↗</span>'}</button>`;
 export const wordLink = (word, lang, text = word) => `<button type="button" class="mw" data-mean="${esc(word)}" data-lang="${lang}" title="${t('meaning')}">${esc(text)}</button>`;
 // Buttons that place letters or commit Tiles turns have their own feedback (owner, 2026-11-26).
 document.addEventListener('click', e => {
@@ -343,14 +344,35 @@ export const GLYPH = {
 };
 export const modeTag = mode => `<span class="mode-tag">${GLYPH[mode]}${t('mode.' + mode)}</span>`;
 
-// How a game ended, first thing on its end screen and the same in every mode (design v2:
-// handoff-letters/game-letters-end.html, game-guess-end.html): a banner in the success or error colour
-// saying only what happened, with the guess count on the right.
-// The ✓ / ✕ are drawn, not typed: the display font has neither sign, and the fallback font's glyph sat
-// off-centre in the circle (owner, 2026-09-25).
-const MARK = { won: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', lost: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>' };
-export const outcome = (won, what, count, unit) => `<div class="outcome ${won ? 'won' : 'lost'}" role="status"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${
-  MARK[won ? 'won' : 'lost']}</svg></span><span class="what">${what}</span><span class="count">${count}<small>${unit}</small></span></div>`;
+// Owner 2026-12-02: board-square pattern with one ringed mark on the left (1C).
+const RESULT_MARK = { won: 'm3.5 8 3 3 6-6.5', lost: 'm4.5 4.5 7 7m0-7-7 7', draw: 'M4.5 6h7m-7 4h7' };
+export function resultBanner(tone, what, count, unit, { winner, note } = {}) {
+  const named = winner != null;
+  return `<div class="outcome ${tone}${named ? ` named pc${winner}` : ''}" role="status">
+    <svg class="outcome-pattern" aria-hidden="true" focusable="false">
+      <defs><pattern id="outcome-squares" width="23" height="23" patternUnits="userSpaceOnUse" patternTransform="rotate(-16)">
+        <rect x="1" y="1" width="19" height="19" rx="4" fill="currentColor" fill-opacity=".08" stroke="currentColor" stroke-opacity=".38"/>
+        <path d="M5 5h9" stroke="currentColor" stroke-opacity=".26" stroke-linecap="round"/>
+      </pattern></defs>
+      <rect width="100%" height="100%" fill="url(#outcome-squares)"/>
+    </svg>
+    <span class="mark" aria-hidden="true">
+      <svg viewBox="16 13 78 78" focusable="false">
+        <circle cx="55" cy="52" r="37" fill="currentColor" opacity=".14"/>
+        <circle class="outcome-ring" cx="55" cy="52" r="32" stroke="currentColor" stroke-opacity=".75" stroke-width="1.5"/>
+        <circle cx="55" cy="52" r="26" fill="currentColor" opacity=".13"/>
+        <path d="M36 36a25 25 0 0 1 31-7" fill="none" stroke="currentColor" stroke-opacity=".65" stroke-width="1.5" stroke-linecap="round"/>
+        <path d="M83 21q1 5 6 6-5 1-6 6-1-5-6-6 5-1 6-6Z" fill="currentColor"/>
+        <circle cx="21" cy="67" r="2.5" fill="currentColor" opacity=".7"/>
+        ${named ? '' : `<path d="${RESULT_MARK[tone]}" transform="translate(31 28) scale(3)" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>`}
+      </svg>
+      ${named ? `<span class="player-star pc${winner}"></span>` : ''}
+    </span>
+    <span class="outcome-label"><span class="what">${what}</span>${note ? `<small>${note}</small>` : ''}</span>
+    ${count == null ? '' : `<span class="count">${count}<small>${unit}</small></span>`}
+  </div>`;
+}
+export const outcome = (won, what, count, unit) => resultBanner(won ? 'won' : 'lost', what, count, unit);
 
 // Letters feedback (letters.js) -> the tile classes: hit = right place, near = elsewhere, miss = not in it.
 export const TILE = { green: 'hit', yellow: 'near', grey: 'miss' };

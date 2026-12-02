@@ -71,14 +71,20 @@ try {
   };
   check(cardScore('them'), ['empty 5', '5'], 'opponent single-word card shows inline points and the move total');
   check(cardScore('me'), ['example 5', '5'], 'own single-word card shows inline points and the move total');
-  const variants = elements => [...elements].map(el => el.classList.contains('neutral'));
-  check(variants(root.querySelectorAll('.pb .player-star')), [false, true], 'scoreboard distinguishes the two humans');
-  check(variants(root.querySelectorAll('.mcards .player-star')), [false, true], 'move cards distinguish the two humans');
+  const variants = elements => [...elements].map(el => el.classList[1]);
+  check(variants(root.querySelectorAll('.pb .player-star')), ['pc0', 'pc1'], 'scoreboard uses both seat colours');
+  check(variants(root.querySelectorAll('.mcards .player-star')), ['pc0', 'pc1'], 'move cards use the same seat colours');
   root.querySelector('.ps[data-who="0"]').click();
-  check(variants(root.querySelectorAll('.tl-hist .player-star')), [false], 'the History filter retains the local star');
-  const seats = { players: [{ cpu: 'medium' }, {}, {}] };
-  check([0, 1, 2].map(p => playerIcon(seats, p).includes(' neutral')), [false, false, true], 'the first human follows the accent');
-  check([1, 2].map(p => playerIcon(seats, p, 2).includes(' neutral')), [true, false], 'the linked seat follows the accent');
+  check(variants(root.querySelectorAll('.tl-hist .player-star')), ['pc0'], 'the History filter retains the seat colour');
+  const tenPlayers = { players: Array.from({ length: 10 }, () => ({})) };
+  const css = await readFile(new URL('../app/css/app.css', import.meta.url), 'utf8');
+  const container = document.createElement('div');
+  container.innerHTML = tenPlayers.players.map((_, p) => playerIcon(tenPlayers, p)).join('');
+  check(variants(container.children), tenPlayers.players.map((_, p) => 'pc' + p), 'Big board uses all ten seat classes');
+  const images = [...css.matchAll(/\.player-star\.pc\d+\{--player-star:url\("([^"]+)"\)/g)].map(([, image]) => image);
+  check(new Set(images).size, 10, 'all ten seats have distinct star images');
+  const cpu = { players: [{ cpu: 'medium' }] };
+  check(playerIcon(cpu, 0).includes('bot-level-icon'), true, 'computers keep their level icons');
   root.querySelector('.ps[data-who="0"]').click();
   const word = w => root.querySelector(`[data-definition="${w}"]`);
   const dialogs = () => [...document.querySelectorAll('dialog[open]')];
@@ -91,8 +97,10 @@ try {
   check([dialogs().length, dialogs()[0] === dlg, requests.length], [1, true, 1], 'additional taps are ignored while the request is pending');
   requests[0]({ ok: true, json: async () => ({ en: [{ definitions: [{ definition: 'A sample.' }] }] }) });
   await settle();
-  check([dlg.querySelector('.def-loading'), dlg.querySelector('.word-meaning').textContent], [null, 'A sample.'],
-    'the same popup shows the result without a credit line');
+  check([dlg.querySelector('.def-loading'), dlg.querySelector('li').textContent, dlg.querySelector('[data-meaning-search]').hidden],
+    [null, 'A sample.', true], 'the same popup shows the definition without a search button');
+  check([dlg.getAttribute('aria-label'), dlg.querySelector('.def-tiles').textContent], ['Meaning', 'EXAMPLE'],
+    'a found definition stays under the tiled word');
   dlg.querySelector('.gs-close').click();
 
   word('example').click();
@@ -107,8 +115,8 @@ try {
   const opened = [];
   window.open = (...args) => opened.push(args);
   const search = () => dialogs()[0].querySelector('[data-meaning-search]');
-  check([dialogs()[0].querySelector('.word-meaning p').textContent, search().textContent, search().hidden],
-    ['No meaning found for empty', 'Look it up', false], 'the empty result replaces loading with a search button');
+  check([dialogs()[0].querySelector('.word-meaning p').textContent, search().textContent, search().getAttribute('aria-label'), search().title, search().hidden],
+    ['No meaning found in the dictionary', '', 'Search the web', 'Search the web', false], 'the empty result replaces loading with a search button');
   check(opened.length, 0, 'an empty result does not open the browser');
   search().click();
   check(opened.pop(), ['https://www.google.com/search?q=define+empty', '_blank', 'noopener'], 'the English search opens in a browser tab');
@@ -125,7 +133,7 @@ try {
     ['Brak połączenia z internetem', true, 2], 'the offline message appears without a lookup or search button');
   delete navigator.onLine;
   window.dispatchEvent(new window.Event('online'));
-  check([search().textContent, search().hidden], ['Sprawdź, co to znaczy', false], 'reconnecting reveals the Polish search button');
+  check([search().getAttribute('aria-label'), search().hidden], ['Szukaj w sieci', false], 'reconnecting reveals the Polish search button');
   window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
     Plugins: { AppUpdate: { openUrl: async args => opened.push(args) } } };
   search().click();
@@ -143,6 +151,18 @@ try {
   search().click();
   check(opened.pop(), plUrl, 'Windows sends the search URL to the default-browser bridge');
   delete window.pywebview;
+  dialogs()[0].querySelector('.gs-close').click();
+  root.querySelector('[data-open=check]').click();
+  const checker = root.querySelector('.tl-check');
+  checker.querySelector('input').value = 'żółć';
+  checker.querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  checker.querySelector('.mean-slot button').click();
+  await settle();
+  requests[3]({ status: 404 });
+  await settle();
+  check([dialogs()[0].getAttribute('aria-label'), dialogs()[0].querySelector('.def-tiles').textContent,
+    dialogs()[0].querySelector('.def-result').textContent, opened.length],
+    ['Znaczenie', 'ŻÓŁĆ', 'Brak znaczenia w słowniku', 0], 'Check Word opens the same meaning window without navigating away');
   setLang('en');
 
   await start({ ...state, moves: [{ kind: 'play', p: 1, bingo: true, score: 79,
@@ -215,12 +235,39 @@ try {
 
   const replayState = apply({ ...state, racks: [[...'catsren'], state.racks[1]] },
     { type: 'place', placed: [{ r: 7, c: 7, ch: 'a' }, { r: 7, c: 8, ch: 't' }] }, () => true);
+  const interval = globalThis.setInterval, timeout = globalThis.setTimeout, now = Date.now;
+  let clock;
+  try {
+    globalThis.setTimeout = (fn, delay, ...args) => delay === 60 ? undefined : timeout(fn, delay, ...args);
+    globalThis.setInterval = (fn, delay, ...args) => {
+      if (delay === 1000) clock ??= fn;
+      return interval(fn, delay, ...args);
+    };
+    const begun = now();
+    Date.now = () => begun;
+    await start(newGame({ lang: 'en', players: [{ name: 'Ola' }, { name: 'Ada' }, { name: 'Bot', cpu: 'medium' }],
+      first: 2, seed: 1, rules: { open: true, rating: false } }));
+    const botTimer = root.querySelector('.mc-thinking [role=timer]');
+    check(botTimer.textContent, '0:00', 'a computer turn starts at zero');
+    Date.now = () => begun + 61001;
+    clock();
+    check([root.querySelector('.mc-thinking [role=timer]') === botTimer, botTimer.textContent], [true, '1:01'],
+      'the computer timer uses elapsed turn time and updates in place');
+  } finally {
+    globalThis.setInterval = interval;
+    globalThis.setTimeout = timeout;
+    Date.now = now;
+  }
+
+  cleanup();
+  cleanup = null;
   const done = save({ mode: 'tiles', lang: 'en', state: apply(replayState, { type: 'end' }) });
   recordTilesEnd(done);
   location.hash = '#/result/' + done.id;
   const animations = [];
   window.HTMLElement.prototype.animate = function (frames, timing) { animations.push([+this.dataset.i, timing.delay]); };
   cleanup = await tilesGameScreen(root, done.id, true);
+  check(variants(root.querySelectorAll('.tl-fs .player-star')), ['pc0', 'pc1'], 'the two-player result uses the same seat colours');
   const step = key => root.querySelector(`[data-step=${key}]`).click();
   const replayTiles = () => root.querySelectorAll('.tl-final .tb .t').length;
   root.querySelector('[data-replay]').click();

@@ -47,6 +47,29 @@ test('binary round trip preserves all five sections and Unicode', async () => {
   assert.deepEqual(checkedBackup(await readBackupFile(file)), local);
 });
 
+test('bonus appearance exports, validates and restores all six choices', async () => {
+  for (const tilesBonusLook of ['auto', 'inlaid', 'outlined', 'engraved', 'tinted', 'grey']) {
+    const data = { settings: { tilesBonusLook, tilesCb: true } };
+    const file = await makeBackupFile(data);
+    const incoming = checkedBackup(await readBackupFile(file));
+    assert.deepEqual(incoming, data);
+    assert.deepEqual(restoreBackupSections(local, incoming, 'merge').settings, { ...local.settings, ...data.settings });
+  }
+  assert.deepEqual(checkedBackup({ data: { settings: { tilesBonusLook: 'unknown' } }, edited: true }), {});
+});
+
+test('old bonus settings migrate on authenticated and edited backup import', async () => {
+  for (const [tilesBonus, tilesBonusLook] of [[false, 'grey'], ['text', 'engraved'], [true, 'auto']]) {
+    const data = { settings: { tilesBonus } };
+    const file = await makeBackupFile(data);
+    const expected = { settings: { tilesBonusLook } };
+    assert.deepEqual(checkedBackup(await readBackupFile(file)), expected);
+    assert.deepEqual(checkedBackup({ data, edited: true }), expected);
+  }
+  assert.deepEqual(checkedBackup({ data: { settings: { tilesBonus: false, tilesBonusLook: 'inlaid' } }, edited: true }),
+    { settings: { tilesBonusLook: 'inlaid' } });
+});
+
 test('unchanged JSON re-saved with different layout and key order retains its HMAC', async () => {
   const file = await makeBackupFile(local);
   const savedAgain = rewrite(file, plain => {

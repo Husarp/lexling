@@ -2,7 +2,7 @@
 import { t, plural, esc, num, clock, languageName } from './i18n.js';
 import { counts, markPractice, settings, getSave, getFinished, putSave, recordGuess, recordEnd, noteMove, bestGuessWin, playClock } from './store.js';
 import { load, resolve, suggest, rankAll, pct, hint, HINT_FLOOR } from './engine.js';
-import { UI_ICONS, topbar, menuLink, backToResults, keepButton, wireKeep, resultHref, fillColor, saveExitButton, outcome, gearButton, wireGear, meaningButton, wordLink, gameTitle, flashTap, openDialog } from './ui.js';
+import { UI_ICONS, topbar, menuLink, backToResults, keepButton, wireKeep, resultHref, practiceBadge, fillColor, saveExitButton, outcome, gearButton, wireGear, meaningButton, wordLink, gameTitle, flashTap, openDialog } from './ui.js';
 import { fitAll } from './fit.js';
 import { playCue } from './sound.js';
 import { bump, recordAchievementEnd } from './achievements.js';
@@ -18,7 +18,7 @@ export async function gameScreen(root, id, archived = false) {
   const rank = m && rankAll(m, secretIdx);
 
   root.innerHTML = `<div class="app" data-screen="game">
-  ${topbar({ left: archived ? backToResults() : '', gameMenu: !archived, right: gameTitle(game, archived) })}
+  ${archived ? topbar({ left: backToResults(), right: gameTitle(game, true) }) : ''}
   <main class="main">
     <div class="status"></div>
     <div id="entry"></div>
@@ -38,7 +38,7 @@ export async function gameScreen(root, id, archived = false) {
       + stat(t('game.category'), game.friend ? '—' : t('cat.' + game.cat))
       + stat(t('game.language'), languageName(game.lang))
       + (playing()
-        ? `<div class="status-actions">${saveExitButton('guess')}${gearButton('gs-inrow')}</div>`
+        ? `<div class="status-actions">${saveExitButton('guess')}${practiceBadge(game)}${gearButton('gs-inrow')}</div>`
         : stat(t('game.time'), clock(game.timeMs), false));
   }
 
@@ -148,7 +148,6 @@ export async function gameScreen(root, id, archived = false) {
   function giveHint(found) {
     const word = m.words[found.idx];
     markPractice(game);
-    $('.topbar .side.end').innerHTML = gameTitle(game);
     game.guesses.push({ w: word, typed: '', rank: found.rank, pct: pct(found.rank, m.count), hint: true });
     noteMove(game, { h: game.guesses.filter(x => x.hint).length });
     putSave(game);

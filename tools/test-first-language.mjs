@@ -8,10 +8,13 @@ for (const key of ['window', 'document', 'navigator', 'localStorage']) {
 Object.defineProperty(navigator, 'language', { value: 'pl-PL' });
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
-window.HTMLDialogElement.prototype.close = function () { this.open = false; };
+window.HTMLDialogElement.prototype.close = function () {
+  this.open = false;
+  window.queueMicrotask(() => this.dispatchEvent(new window.Event('close')));
+};
 
 const { settings } = await import('../app/js/store.js');
-const { chooseFirstLanguage } = await import('../app/js/screens.js');
+const { chooseFirstLanguage, chooseFirstName } = await import('../app/js/screens.js');
 const { getLang } = await import('../app/js/i18n.js');
 
 assert.equal(settings.lang, 'pl');
@@ -19,6 +22,8 @@ assert.equal(settings.langChosen, false);
 let refreshes = 0;
 chooseFirstLanguage(() => { refreshes++; });
 const dialog = document.querySelector('dialog[open]');
+chooseFirstName();
+assert.equal(document.querySelectorAll('dialog[open]').length, 1);
 assert.deepEqual([...dialog.querySelectorAll('h2 span')].map(span => span.textContent),
   ['Choose your language', 'Wybierz język']);
 assert.deepEqual([...dialog.querySelectorAll('button')].map(button => button.textContent), ['Polski', 'English']);
@@ -33,6 +38,11 @@ assert.equal(getLang(), 'en');
 assert.equal(document.documentElement.lang, 'en');
 assert.equal(document.querySelector('dialog'), null);
 assert.equal(settings.langChosen, true);
+
+await Promise.resolve();
+const nameDialog = document.querySelector('dialog.first-name[open]');
+assert.equal(nameDialog.querySelector('h2').textContent, 'Your name');
+nameDialog.querySelector('[data-skip]').click();
 
 chooseFirstLanguage(() => assert.fail('Already chosen'));
 assert.equal(document.querySelector('dialog'), null);
@@ -50,4 +60,4 @@ const { settings: unchosen } = await import('../app/js/store.js?unchosen');
 assert.equal(unchosen.langChosen, false);
 
 window.close();
-console.log('First-start prompt, choice persistence, and legacy language passed');
+console.log('First language: 5 scenarios passed (prompt, name sequencing, persistence, legacy, explicitly unchosen)');

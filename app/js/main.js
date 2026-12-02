@@ -3,14 +3,14 @@ import { setLang } from './i18n.js';
 import { applyTheme, applyButtonSize, applyTextSize, applyLettersContrast } from './ui.js';
 import { fitAll, watchResize } from './fit.js';
 import { watchScrollFades } from './scroll-fades.js';
-import { menu, chooseFirstLanguage, games, lastGamesScreen, newGameScreen, lettersNewScreen, connectNewScreen, tilesNewScreen, tilesJoinScreen, tilesOnlineScreen, statsScreen, achievementsScreen, whatsnewScreen, settingsScreen, collectionScreen } from './screens.js';
+import { menu, chooseFirstLanguage, chooseFirstName, games, lastGamesScreen, newGameScreen, lettersNewScreen, connectNewScreen, tilesNewScreen, tilesJoinScreen, tilesOnlineScreen, statsScreen, achievementsScreen, whatsnewScreen, settingsScreen, collectionScreen } from './screens.js';
 import { gameScreen } from './game.js';
 import { lettersGameScreen } from './letters-game.js';
 import { connectGameScreen } from './connect-game.js';
 import { tilesGameScreen, applyTileLook } from './tiles-game.js';
 import { VERSION } from './version.js';
 import { checkUpdate, cleanUpdate } from './update.js';
-import './ota.js';
+import { otaSetupReady } from './ota.js';
 import { startPlaytime, paintClock } from './playtime.js';
 import { parseJoinRoute } from './qr-join.js';
 
@@ -130,7 +130,9 @@ async function start() {
     } catch { /* nothing to go back to */ }
   }
   await render();
-  chooseFirstLanguage(() => render(false));
+  const languageReady = settings.langChosen ? Promise.resolve() : new Promise(resolve => {
+    chooseFirstLanguage(() => resolve(render(false)));
+  });
   window.LXStartup?.step('First screen drawn');
   // The desktop wrapper keeps its window hidden until this appears (no half-drawn first frame), and the
   // build's self-test compares it with the version it packaged.
@@ -144,6 +146,9 @@ async function start() {
   startPlaytime();   // the time on screen, and the play-time reminder (Settings)
   checkUpdate();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+  await languageReady;
+  await otaSetupReady();
+  chooseFirstName();
 }
 
 start().catch(error => window.LXStartup?.fail(error));

@@ -3,6 +3,7 @@ package com.husarp.ota
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
+import android.os.SystemClock
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.RippleDrawable
@@ -38,6 +39,8 @@ internal class NativeUpdateBanner(private val host: FrameLayout, private val dis
     private var leaving: View? = null
     private var progress: ProgressBar? = null
     private var progressLabel: TextView? = null
+    private var progressTextAt = 0L
+    private var progressStarted = false
     private var key: String? = null
     private var light = false
     private var language: String? = null
@@ -96,8 +99,20 @@ internal class NativeUpdateBanner(private val host: FrameLayout, private val dis
             val previous = panel?.layoutParams as? FrameLayout.LayoutParams
             if (previous == null || previous.topMargin != layout.topMargin || previous.leftMargin != layout.leftMargin ||
                 previous.rightMargin != layout.rightMargin || previous.width != layout.width) panel?.layoutParams = layout
-            progress?.apply { isIndeterminate = item.percent == null; item.percent?.let { setProgress(it) } }
-            progressLabel?.apply { text = progressText(context, item); visibility = if (text.isEmpty()) View.GONE else View.VISIBLE }
+            progress?.apply {
+                isIndeterminate = item.percent == null
+                item.percent?.let { if (it != this.progress) setProgress(it, true) }
+            }
+            progressLabel?.apply {
+                val now = SystemClock.elapsedRealtime()
+                if (now >= progressTextAt || (item.received > 0 && !progressStarted) || item.percent == 100) {
+                    val label = progressText(context, item)
+                    if (text != label) text = label
+                    visibility = if (label.isEmpty()) View.GONE else View.VISIBLE
+                    progressTextAt = now + 1000
+                    progressStarted = item.received > 0
+                }
+            }
             return
         }
         val alreadyVisible = panel != null
@@ -157,6 +172,8 @@ internal class NativeUpdateBanner(private val host: FrameLayout, private val dis
             }
             progress = bar
             copy.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 4.dp).apply { topMargin = 7.dp })
+            progressTextAt = SystemClock.elapsedRealtime() + 1000
+            progressStarted = item.received > 0
             progressLabel = TextView(context).apply {
                 text = progressText(context, item); textSize = 12f; setTextColor(palette.muted)
                 fontFeatureSettings = "tnum"

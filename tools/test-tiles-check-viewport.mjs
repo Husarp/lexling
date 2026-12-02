@@ -68,17 +68,17 @@ try {
   assert.equal(panel.style.maxHeight, '290px');
   assert.equal(lockedHeight(), '');
 
-  // Background word data repaints the moves while the check field has focus.
+  // Background word data keeps the unchanged move card and the focused check field.
   input.value = 'at';
   input.setSelectionRange(1, 1);
   panel.querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
   const result = panel.querySelector('.res');
   assert.match(result.textContent, /AT/);
-  const moveCards = root.querySelector('.mcards');
+  const moveCard = root.querySelector('.mcards .mc');
   finishWords({ words: [], hard: { idx: [], score: [] }, secret: [] });
   await loadWords('en');
   await Promise.resolve();
-  assert.ok(!moveCards.isConnected);
+  assert.equal(root.querySelector('.mcards .mc'), moveCard);
   assert.equal(root.querySelector('.tl-check input'), input);
   assert.equal(document.activeElement, input);
   assert.equal(input.selectionStart, 1);

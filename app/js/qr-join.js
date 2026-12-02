@@ -133,7 +133,7 @@ export function scanJoinQr(kind = 'web') {
     scanNote.hidden = false;
   }
   function navigate(route, transport) {
-    if (!netKinds().includes(transport)) return say('net.unavailable');
+    if (!netKinds().includes(transport)) return say('net.qr.unavailable');
     dismiss();
     const current = window.location.hash;
     if (current === '#/join' || current.startsWith(ROUTE)) window.location.replace(route);

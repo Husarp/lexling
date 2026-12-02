@@ -291,7 +291,7 @@ for (const [lang, grid, ring, bonuses] of [
       const word = grid.words.find(w => cellsOf(w).includes(saved.shown[0]));
       check(label + ': exactly one correct letter visible', shown.map(cell => [cell.dataset.cell, cell.textContent]),
         [[saved.shown[0], [...word.w][cellsOf(word).indexOf(saved.shown[0])]]]);
-      check(label + ': practice badge shown and warning hidden in place', [!!root.querySelector('.topbar .practice-badge'), root.querySelector('.practice-hint').hidden], [true, true]);
+      check(label + ': practice badge shown and warning hidden in place', [!!root.querySelector('.status-actions .practice-badge'), root.querySelector('.practice-hint').hidden], [true, true]);
       check(label + ': stats flag earlier moves only', storedRecord(game.id), earlierMove ? { ...record, pr: 1 } : undefined);
       const gear = root.querySelector('.gs-open');
       root.firstElementChild.dispatchEvent(Object.defineProperty(new Event('click'), 'target', { value: gear }));

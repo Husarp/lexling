@@ -7,7 +7,8 @@ const { document } = window, root = document.querySelector('#root');
 for (const key of ['window', 'document', 'location', 'navigator', 'localStorage', 'getComputedStyle']) {
   Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
 }
-globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+let reduced = false;
+globalThis.matchMedia = query => ({ matches: reduced && query === '(prefers-reduced-motion: reduce)', addEventListener() {} });
 globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 const graph = toBytes(buildDawg(['at'], 'abcdefghijklmnopqrstuvwxyz'));
 globalThis.fetch = async path => {
@@ -35,6 +36,7 @@ settings.sound = settings.vibration = false;
 await loadWords('en');
 const state = newGame({ lang: 'en', players: [{}, {}], first: 0, seed: 1, rules: { open: true, rating: false } });
 state.racks[0] = ['t', 'a', 'r', 'e', 's', 'o', 'n'];
+state.cells[3 * 15 + 3] = { ch: 'a', by: 1 };
 const game = save({ mode: 'tiles', lang: 'en', state, toasted: true });
 window.location.hash = '#/game/' + game.id;
 const cleanup = await tilesGameScreen(root, game.id);
@@ -62,6 +64,20 @@ const pointer = (type, x, y, target = play) => {
 };
 
 try {
+  const children = [...grid.children], settled = $('.t[data-i="48"]'), bonus = $('.q[data-square="48"]');
+  assert.ok(settled && bonus);
+  const observer = new window.MutationObserver(() => {});
+  observer.observe(grid, { childList: true, subtree: true, attributes: true });
+  pointer('down', 20, 440, $('.rt[data-slot="0"]'));
+  pointer('up', 20, 440);
+  assert.ok($('.rt[data-slot="0"].sel'));
+  pointer('down', 20, 440, $('.rt[data-slot="0"]'));
+  pointer('up', 20, 440);
+  assert.ok(!$('.rt[data-slot="0"].sel'));
+  assert.deepEqual(observer.takeRecords(), []);
+  observer.disconnect();
+  assert.ok(children.every((el, i) => el === grid.children[i]));
+
   // Rack lift, then several moves in one frame. Drop highlights touch only the target.
   const square = $('.q[data-square="112"]'), cards = $('.mcards'), status = $('.ps-row');
   pointer('down', 20, 440, $('.rt[data-slot="0"]'));
@@ -99,6 +115,8 @@ try {
   assert.equal($('.tl-drop'), marker);
   pointer('up', 150, 190);
   assert.equal($('.t.new[data-i="112"]').textContent, 't1');
+  assert.equal($('.t[data-i="48"]'), settled);
+  assert.equal($('.q[data-square="48"]'), bonus);
   assert.equal($('.tl-drag'), null);
 
   // Release can arrive before the first frame. Its coordinates decide the board tile's destination.
@@ -119,9 +137,38 @@ try {
   assert.equal(frames.size, 0);
   assert.ok($('.t.new[data-i="114"]'));
   assert.equal($('.q.drop:not([hidden])'), null);
+
+  // A return vacates the board during release and keeps an invisible copy at the starting position.
+  const motion = $('.tl-motion'), animations = [];
+  Object.defineProperty(motion, 'offsetWidth', { value: 300 });
+  window.HTMLElement.prototype.animate = function (keyframes) {
+    animations.push({ tile: this, keyframes });
+    return {};
+  };
+  const draft = $('.t.new[data-i="114"]');
+  draft.getBoundingClientRect = () => rect(180, 200, 20, 20);
+  pointer('down', 190, 190, draft);
+  pointer('up', 190, 190);
+  assert.equal($('.t.new[data-i="114"]'), null);
+  const copy = motion.querySelector('.tl-rack-flight');
+  assert.equal(animations.find(({ tile }) => tile === copy).keyframes[0].opacity, 0);
+
+  // An immediate next tap cancels the last decoration. Reduced motion returns without a new copy.
+  reduced = true;
+  pointer('down', 20, 420, $('.rt[data-slot="0"]'));
+  pointer('up', 20, 420);
+  assert.equal(motion.querySelector('.tl-rack-flight'), null);
+  pointer('down', 150, 190, grid);
+  pointer('up', 150, 190);
+  const placed = $('.t.new[data-i="112"]');
+  assert.ok(placed);
+  pointer('down', 150, 190, placed);
+  pointer('up', 150, 190);
+  assert.equal($('.t.new[data-i="112"]'), null);
+  assert.equal(motion.querySelector('.tl-rack-flight'), null);
 } finally {
   cleanup();
   window.close();
 }
 
-console.log('4 Tiles drag cases passed (frame batching, scroll, release, cancellation)');
+console.log('7 Tiles pointer cases passed (rack selection, drag batching, scroll, release, cancellation, return, reduced motion)');

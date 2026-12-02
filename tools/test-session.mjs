@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { newGame, apply, voteFits } from '../app/js/tiles.js';
-import { createHost, createGuest, seatName, PROTOCOL, QUIET, QUIET_AWAY, REACTION_WINDOW } from '../app/js/session.js';
+import { createHost, createGuest, seatName, distinctSeatNames, nameJoinedSeat, PROTOCOL, QUIET, QUIET_AWAY, REACTION_WINDOW } from '../app/js/session.js';
 
 let pass = 0, fail = 0;
 const check = (name, got, want) => {
@@ -37,7 +37,11 @@ function table(players = 3, rules = {}, board = 'classic') {
     drop: conn => q.push(['drop', conn]),
     onChange: c => {
       h.changes.push(c);
-      if (!c.left) { h.S = { ...h.S, players: h.S.players.map((x, i) => i === c.seat ? { ...x, name: seatName(x.name, c.name) } : x) }; h.session.names(h.S.players.map(x => x.name)); }
+      if (!c.left) {
+        const names = nameJoinedSeat(h.S.players.map(x => x.name), c.seat, c.name);
+        h.S = { ...h.S, players: h.S.players.map((x, i) => ({ ...x, name: names[i] })) };
+        h.session.names(names);
+      }
     },
     onAsk: a => h.asks.push(a),
   });
@@ -242,6 +246,21 @@ function table(players = 3, rules = {}, board = 'classic') {
   check('the replacement can play on with the same game and names', [h.S.log.length, same(replacement.S, h.S), same(b.S, h.S)], [2, true, true]);
 }
 
+{
+  check('duplicate labels skip an existing suffixed nickname', distinctSeatNames(['Ania', 'Ania', 'Ania 2', 'Ania']), ['Ania', 'Ania 3', 'Ania 2', 'Ania 4']);
+  const h = table(3), a = h.phone('c1', 'AA', 'Ania'), b = h.phone('c2', 'BB', 'Ania');
+  a.connect(); h.run(); h.session.letIn('c1', 1); h.run();
+  b.connect(); h.run(); h.session.letIn('c2', 2); h.run();
+  check('equal nicknames have different labels on the host and both guests',
+    [a.seat, b.seat, ...[h, a, b].map(p => p.S.players.slice(1).map(x => x.name))],
+    [1, 2, ['Ania', 'Ania 2'], ['Ania', 'Ania 2'], ['Ania', 'Ania 2']]);
+  b.cut(); a.cut(); h.run();
+  const back = h.phone('c3', 'BB', 'Ania');
+  back.connect(); h.run();
+  check('the second phone returns to its own seat even with both seats free',
+    [back.seat, back.S.players[back.seat].name, h.session.missing()], [2, 'Ania 2', [1]]);
+}
+
 // A vote proposal neither changes the log nor takes the pending move slot.
 {
   const messages = [], g = createGuest({ name: '', send: text => messages.push(JSON.parse(text)) });
@@ -423,11 +442,11 @@ for (const lost of ['link', 'move', 'act']) {
       if (JSON.parse(text).t === 'reaction') relayed.push([p, JSON.parse(text)]);
       guests[p - 1].message(text);
     },
-    reactionsOpen: () => open, onReaction: icon => received[0].push(icon),
+    reactionsOpen: () => open, onReaction: (icon, p) => received[0].push([icon, p]),
   });
   const guests = [1, 2].map(p => createGuest({
     send: text => { sent.push(JSON.parse(text)); h.message(p, text); },
-    on: { reaction: icon => received[p].push(icon) },
+    on: { reaction: (icon, from) => received[p].push([icon, from]) },
   }));
   const guestMessage = (p, fields) => h.message(p, JSON.stringify({ t: 'reaction', id, icon: 'heart', ...fields }));
   const hostMessage = (guest, fields) => guest.message(JSON.stringify({ t: 'reaction', id, p: 0, icon: 'joy', ...fields }));
@@ -447,30 +466,30 @@ for (const lost of ['link', 'move', 'act']) {
     hostMessage(b, { id: 'stale' }); hostMessage(b, { icon: 'unknown' }); hostMessage(b, { icon: 'fire' });
     check('both ends ignore stale rounds, invalid senders and unknown or retired icons', received, [[], [], []]);
     check('a valid guest reaction is seen once by each phone, including its sender', [a.react('heart'), received],
-      [true, [['heart'], ['heart'], ['heart']]]);
+      [true, [[['heart', 1]], [['heart', 1]], [['heart', 1]]]]);
     check('the guest sends only the round and stable reaction id', sent.at(-1), { t: 'reaction', id, icon: 'heart' });
     check('the host supplies the seat and omits the name', relayed, [[2, { t: 'reaction', id, p: 1, icon: 'heart' }]]);
     for (const icon of ['joy', 'wink', 'snail', 'rage']) guestMessage(1, { p: 0, icon });
     check('the host uses the connection seat and drops the fifth reaction', relayed.map(([, m]) => [m.p, m.icon]),
       [[1, 'heart'], [1, 'joy'], [1, 'wink'], [1, 'snail']]);
     hostMessage(b, { p: 1, icon: 'rage' });
-    check('the guest also drops the fifth reaction from a seat', received[2], ['heart', 'joy', 'wink', 'snail']);
+    check('the guest also drops the fifth reaction from a seat', received[2], [['heart', 1], ['joy', 1], ['wink', 1], ['snail', 1]]);
     check('other seats can still send', [h.react('monocle'), b.react('yawning')], [true, true]);
     h.disconnected(1); a.disconnected(); connect(1);
     now += REACTION_WINDOW - 1;
     guestMessage(1, { icon: 'rage' });
     hostMessage(b, { p: 1, icon: 'rage' });
-    check('the receiver window still applies after reconnecting', [received[0].at(-1), received[2].at(-1)], ['yawning', 'yawning']);
+    check('the receiver window still applies after reconnecting', [received[0].at(-1), received[2].at(-1)], [['yawning', 2], ['yawning', 2]]);
     now++;
     guestMessage(1, { icon: 'rage' });
-    check('the first reactions expire after ten seconds', [received[0].at(-1), received[2].at(-1)], ['rage', 'rage']);
+    check('the first reactions expire after ten seconds', [received[0].at(-1), received[2].at(-1)], [['rage', 1], ['rage', 1]]);
     id = 'round2'; h.restart();
     guestMessage(1, { id: 'round1' });
     hostMessage(b, { id: 'round1' });
-    check('a rematch ignores old reactions on both ends', [received[0].at(-1), received[2].at(-1)], ['rage', 'rage']);
+    check('a rematch ignores old reactions on both ends', [received[0].at(-1), received[2].at(-1)], [['rage', 1], ['rage', 1]]);
     open = false;
     guestMessage(1, { icon: 'thinking' });
-    check('a closed round cannot relay or send a reaction', [h.react('thinking'), received[0].at(-1)], [false, 'rage']);
+    check('a closed round cannot relay or send a reaction', [h.react('thinking'), received[0].at(-1)], [false, ['rage', 1]]);
   } finally { Date.now = realNow; }
 }
 
@@ -488,7 +507,8 @@ for (const lost of ['link', 'move', 'act']) {
       gone: () => [1], isOut: () => false, remote: () => false, linkMe: 0,
       party: { ready: true, connected() { this.ready = false; }, disconnected() { this.ready = false; } },
       wire: { state: async () => ({ on }), join: async () => { joins++; } },
-      setTimeout: () => ++retries, clearTimeout() {} };
+      setTimeout: () => ++retries, clearTimeout() {},
+      thinkingDots: '', thinkingTime: () => '', iconOf: () => '' };
     runInNewContext(part('  const voteMs =', '  // The move as it stands:')
       + part('  function linkNotice()', '  function paintRack()')
       + part('  function guestLinkChanged()', '  async function startLink()')

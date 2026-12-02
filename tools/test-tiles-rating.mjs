@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { JSDOM } from 'jsdom';
 import { buildDawg, has } from '../app/js/dawg.js';
 import { loadWords, resolve } from '../app/js/engine.js';
 import { t, esc, plural, setLang } from '../app/js/i18n.js';
@@ -55,7 +56,7 @@ check('zero score alone supplies no benchmark', evaluateMoves(state, [oneWord('a
 
 const source = readFileSync(new URL('js/tiles-game.js', app), 'utf8');
 const part = (a, b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)));
-const ratings = part('const BANDS =', '// The bonus squares').replace(/^export /gm, '');
+const ratings = part('const BANDS =', '// Owner 2026-12-02: preview each bonus look').replace(/^export /gm, '');
 const gates = part('  const rateOn =', '  // Whose turn now:');
 const cards = part('  const cardWords =', '  function paintSay(');
 const history = part('const historyAction =', '// Replay stays') + part('  function histHtml(', '  function unseenHtml()');
@@ -100,23 +101,38 @@ for (const lang of ['en', 'pl']) {
 }
 setLang('en');
 
-// Run the end review against saved evaluations from both schemas, without another candidate search.
+// Saved and replayed benchmarks populate the same game summary, including the hint switch.
 {
-  const review = part('    // The end review replays', '    }, 60);') + '    }, 60);';
-  const box = { isConnected: true, hidden: true, querySelector: () => null };
-  const state = { players: [{}, {}], rules: {} }, evals = [narrow, both, { best: 80, word: 'qoph' }];
+  const review = part('    // Render saved ratings immediately', '    }, 60);') + '    }, 60);';
+  const display = part('  function paintEndRatings(', '  // V1 text tabs');
+  const { window } = new JSDOM('<section><details class="tl-summary-rating" hidden><ul class="tl-evals"></ul>' +
+    '<div class="tl-hsw" hidden><button class="toggle on" aria-checked="true"></button></div></details><div class="moves"></div></section>');
+  const summary = window.document.querySelector('section');
+  const plays = [39, 20, 38].map((score, i) => ({ p: i === 2 ? 1 : 0, kind: 'play', score,
+    words: [{ w: 'cat', score }], ...(i === 1 ? { hinted: 'small' } : {}) }));
+  const state = { players: [{}, {}], rules: {}, moves: [...plays, { kind: 'pass', p: 0 }, { kind: 'swap', p: 0, n: 1 }] };
+  const evals = [narrow, both, { best: 80, word: 'qoph' }];
   let recorded;
-  const ctx = { ...ui, S: state, game: { evals }, main: { querySelector: () => box }, dict: {}, linked: false,
-    archived: false, ratedInStats: false, wordsReady: Promise.resolve(), setTimeout: action => action(),
-    lookBack: (_, __, ___, evaluate) => [39, 20, 38].map((played, i) => ({ p: i === 2 ? 1 : 0,
-      kind: 'place', played, word: 'cat', evaluation: evaluate(state, i) }))
-      .concat(['pass', 'exchange'].map(kind => ({ p: 0, kind, played: 0, evaluation: null }))),
+  const ctx = { ...ui, S: state, game: { evals }, summary, endPlayer: ui.nameOf, dict: {}, linked: false,
+    archived: false, ratedInStats: false, wordsReady: Promise.resolve(), setTimeout: action => action(), cpu: () => false,
+    lookBack: (_, __, ___, evaluate) => plays.map((m, i) => ({ p: m.p, kind: 'place', played: m.score, hinted: m.hinted,
+      evaluation: evaluate(state, i) })),
     recordTilesRating: (_, played, best) => { recorded = [played, best]; } };
-  await runInNewContext(ratings + gates + review, ctx);
-  check('end review credits a narrow leader in the row and aggregate', [box.innerHTML.includes('100%'), box.innerHTML.includes('75%'), recorded], [true, true, [98, 160]]);
-  check('end review keeps the legacy benchmark', box.innerHTML.includes('48%'), true);
-  check('end review shows only the overall leader', [box.innerHTML.includes('best: <b>QOPH</b> 39'), box.innerHTML.includes('<b>CAT</b>')], [true, false]);
-  check('end review shows dashes for pass and exchange', (box.innerHTML.match(/<span class="pct">–<\/span>/g) ?? []).length, 2);
+  runInNewContext(ratings + gates + history + '\nthis.moves = endMoveRows;', ctx);
+  summary.querySelector('.moves').innerHTML = ctx.moves();
+  await runInNewContext(display + review, ctx);
+  const overall = () => [...summary.querySelectorAll('.tl-evals .rate')].map(el => el.textContent);
+  const rowRates = () => [...summary.querySelectorAll('[data-end-rating]')].map(el => el.textContent);
+  check('summary applies the same benchmarks in the rows and aggregate', [rowRates(), overall(), recorded],
+    [['—', '—', '48%', '50%', '100%'], ['75%', '48%'], [78, 120]]);
+  const toggle = summary.querySelector('.tl-hsw button');
+  check('rated moves from hints enable the overall-rating switch', toggle.parentElement.hidden, false);
+  toggle.click();
+  check('disabling hinted plays updates the aggregate while keeping individual move ratings', [rowRates(), overall()],
+    [['—', '—', '48%', '50%', '100%'], ['100%', '48%']]);
+  state.rules.rating = false;
+  check('a game without ratings has no ratings in its summary rows', ctx.moves().includes('data-end-rating'), false);
+  window.close();
 }
 
 const loadGraphs = async lang => Promise.all([loadTileWords(lang), loadTileWords(lang, { dictionary: 'familiar' })]);

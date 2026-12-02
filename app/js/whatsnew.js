@@ -1,5 +1,18 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
 export const whatsnew = [
+  { version: '0.79.0', date: '2026-12-02', en: [
+    'Tiles: board styles (oak, walnut, ebony, marble, felt) with a choice of bonus squares, and a smoother, faster board.',
+    'A new end of game: one summary of all moves, a clearer score chart, highlights drawn in tiles and a result card with artwork.',
+    'Games on several phones: joining by code works, every player has their own colour, reactions show who sent them, and a ticking thinking time.',
+    'Tap a placed tile to take it back, the computer waits for your points, a shuffle animation and bigger player cards.',
+    'Your name is asked once, statistics by language, clearer update settings, a new meaning window and many fixes.',
+  ], pl: [
+    'Kafelki: style planszy (dąb, orzech, heban, marmur, filc) z wyborem wyglądu pól premiowych oraz płynniejsza, szybsza plansza.',
+    'Nowy koniec gry: jedno podsumowanie ruchów, czytelniejszy wykres, najciekawsze słowa z płytek i karta wyniku z grafiką.',
+    'Gry na kilku telefonach: dołączanie kodem działa, każdy gracz ma swój kolor, reakcje pokazują, kto je wysłał, a czas namysłu tyka.',
+    'Stuknij położoną płytkę, by ją cofnąć, komputer czeka na Twoje punkty, animacja tasowania i większe karty graczy.',
+    'Imię ustawiasz raz, statystyki według języka, czytelniejsze ustawienia aktualizacji, nowe okno znaczenia i wiele poprawek.',
+  ] },
   { version: '0.78.0', date: '2026-12-01', en: [
     'Tiles: a Big 21 × 21 board with 200 tiles and games for up to 10 players.',
     'New game screens redesigned: illustrated sections, a board window, add players in one tap, and the room code, QR and Start for games on several phones.',
@@ -26,22 +39,10 @@ export const whatsnew = [
     'Czytelniejsze okna i ustawienia: jeden styl zamykania, napis Menu w grach, ustawienia podzielone na sekcje i rozmiary w MB.',
     'Powiadomienia wysuwają się z góry, nazwy języków są w Twoim języku, do tego wiele drobnych poprawek i przyspieszeń.',
   ] },
-  { version: '0.76.0', date: '2026-11-30', en: [
-    'Tiles: swap a selected letter with one you placed, tiles fly back to your rack, a compact points window, and the wrong word is named.',
-    'New looks for Tiles: computer owls by level, wood and carved board frames, and star and plus bonus marks (in Settings).',
-    'Games with other phones show when the host is away and keep your word until the host confirms it.',
-    'Same Save & exit and Give up in every game, 12 colour themes, more text sizes, and clearer How to play guides.',
-    'Android: a steadier screen with the keyboard and the navigation bar, a start screen that lingers a moment, and no more false "no internet" notices.',
-  ], pl: [
-    'Kafelki: zamień wybraną literę z położoną, płytki wracają na ławkę z animacją, zwięzłe okno punktów, a komunikat podaje błędne słowo.',
-    'Nowy wygląd Kafelków: sowy komputera według poziomu, drewniana i rzeźbiona rama planszy oraz gwiazdki i plusy na premiach (w Ustawieniach).',
-    'Gry na kilku telefonach pokazują, gdy gospodarz jest nieobecny, i trzymają Twoje słowo, aż gospodarz je potwierdzi.',
-    'Ten sam Zapisz i wyjdź oraz Poddaj się w każdej grze, 12 kolorów motywu, więcej rozmiarów tekstu i czytelniejsze poradniki Jak grać.',
-    'Android: stabilny ekran przy klawiaturze i pasku nawigacji, ekran startowy zostaje chwilę dłużej i koniec fałszywych komunikatów o braku internetu.',
-  ] },
 ];
 
-export const changesFor = (release, lang) => release[lang]?.length ? release[lang] : release.en;
+// Owner 2026-12-01: show only the language used by the interface.
+export const changesFor = (release, lang) => release[lang] ?? [];
 
 export function newer(a, b) {
   const x = a.split('.').map(Number), y = b.split('.').map(Number);

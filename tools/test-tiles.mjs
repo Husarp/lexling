@@ -239,7 +239,7 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
   const { cleanTiers, moveRarity } = await import('../app/js/rarity.js');
   const { t, esc, setLang } = await import('../app/js/i18n.js');
   globalThis.document = { documentElement: {} };
-  const ratings = source.slice(source.indexOf('const BANDS ='), source.indexOf('// The bonus squares')).replace(/^export /gm, '');
+  const ratings = source.slice(source.indexOf('const BANDS ='), source.indexOf('// Owner 2026-12-02: preview each bonus look')).replace(/^export /gm, '');
   const gates = source.slice(source.indexOf('  const rateOn ='), source.indexOf('  // Whose turn now:'));
   const meaningWord = source.slice(source.indexOf('  const meaningWord ='), source.indexOf('  let meaningBusy ='));
   const cards = source.slice(source.indexOf('  const cardWords ='), source.indexOf('  function paintSay('));
@@ -1141,15 +1141,15 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     + part('  const waitingMove =', '  // several phones: every seat')
     + part('  const mmss =', '  // ── painting')
     + part('  function paintClock()', '  function paintBoard(')
-    + part('  function paintRack()', '  // the panel: history')
+    + part('  function cancelShuffle()', '  // the panel: history')
     + part('  function resetTurn(', '  // the game\'s statistics record:');
   const nextCode = part('  function next(', '  // The computer\'s turn:');
-  const ratings = part('const BANDS =', '// The bonus squares').replace(/^export /gm, '');
-  const linkCode = part('  function linkNotice()', '  function paintRack()');
+  const ratings = part('const BANDS =', '// Owner 2026-12-02: preview each bonus look').replace(/^export /gm, '');
+  const linkCode = part('  function linkNotice()', '  function cancelShuffle()');
   const cards = part('  const meaningWord =', '  let meaningBusy =') + part('  const cardWords =', '  function paintSay(');
   const history = part('  function histHtml(', '  function unseenHtml()');
   const marks = part('const svg =', 'const ICON =') + part('const LETTER_PREMIUM', 'export const boardStyleSeg');
-  const board = part('export function boardInner(', 'export async function tilesGameScreen(').replace('export ', '');
+  const board = part('function boardMarks(', 'export async function tilesGameScreen(').replace('export ', '');
   const topics = part('export function topics(', '// Check a word').replace('export ', '');
   const tickCode = part('  const tick = setInterval', '  // just joined (the Join screen)');
   const plain = x => JSON.parse(JSON.stringify(x));
@@ -1164,12 +1164,12 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       gone: () => ctx.missing ?? [], missing: [],
       remoteMs: 0, STILL_THINKING_MS: 30000, away: [], goneSince: [], linkNote: '', linkHtml: '', linkDraft: null, sentDraft: null,
       moveNotice: '', localOpen: true, startWaits: () => false,
-      isOut: p => !!T.outOf(ctx.S)[p], say: { querySelector: () => linkLine },
+      isOut: p => !!T.outOf(ctx.S)[p], say: { querySelector: selector => selector === '.mc-link' ? linkLine : null },
       shown: 0, thinking: false, toast: false, handOver: false, linkUp: true, ended: '', party: { ready: true, seated: true },
-      tilesMoveCue, turnCuePending: false, cues: [], playCue: cue => ctx.cues.push(cue),
+      tilesMoveCue, turnCuePending: false, turnStartedAt: null, cues: [], playCue: cue => ctx.cues.push(cue),
       draft: [], stashedDraft: null, sel: -1, mode: 'play', picks: new Set(), levels: null, cursor: null, blankFor: -1, turnHints: ['remember hint'], redoStack: [],
       press: null, rackGap: -1, fresh: null, msg: null, tb: {}, n: 15, lang: 'en', settings: {}, dict: {}, histOf: null,
-      motionOn: () => false, motion: { offsetWidth: 390, querySelectorAll: () => [] }, scoreFlights: [],
+      motionOn: () => false, motion: { offsetWidth: 390, querySelectorAll: () => [] }, scoreFlights: [], shuffleFlights: [],
       finishScoreFlight() {},
       scoreFlight: (move, before, waitForTiles) => ctx.scoreFlights.push({ p: move.p, score: move.score, waitForTiles }),
       landings: [],
@@ -1263,7 +1263,8 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     const c = screen(3, { veto: false });
     c.linked = true; c.linkMe = c.solo = c.shown = 1;
     c.S.players[0].name = '<Mami>';
-    c.tickNow();
+    c.next();
+    c.advance(1000); c.tickNow();
     const line = () => c.linkLineEl.outerHTML;
     check(`${lang}: observer clock ticks without recording time`, [c.chip.textContent, c.S.clock[0], c.game.turnMs], ['0:01', 0, 120]);
     check(`${lang}: turn status has person icon, escaped bold name and three dots`,
@@ -1272,7 +1273,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     check(`${lang}: activity must match the round, action log and mover`,
       [c.receiveDraft({ ...activity, id: 'old' }), c.receiveDraft({ ...activity, n: 1 }), c.receiveDraft(activity, 2), c.receiveDraft(activity)],
       [false, false, false, true]);
-    for (let i = 1; i < 30; i++) c.tickNow();
+    for (let i = 1; i < 30; i++) { c.advance(1000); c.tickNow(); }
     check(`${lang}: placed tiles take priority over thinking`, line().includes(placing), true);
     c.receiveDraft({ ...activity, placing: false });
     check(`${lang}: clearing the draft after 30 seconds shows still thinking`, [c.chip.textContent, line().includes(still)], ['0:30', true]);
@@ -1567,7 +1568,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
   const source = readFileSync(new URL('../app/js/screens.js', import.meta.url), 'utf8');
   const gameSource = readFileSync(new URL('../app/js/tiles-game.js', import.meta.url), 'utf8');
   const { t, setLang } = await import('../app/js/i18n.js');
-  const checker = gameSource.slice(gameSource.indexOf('function wireCheck('), gameSource.indexOf('// The board\'s squares'));
+  const checker = gameSource.slice(gameSource.indexOf('function wireCheck('), gameSource.indexOf('function watchCheckViewport('));
   check('guest loads the host rules before checking its graph tag', source.includes('loadTileWords(m.setup.lang, m.setup.rules)'), true);
   check('old saves select full', T.wordList({}), 'full');
   check('missing rules select full', T.wordList(), 'full');
@@ -1582,21 +1583,21 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       const game = newGame({ lang, players: [{}, {}], seed: 123, rules: { dictionary, check: 'challenge' } });
       const move = hint(game, dict);
       const pending = apply(game, { type: 'place', placed: move.placed }, w => has(dict, w));
-      const input = {}, res = {}, meaning = {};
+      const input = { addEventListener() {}, classList: { add() {}, remove() {} } }, res = {}, meaning = {};
       let submit;
       const elements = { input, '.res': res, '.mean-slot': meaning, form: { addEventListener: (_, handler) => { submit = handler; } } };
       const box = { querySelector: selector => elements[selector] };
       const before = JSON.stringify(pending);
       setLang(lang === 'pl' ? 'en' : 'pl');   // the screen language and game language can differ
-      runInNewContext(checker + '\nwireCheck(box, state.lang, state.rules, dict);', {
-        t, box, state: pending, dict, checkWord, wordList: T.wordList, meaningButton: () => ''
+      runInNewContext(checker + '\nwireCheck(box, state.lang, dict);', {
+        t, box, state: pending, dict, checkWord, meaningButton: () => ''
       });
       for (const [value, allowed] of [[word, true], ['yoni', dictionary === 'full']]) {
         input.value = `  ${value.toUpperCase()} `;
         submit({ preventDefault() {} });
         check(`${lang}/${dictionary}: offline checker uses the game's language and dictionary during a challenge`,
           [res.className, res.textContent], [allowed ? 'res ok' : 'res no',
-            t('tiles.checkedList', { list: t('tiles.r.dictionary.' + dictionary) }) + ' · ' + t(allowed ? 'tiles.check.ok' : 'tiles.check.unknown', { w: value.toUpperCase() })]);
+            t(allowed ? 'tiles.check.ok' : 'tiles.check.unknown', { w: value.toUpperCase() })]);
       }
       check(`${lang}/${dictionary}: checking leaves the challenge pending`, [!!pending.pending, JSON.stringify(pending)], [true, before]);
     }

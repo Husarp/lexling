@@ -14,7 +14,7 @@ window.HTMLDialogElement.prototype.showModal = function () { this.open = true; }
 window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event('close')); };
 globalThis.fetch = async path => new Response(readFileSync(new URL('../app/' + path, import.meta.url)));
 
-const { tilesNewScreen } = await import('../app/js/screens.js');
+const { tilesNewScreen, tilesOnlineScreen } = await import('../app/js/screens.js');
 const { tilesGameScreen } = await import('../app/js/tiles-game.js');
 const { createGuest, PROTOCOL, seatOrder } = await import('../app/js/session.js');
 const { joinPayload, joinQrSvg } = await import('../app/js/qr-join.js');
@@ -41,6 +41,29 @@ const mock = {
     if (guest) guest.message(text);
   },
 };
+window.__netMock = { near: mock, bt: mock, lan: mock, web: mock };
+settings.netKind = 'lan';
+setLang('pl');
+tilesOnlineScreen(root);
+const online = $('.tl-online .main');
+check([...online.querySelectorAll('.tl-kinds button')].map(b => b.textContent), ['W pobliżu', 'Bluetooth', 'Sieć lokalna', 'Internet'], 'the Polish picker shows all four connection chips');
+check(online.lastElementChild.className, 'card tl-hostinfo', 'device information is below both actions');
+check($('[data-kind-net][aria-pressed=true]').dataset.kindNet, 'lan', 'the saved connection starts selected');
+$('[data-kind-net=web]').click();
+check($('[data-kind-net][aria-pressed=true]').dataset.kindNet, 'web', 'the new connection is selected');
+check($('[data-kind-help]').textContent, t('net.kindHelp.web'), 'only the selected connection has help');
+check([...online.querySelectorAll('.tl-roles a')].map(a => a.getAttribute('href')), ['#/host/web', '#/join/web'], 'both actions follow the selected connection');
+check(JSON.parse(localStorage.getItem('wg.settings')).netKind, 'web', 'the selected connection is remembered');
+
+window.__netMock = { near: { state: async () => ({ supported: false }) }, bt: mock, web: mock };
+settings.netKind = 'near';
+tilesOnlineScreen(root);
+await setImmediate();
+check($('[data-kind-net=near]').disabled, true, 'Nearby remains visible but disabled without Google Play services');
+check($('#kind-no').hidden, false, 'unavailable Nearby is explained in the help box');
+check($('[data-kind-net][aria-pressed=true]').dataset.kindNet, 'bt', 'an unavailable saved connection falls back to Bluetooth');
+check($('[data-role=host]').getAttribute('href'), '#/host/bt', 'the fallback updates the action route');
+
 window.__netMock = { web: mock };
 const send = (id, message) => events.get('message')({ id, text: JSON.stringify(message) });
 const connect = (id, address = id) => events.get('connected')({ id, address, name: 'Phone', role: 'host' });
@@ -61,6 +84,10 @@ $('[data-room-kind=web]').click();
 await setImmediate();
 check($('.tl-invite-code strong').textContent, 'KQ7M2P', 'the room opens from New game');
 check($('.tl-setup-footer [type=submit]').disabled, true, 'a one-player room cannot start');
+const start = $('.tl-host-footer [type=submit]');
+check(['btn-primary', 'btn-lg', 'btn-block'].every(cls => start.classList.contains(cls)), true, 'Start uses the full-size primary button');
+check(start.nextElementSibling.id, start.getAttribute('aria-describedby'), 'Start describes the reason immediately below it');
+check($('#tl-start-note').textContent, t('net.startMinPlayers'), 'the one-player reason is visible');
 check(root.querySelectorAll('[data-add]').length, 1, 'one add-player control');
 check($('.tl-crown').previousElementSibling.value, 'Host', 'crown follows the name');
 check($('[data-seat="0"] [data-rm]'), null, 'the host has no remove button');
@@ -83,8 +110,10 @@ send('older', { t: 'hello', v: PROTOCOL, big: true });
 check(messages.at(-1), { id: 'older', t: 'version' }, 'the update refusal is kept for older guests');
 const ola = addGuest('one', 'Ola');
 check([ola.room.players.length, ola.room.you, ola.game], [2, 1, undefined], 'a join before Start receives only setup');
+check([...root.querySelectorAll('.tl-prow .player-star')].map(e => e.classList[1]), ['pc0', 'pc1'], 'host and guest icons use the lobby seat colours');
 check($('.tl-joined-note').textContent, t('net.playerJoined', { name: 'Ola' }), 'host sees the new player');
 check($('.tl-setup-footer [type=submit]').disabled, false, 'two players can start');
+check([$('#tl-start-note').hidden, start.hasAttribute('aria-describedby')], [true, false], 'the reason disappears when Start is enabled');
 check($('[data-rm="1"]').disabled, true, 'the only guest cannot be removed');
 check($('#tl-min-players').textContent, t('tiles.setup.minPlayers'), 'the lobby explains the minimum');
 const spare = addGuest('spare', 'Ewa');
@@ -138,11 +167,36 @@ check([save.state.players.length, save.state.start.first, save.link.me], [6, 0, 
 closeSetup();
 connect('new-in-transition');
 send('new-in-transition', { t: 'hello', v: PROTOCOL, lobby: true, big: true, name: 'New' });
-const closeGame = await tilesGameScreen(root, save.id);
+const interval = globalThis.setInterval;
+let gameTick, closeGame;
+try {
+  globalThis.setInterval = (fn, delay, ...args) => {
+    if (delay === 1000) gameTick ??= fn;
+    return interval(fn, delay, ...args);
+  };
+  closeGame = await tilesGameScreen(root, save.id);
+} finally {
+  globalThis.setInterval = interval;
+}
 await setImmediate();
 check([advertised, closed], [1, 0], 'Start keeps the hosting transport open');
 check([ola.game.seat, ada.game.seat, ola.game.here], [2, 1, [true, true, true, true, true, true]], 'welcome uses the final roster and treats a bot as present');
 check(messages.find(m => m.id === 'new-in-transition' && m.t === 'started')?.t, 'started', 'new joins are rejected during the handoff');
+$('[data-act=pass]').click();
+$('[data-act=passYes]').click();
+check($('.mc-link strong').textContent, 'Ada', 'the remote mover is identified');
+const realNow = Date.now, turnBegan = realNow();
+try {
+  Date.now = () => turnBegan + 30000;
+  gameTick();
+  const timer = $('.mc-link [role=timer]');
+  check([$('.mc-link .player-star').classList[1], timer.textContent], ['pc1', '0:30'], 'the still-thinking line times the remote seat');
+  Date.now = () => turnBegan + 31000;
+  gameTick();
+  check([$('.mc-link [role=timer]') === timer, timer.textContent], [true, '0:31'], 'remote time updates without replacing the line');
+} finally {
+  Date.now = realNow;
+}
 events.get('disconnected')({ id: 'one' });
 connect('unknown');
 send('unknown', { t: 'hello', v: PROTOCOL, big: true, lobby: true });

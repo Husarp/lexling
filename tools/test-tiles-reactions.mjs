@@ -25,7 +25,7 @@ const { tilesGameScreen } = await import('../app/js/tiles-game.js');
 const { settingsScreen } = await import('../app/js/screens.js');
 const { newGame: save } = await import('../app/js/store.js');
 const { newGame } = await import('../app/js/tiles.js');
-const { REACTION_WINDOW, PROTOCOL } = await import('../app/js/session.js');
+const { REACTION_ICONS, REACTION_WINDOW, PROTOCOL } = await import('../app/js/session.js');
 const { setLang } = await import('../app/js/i18n.js');
 const { CLOSE_ICON } = await import('../app/js/close-icon.js');
 const root = document.querySelector('#root');
@@ -45,16 +45,23 @@ const lane = declarations('.tl-reaction-lane.has-reactions');
 check(lane.includes('grid-template-columns:minmax(0,1fr) 44px') &&
   ['grid-template-rows:44px', 'align-items:stretch'].every(rule => declarations('.tl-reaction-lane').includes(rule)),
   true, 'the lane fixes the row even when reactions are disabled');
-check(declarations('.tl-reaction-link,.tl-reaction-picker').includes('grid-area:1/1'), true,
-  'the live message and picker stretch into the same grid cell');
+check(declarations('.tl-reaction-link').includes('grid-area:1/1'), true, 'the live message sits beside the toggle');
 check(declarations('.tl-reaction-lane .mc-link').includes('height:100%;margin-bottom:0'), true,
   'the live message uses the full track height even when its text wraps');
 
-check(['position:absolute', 'top:var(--rack-clearance)', 'bottom:0'].every(rule => declarations('.tl-reaction-rack').includes(rule)) &&
-  declarations('.tl-rack-area').includes('padding-top:var(--rack-clearance)'), true,
-  'the lower picker overlays the rack below its tile clearance without contributing to its size');
-check(declarations('.reactions-open .tl-reaction-link,.reactions-open .tl-rack').includes('visibility:hidden'), true,
-  'opening the picker preserves both underlying boxes');
+check(['grid-area:1/1/3/2', 'grid-template-columns:repeat(6,minmax(0,45px))'].every(rule =>
+  declarations('.tl-reaction-picker').includes(rule)) && declarations('.tl-reaction-picker .btn').includes('aspect-ratio:1'),
+  true, 'one grid of square buttons spans the reaction lane and move cards');
+check(declarations('.reactions-open .tl-reaction-link,.reactions-open .tl-move-cards').includes('visibility:hidden'), true,
+  'opening the picker keeps the message and move card boxes in place');
+check(declarations('.tl-reaction-toggle.close-button::before').includes('content:none') &&
+  declarations('.tl-reaction-toggle.close-button:focus').includes('outline:none;box-shadow:none'), true,
+  'the close icon suppresses both the press background and the focus frame');
+check(declarations('.tl-reaction-pops').includes('flex-wrap:wrap') && declarations('.tl-reaction-pops').includes('gap:6px'), true,
+  'simultaneous reactions wrap into spaced rows');
+check(declarations('.tl-reaction-pop').includes('animation:tl-reaction-hop 3s both') &&
+  css.includes('animation-name:tl-reaction-fade;animation-duration:3s!important'), true,
+  'reactions last three seconds with both motion preferences');
 
 const listeners = new Map(), sent = [];
 window.__netMock = { lan: {
@@ -73,9 +80,9 @@ try {
   clean();
 
   setLang('pl');
-  clean = await start([{}, {}, {}], { kind: 'lan', role: 'host', me: 0, id: 'game' });
+  clean = await start([{ name: 'Ania' }, { name: 'Bartek' }, { name: 'Celina' }], { kind: 'lan', role: 'host', me: 0, id: 'game' });
   await new Promise(resolve => setImmediate(resolve));
-  const toggle = $('.tl-reaction-toggle'), picker = $('.tl-reaction-picker'), lower = $('.tl-reaction-rack');
+  const toggle = $('.tl-reaction-toggle'), picker = $('.tl-reaction-picker'), rack = $('.tl-rack');
   check(toggle.hidden, true, 'no button while waiting for the first peer');
   listeners.get('connected')({ id: 'phone', role: 'host', address: 'AA' });
   peer({ t: 'hello', v: PROTOCOL });
@@ -100,22 +107,22 @@ try {
   const face = toggle.innerHTML;
   const close = document.createElement('span');
   close.innerHTML = CLOSE_ICON;
-  check(toggle.querySelector('img').getAttribute('src'), 'img/reactions/joy.svg', 'the closed picker shows the face');
+  check([toggle.querySelector('svg').getAttribute('fill'), toggle.querySelector('img')], ['currentColor', null], 'the closed picker shows a monochrome smiley');
   toggle.click();
-  const ids = row => [...row.children].map(button => button.dataset.reaction);
-  check([picker.hidden, lower.hidden, ids(picker), ids(lower)], [false, false,
-    ['joy', 'wink', 'sunglasses', 'exploding-head', 'thinking', 'monocle'],
-    ['pleading', 'rage', 'crying', 'yawning', 'clap', 'snail', 'heart']],
-  'the picker opens with the six live-line reactions and seven rack reactions in order');
+  check([picker.hidden, picker.children.length, [...picker.children].map(button => button.dataset.reaction)],
+    [false, 18, REACTION_ICONS], 'the picker opens with three full rows of six reactions in order');
+  check([rack.hidden, rack.querySelectorAll('.rt').length, picker.contains(rack)], [false, 7, false],
+    'the tiles stay in their own rack when the picker opens');
+  check($('[data-reaction=thumbs-up]').getAttribute('aria-label'), 'Kciuk w górę', 'new reactions have Polish labels');
   check(toggle.classList.contains('close-button'), true, 'the open picker uses the shared close style');
   check([toggle.innerHTML, toggle.getAttribute('aria-label'), toggle.getAttribute('aria-expanded')], [close.innerHTML, 'Zamknij reakcje', 'true'],
     'the open picker shows the close icon and announces its action');
   document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
-  check([picker.hidden, lower.hidden, document.activeElement === toggle], [true, true, true], 'Escape closes both rows and restores focus');
+  check([picker.hidden, document.activeElement === toggle], [true, true], 'Escape closes the picker and restores focus');
   check(toggle.classList.contains('close-button'), false, 'closing restores the reaction button style');
   toggle.click();
   toggle.click();
-  check([picker.hidden, lower.hidden, toggle.innerHTML, toggle.getAttribute('aria-label'), toggle.getAttribute('aria-expanded')], [true, true, face, 'Reakcje', 'false'],
+  check([picker.hidden, toggle.innerHTML, toggle.getAttribute('aria-label'), toggle.getAttribute('aria-expanded')], [true, face, 'Reakcje', 'false'],
     'closing restores the face and its label');
   toggle.click();
 
@@ -128,9 +135,11 @@ try {
   };
   $('[data-reaction=heart]').click();
   const local = $('.tl-reaction-pop');
-  check([picker.hidden, lower.hidden, toggle.disabled, sent.at(-1), local.querySelector('img').alt], [
-    true, true, false, { t: 'reaction', id: 'game', p: 0, icon: 'heart' }, 'Czerwone serce',
-  ], 'sending from the rack closes both rows, relays once and animates locally');
+  check([picker.hidden, toggle.disabled, sent.at(-1), local.querySelector('img').alt], [
+    true, false, { t: 'reaction', id: 'game', p: 0, icon: 'heart' }, 'Czerwone serce',
+  ], 'sending a reaction closes the picker, relays once and animates locally');
+  check([local.querySelector('b').textContent, !!local.querySelector('.tl-player-icon .player-star'), local.classList.contains('pc0')],
+    ['Ania', true, true], 'the local reaction shows the name, icon and seat');
   local.dispatchEvent(new window.Event('animationend'));
   check($('.tl-reaction-pop'), null, 'the animation removes the reaction');
   toggle.click();
@@ -138,8 +147,8 @@ try {
   check(toggle.disabled, false, 'two quick sends leave the toggle enabled');
   toggle.click();
   $('[data-reaction=joy]').click();
-  check([toggle.disabled, toggle.classList.contains('cooldown'), picker.hidden, lower.hidden],
-    [true, true, true, true], 'the third quick send closes the picker and starts the cooldown indicator');
+  check([toggle.disabled, toggle.classList.contains('cooldown'), picker.hidden],
+    [true, true, true], 'the third quick send closes the picker and starts the cooldown indicator');
   toggle.click();
   check(picker.hidden, true, 'the disabled button stays closed');
   now += 8000;
@@ -156,7 +165,21 @@ try {
   check([toggle.disabled, sent.at(-1).icon], [false, 'snail'], 'an expired window permits a fresh send');
 
   peer({ t: 'reaction', id: 'game', icon: 'rage' });
-  check([...document.querySelectorAll('.tl-reaction-pop img')].at(-1).alt, 'Wściekłość', 'incoming reaction uses a translated label');
+  peer({ t: 'reaction', id: 'game', p: 0, icon: 'heart' }, 'other');
+  const incoming = [...document.querySelectorAll('.tl-reaction-pop')].slice(-2);
+  check(incoming.map(pop => [pop.querySelector('b').textContent, !!pop.querySelector('.tl-player-icon .player-star'),
+    pop.className.replace(' leaving', ''), pop.querySelector('img').alt]), [
+    ['Bartek', true, 'tl-reaction-pop pc1', 'Wściekłość'],
+    ['Celina', true, 'tl-reaction-pop pc2', 'Czerwone serce'],
+  ], 'simultaneous incoming reactions show each connection’s sender and translated emoji');
+  // owner 2026-12-02: many at once - repeats count up, at most 3 cards, the oldest leaves
+  peer({ t: 'reaction', id: 'game', icon: 'rage' });
+  const live = () => [...document.querySelectorAll('.tl-reaction-pop:not(.leaving)')];
+  check(live().filter(pop => pop.querySelector('b').textContent === 'Bartek').map(pop => pop.querySelector('.tl-reaction-count')?.textContent),
+    ['×2'], 'the same player sending the same emoji again counts up on one card');
+  peer({ t: 'reaction', id: 'game', icon: 'joy' });
+  peer({ t: 'reaction', id: 'game', p: 0, icon: 'clap' }, 'other');
+  check(live().length <= 3, true, 'never more than three reactions on screen');
   $('[data-act=options]').click();
   const dlg = document.querySelector('.tl-options');
   dlg.querySelector('[data-tab=players]').click();
@@ -173,7 +196,7 @@ try {
   dlg.querySelector('.gs-close').click();
   toggle.click();
   listeners.get('disconnected')({ id: 'phone' });
-  check([picker.hidden, lower.hidden], [true, true], 'losing a peer closes both rows');
+  check(picker.hidden, true, 'losing a peer closes the picker');
   clean();
   clean = null;
 
@@ -181,7 +204,7 @@ try {
   await settingsScreen(root, null, () => {});
   check($('[data-section=about] a[href="img/reactions/LICENSE.txt"]').textContent,
     'Reaction icons by Google (Noto Emoji, Apache 2.0)', 'About links to the Noto Emoji licence');
-  const settingsToggle = $('[data-section=games] [data-toggle=tilesReactions]');
+  const settingsToggle = $('[data-section=tiles] [data-toggle=tilesReactions]');
   check([settingsToggle.getAttribute('aria-label'), settingsToggle.getAttribute('aria-checked')], ['Reactions', 'true'], 'Tiles settings expose the same preference in English');
   settingsToggle.click();
   check(JSON.parse(localStorage.getItem('wg.settings')).tilesReactions, false, 'Tiles settings save the preference');

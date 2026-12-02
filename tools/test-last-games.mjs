@@ -17,9 +17,10 @@ globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 const fetches = [];
 globalThis.fetch = async path => {
   fetches.push(path);
-  assert.match(path, /^data\/en\/tiles(?:-familiar)?\.bin$/);
+  assert.match(path, /^data\/en\/(?:tiles(?:-familiar)?\.bin|ac\.(?:bin|txt)|extra\.txt|vocab\.json|pool\.json)$/);
   const bytes = await readFile(new URL('../app/' + path, import.meta.url));
-  return { arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
+  return { arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    json: async () => JSON.parse(bytes.toString()), text: async () => bytes.toString() };
 };
 
 const { stats, settings, newGame, getSave, deleteSave, listFinished, listKept, listRecentFinished, getFinished, recordMove, recordEnd, recordLettersEnd,
@@ -71,10 +72,11 @@ const connect = newGame({ mode: 'connect', lang: 'en', ring: 'stare',
 connect.status = 'gaveup';
 recordConnectEnd(connect, {});
 const start = newTiles({ lang: 'en', players: [{ name: '<Ada>' }, {}], first: 0, seed: 1 });
-const placed = [...'at'].map((ch, i) => ({ r: 7, c: 7 + i, ch }));
-const state = apply(apply(apply(start, { type: 'place', placed }, w => w === 'at'),
-  { type: 'pass' }), { type: 'resign', p: 1 });
-const tiles = newGame({ mode: 'tiles', lang: 'en', state, evals: [{ word: 'at', best: 6 }],
+const play = (state, word, r) => apply(state, { type: 'place', placed: [...word].map((ch, i) => ({ r, c: 7 + i, ch })) },
+  w => ['at', 'no', 'an', 'to'].includes(w));
+const state = apply(apply(play(play(start, 'at', 7), 'no', 8), { type: 'pass' }), { type: 'resign', p: 1 });
+const cross = state.moves[1];
+const tiles = newGame({ mode: 'tiles', lang: 'en', state, evals: [{ word: 'at', best: 6 }, { word: 'no', best: 8 }],
   link: { role: 'host', me: 0, kind: 'web', room: 'test-room', conn: 'test-conn' } });
 tiles.timeMs = 1122000;
 recordMove(tiles, {});
@@ -91,6 +93,7 @@ assert.equal(getFinished(thirdGuess.id).id, thirdGuess.id);
 assert.equal(stats.rec[oldest.id].end, 'won');
 assert.ok(newest.every(id => !getSave(id)));
 assert.deepEqual(getFinished(tiles.id).link, { role: 'host', me: 0 });
+assert.deepEqual(getFinished(tiles.id).state.racks, state.racks);
 const reloaded = await import('../app/js/store.js?reload');
 assert.deepEqual(reloaded.listFinished(), listFinished());
 
@@ -103,6 +106,8 @@ for (const [game, screen, mode, result] of [
   location.hash = '#/result/' + game.id;
   const cleanup = await screen(root, game.id, true);
   assert.ok(root.querySelector(`[data-screen="${mode}"] ${result}`));
+  assert.equal(root.querySelectorAll('.outcome .mark').length, 1);
+  assert.ok(root.querySelector('.outcome .outcome-pattern'));
   if (game === letters) assert.equal(root.querySelector('.lt-board .lt-row:last-child').textContent, 'stare');
   const back = root.querySelector('.topbar .game-back[href="#/last-games"]');
   assert.equal(back.textContent, '');
@@ -113,11 +118,19 @@ for (const [game, screen, mode, result] of [
   assert.equal(star().textContent, t('lastGames.keep'));
   assert.equal(star().querySelector('svg path').getAttribute('d'), starShape);
   if (game === tiles) {
-    assert.deepEqual([...root.querySelectorAll('.tl-highlights dd')].map(el => el.textContent),
-      [`AT +${state.moves[0].score} pts`, 'AT · 2 letters', '18 min 42 s']);
+    const highlighted = [...root.querySelectorAll('.tl-highlights .mt-row')];
+    assert.equal(highlighted.filter(el => el.getAttribute('aria-label') === 'AT').length, 1);
+    assert.ok(highlighted[0].closest('dl').textContent.includes(t('tiles.end.bestWord')));
+    assert.equal(root.querySelector('.tl-round-time b').textContent, '18 min 42 s');
+    assert.deepEqual([...root.querySelectorAll('.tl-time-rows .tl-end-player')].map(el => el.textContent), ['<Ada>', 'Player 2']);
     assert.deepEqual([...root.querySelectorAll('.tl-score-chart li')].map(el => el.textContent), ['<Ada>', 'Player 2']);
     assert.deepEqual([...root.querySelectorAll('.tl-score-chart polyline')].map(el => el.getAttribute('points').split(' ').length),
-      [3, 3]);
+      [4, 4]);
+    const chart = root.querySelector('.tl-score-chart');
+    assert.equal(chart.querySelector('text[transform]').textContent, t('tiles.match.points'));
+    assert.equal(chart.querySelectorAll('.guide').length, 3);
+    assert.equal(chart.querySelectorAll('circle').length, 6);
+    assert.deepEqual([...chart.querySelectorAll('.value')].map(el => el.textContent), ['8', '4']);
     const board = root.querySelector('.tl-final .tb'), final = board.innerHTML;
     const replay = root.querySelector('[data-replay]'), controls = root.querySelector('.tl-replay-controls');
     const step = key => controls.querySelector(`[data-step="${key}"]`);
@@ -125,42 +138,47 @@ for (const [game, screen, mode, result] of [
     const counter = () => controls.querySelector('b').textContent;
     settings.tilesLast = false; // Replay shows the selected move even with live highlights off.
     replay.click();
-    assert.equal(counter(), 'Move 0 / 2');
+    assert.equal(counter(), 'Move 0 / 3');
     assert.equal(board.querySelectorAll('.t').length, 0);
     assert.equal(marker.getAttribute('visibility'), 'visible');
     assert.ok(step('first').disabled && step('prev').disabled);
     step('next').click();
-    assert.equal(counter(), 'Move 1 / 2');
+    assert.equal(counter(), 'Move 1 / 3');
     assert.equal(controls.querySelector('p').textContent, `<Ada> · AT · ${state.moves[0].score} pts`);
     assert.equal(board.querySelectorAll('.t.last').length, 2);
-    assert.equal(marker.getAttribute('x1'), '174');
+    assert.equal(marker.getAttribute('x1'), '128');
     step('last').click();
-    assert.equal(counter(), 'Move 2 / 2');
+    assert.equal(counter(), 'Move 3 / 3');
     assert.ok(controls.querySelector('p').textContent.includes(t('tiles.hist.passed')));
     assert.equal(board.querySelectorAll('.t.last').length, 0);
-    assert.equal(marker.getAttribute('x1'), '304');
+    assert.equal(marker.getAttribute('x1'), '280');
     assert.ok(step('next').disabled && step('last').disabled);
     step('prev').click();
-    assert.equal(counter(), 'Move 1 / 2');
+    assert.equal(counter(), 'Move 2 / 3');
     step('first').click();
-    assert.equal(counter(), 'Move 0 / 2');
+    assert.equal(counter(), 'Move 0 / 3');
     settings.tilesLast = true;
     replay.click();
     assert.equal(marker.getAttribute('visibility'), 'hidden');
     assert.equal(board.innerHTML, final);
     await new Promise(resolve => setTimeout(resolve, 80));
-    assert.equal(root.querySelector('.tl-look').hidden, false);
-    const history = root.querySelector('.tl-end-history');
-    assert.equal(history.querySelector('h2').textContent, t('tiles.history'));
+    const history = root.querySelector('.tl-end-summary');
+    assert.equal(root.querySelector('.tl-look, .tl-end-history'), null);
+    assert.equal(history.querySelector('h2').textContent, t('tiles.summary'));
     assert.equal(history.querySelector('[data-share]').textContent, t('tiles.share'));
-    const moveRows = () => [...history.querySelectorAll('.tl-hist li:not(.head) .w')].map(el => el.textContent);
-    assert.deepEqual(moveRows(), [t('tiles.hist.passed'), 'at H8']);
+    assert.equal(history.querySelector('.tl-summary-rating').hidden, false);
+    const moveRows = () => [...history.querySelectorAll('.tl-summary-moves > li:not([hidden]) .tl-summary-words')].map(el => el.textContent);
+    const crossLabel = cross.words.map(w => w.w.toUpperCase() + ' ' + w.score).join(' + ');
+    assert.deepEqual(moveRows(), [t('tiles.hist.passed'), crossLabel, 'AT']);
+    // owner 2026-12-02: no per-move expansion; the row carries the rating
+    assert.equal(history.querySelector('[data-player="1"] details'), null);
+    assert.equal(history.querySelector('[data-player="1"] [data-end-rating]').textContent, '100%');
     history.querySelector('[data-filter="1"]').click();
-    assert.deepEqual(moveRows(), [t('tiles.hist.passed')]);
+    assert.deepEqual(moveRows(), [crossLabel]);
     history.querySelector('[data-filter="0"]').click();
-    assert.deepEqual(moveRows(), ['at H8']);
+    assert.deepEqual(moveRows(), [t('tiles.hist.passed'), 'AT']);
     history.querySelector('[data-filter=""]').click();
-    assert.deepEqual(moveRows(), [t('tiles.hist.passed'), 'at H8']);
+    assert.deepEqual(moveRows(), [t('tiles.hist.passed'), crossLabel, 'AT']);
     const canvas = window.HTMLCanvasElement.prototype;
     const noop = () => {};
     canvas.getContext = () => ({
@@ -183,7 +201,9 @@ for (const [game, screen, mode, result] of [
   cleanup?.();
 }
 assert.deepEqual({ ...localStorage }, before);
-assert.deepEqual(fetches.sort(), ['data/en/tiles-familiar.bin', 'data/en/tiles.bin']);
+assert.deepEqual(fetches.sort(), [
+  'data/en/ac.bin', 'data/en/ac.txt', 'data/en/extra.txt', 'data/en/pool.json', 'data/en/tiles-familiar.bin', 'data/en/tiles.bin', 'data/en/vocab.json',
+]);
 
 // A resumable game still has its section heading and card (owner, 2026-11-26).
 for (const [lang, warning] of [['en', 'You will lose this game forever.'], ['pl', 'Ta gra zniknie na zawsze.']]) {
@@ -306,8 +326,9 @@ assert.deepEqual(archive.listRecentFinished('letters').map(g => g.id), [letters.
 assert.deepEqual(archive.listRecentFinished('connect').map(g => g.id), [connect.id]);
 assert.deepEqual(archive.listRecentFinished('tiles').map(g => g.id), [tiles.id]);
 const keptTiles = archive.getFinished(tiles.id);
-for (const key of ['racks', 'bag', 'pending', 'seed', 'turn']) assert.ok(!(key in keptTiles.state));
+for (const key of ['bag', 'pending', 'seed', 'turn']) assert.ok(!(key in keptTiles.state));
 assert.deepEqual(keptTiles.state.moves, state.moves);
+assert.deepEqual(keptTiles.state.racks, state.racks);
 
 lastGamesScreen(root);
 assert.deepEqual(rows(), [letters.id]);
@@ -411,6 +432,34 @@ assert.equal(root.querySelectorAll('.tl-final .t').length, 0);
 assert.ok(root.querySelector('.tl-replay-controls p').textContent.includes(t('tiles.hist.challengeWon')));
 rejectWords(new Error('offline'));
 cleanup();
+
+// Owner 2026-12-02: the result card follows the seat or names the shared-device winner.
+setLang('pl');
+const person = { name: 'Ola' }, bot = { cpu: 'normal' }, rival = { name: '<Jan>' };
+for (const [players, scores, winner, tone, title, score, starSeat, link] of [
+  [[person, bot], [147, 113], 0, 'won', 'Wygrana', 147],
+  [[person, bot], [-3, 147], 1, 'lost', 'Przegrana', -3],
+  [[person, bot], [0, 0], -1, 'draw', 'Remis', 0],
+  [[person, bot, bot], [113, 130, 130], -1, 'lost', 'Przegrana', 113],
+  [[person, rival], [113, 147], 1, 'won', 'Wygrywa <Jan>', 147, 1],
+  [[person, rival], [130, 130], -1, 'draw', 'Remis', null],
+  [[person, rival], [113, 147], 1, 'won', 'Wygrywa <Jan>', 147, 1, { role: 'host', me: 0, local: [1] }],
+]) {
+  const state = newTiles({ lang: 'pl', players, seed: 1, rules: { rating: false } });
+  Object.assign(state, { scores, over: { winner, reason: 'passes', adjust: scores.map(() => 0) } });
+  const game = newGame({ mode: 'tiles', lang: 'pl', state, ...(link ? { link } : {}) });
+  recordTilesEnd(game, -1, {});
+  location.hash = '#/result/' + game.id;
+  const cleanup = await tilesGameScreen(root, game.id, true);
+  const banner = root.querySelector('.outcome');
+  assert.ok(banner.classList.contains(tone));
+  assert.equal(banner.querySelector('.what').textContent, title);
+  assert.equal(banner.querySelectorAll('.mark').length, 1);
+  assert.equal(banner.querySelector('.count')?.textContent ?? null, score == null ? null : `${score}pkt`);
+  assert.equal(banner.querySelector('.player-star')?.className, starSeat == null ? undefined : `player-star pc${starSeat}`);
+  assert.equal(banner.querySelector('.what').children.length, 0);
+  cleanup?.();
+}
 
 window.close();
 console.log('Saved games, home cards, game lists and statistics duration tests passed');

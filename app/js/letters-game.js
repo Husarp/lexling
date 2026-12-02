@@ -5,7 +5,7 @@ import { t, plural, esc, languageName } from './i18n.js';
 import { settings, getSave, getFinished, putSave, recordLettersMove, recordLettersEnd, playClock, collect } from './store.js';
 import { loadWords, resolve } from './engine.js';
 import { feedback, typeLetter, eraseLetter, skipTile, keyStates, MARKED, isLetterKey } from './letters.js';
-import { UI_ICONS, topbar, menuLink, backToResults, keepButton, wireKeep, resultHref, saveExitButton, TILE, outcome, gearButton, wireGear, meaningButton, gameTitle } from './ui.js';
+import { UI_ICONS, topbar, menuLink, backToResults, keepButton, wireKeep, resultHref, practiceBadge, saveExitButton, TILE, outcome, gearButton, wireGear, meaningButton, gameTitle } from './ui.js';
 import { fitAll } from './fit.js';
 import { playCue } from './sound.js';
 import { offensive } from './offensive.js';
@@ -37,7 +37,7 @@ export async function lettersGameScreen(root, id, archived = false) {
   // stuck). Saves from 0.28.2-0.33.3 may still carry `hinted`; it is ignored.
 
   root.innerHTML = `<div class="app" data-screen="letters">
-  ${topbar({ left: archived ? backToResults() : '', gameMenu: !archived, right: gameTitle(game, archived) })}
+  ${archived ? topbar({ left: backToResults(), right: gameTitle(game, true) }) : ''}
   <main class="main"></main>
 </div>`;
   const app = root.firstElementChild, main = app.querySelector('main');
@@ -123,7 +123,7 @@ export async function lettersGameScreen(root, id, archived = false) {
       + stat(t('lt.length'), n, false)
       + stat(t('game.category'), t('cat.' + game.cat))
       + stat(t('game.language'), languageName(game.lang))
-      + `<div class="status-actions">${saveExitButton('letters')}${gearButton('gs-inrow')}</div>`;
+      + `<div class="status-actions">${saveExitButton('letters')}${practiceBadge(game)}${gearButton('gs-inrow')}</div>`;
   }
 
   // ── typing: the keys on screen, a computer's keyboard, and (with the setting) the phone's own ──

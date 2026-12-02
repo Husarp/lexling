@@ -258,6 +258,53 @@ test('installer updates stay hidden until eligible, manually checked, or delay i
   } finally { Date.now = realNow; Object.assign(settings, saved); }
 });
 
+test('Windows polls progress serially and keeps the download bar mounted between reports', async () => {
+  const game = await boot({ platform: 'windows' });
+  const settings = store.settings;
+  const saved = { ...settings };
+  const install = pending();
+  let sample = pending();
+  let calls = 0;
+  const timers = [];
+  const schedule = game.window.setTimeout;
+  game.window.setTimeout = (callback, ms) => ms === 100 ? timers.push(callback) : schedule(callback, ms);
+  game.window.pywebview = { api: {
+    install_update: () => install.promise,
+    update_progress: () => { calls++; return sample.promise; },
+  } };
+  try {
+    Object.assign(settings, { latest: update, latestFiles: { exe: 'installer.exe' }, waitForUpdates: false, updateCheck: true });
+    const { menu } = await import('../app/js/screens.js');
+    menu(game.get('#root'));
+    const download = legacy.getUpdate();
+    const bar = game.get('.upd-bar i');
+    const label = game.get('.upd-text');
+    const first = timers.shift()();
+    assert.equal(calls, 1);
+    assert.equal(timers.length, 0);
+    sample.resolve({ done: 25, total: 200 });
+    await first;
+    assert.equal(bar.style.width, '12.5%');
+    const previousLabel = label.textContent;
+    sample = pending();
+    const second = timers.shift()();
+    sample.resolve({ done: 26, total: 200 });
+    await second;
+    assert.equal(game.get('.upd-bar i'), bar);
+    assert.equal(bar.style.width, '13%');
+    assert.equal(label.textContent, previousLabel);
+    sample = pending();
+    const late = timers.shift()();
+    install.resolve('ok');
+    await download;
+    sample.resolve({ done: 27, total: 200 });
+    await late;
+    assert.equal(legacy.downloadState().phase, 'starting');
+    assert.equal(game.get('.upd-bar'), null);
+    assert.equal(timers.length, 0);
+  } finally { Object.assign(settings, saved); }
+});
+
 test('legacy update reminder waits 30 days, stays dismissed across restarts, and resets on success', async () => {
   const game = await boot({ platform: 'web' });
   const first = await import('../app/js/update.js?stale-first');
@@ -412,14 +459,23 @@ test('web flow preserves progress DOM, uses downloadOnly and holds Installing th
   await game.emit();
   assert.equal(game.get('.ota-banner progress'), progress);
   assert.equal(progress.value, 25);
-  assert.equal(game.get('.ota-banner [data-ota-transfer]').textContent, '25% · 0.3 / 1.0 MB · 1.0 kB/s');
+  const track = game.get('.ota-banner .ota-progress-track');
+  const label = game.get('.ota-banner [data-ota-transfer]');
+  assert.equal(track.style.getPropertyValue('--progress'), '0.25');
+  assert.equal(label.textContent, '25% · 0.3 / 1.0 MB · 1.0 kB/s');
+  game.state.webTransfer = { done: 524288, total: 1048576, speed: 1024 };
+  await game.emit();
+  assert.equal(progress.value, 50);
+  assert.equal(game.get('.ota-banner .ota-progress-track'), track);
+  assert.equal(track.style.getPropertyValue('--progress'), '0.5');
+  assert.equal(label.textContent, '25% · 0.3 / 1.0 MB · 1.0 kB/s');
   assert.match(game.get('.ota-banner').textContent, /You can keep playing/);
   // Native can report the offer removed and the transfer cleared before staged is visible.
   Object.assign(game.state, { busy: false, webDownloadVersion: null, webTransfer: null, available: null });
   await game.emit();
   assert.equal(banner.hidden, false);
   assert.equal(banner.dataset.notice, 'downloading');
-  assert.equal(progress.value, 25);
+  assert.equal(progress.value, 50);
   Object.assign(game.state, { busy: false, staged: readyWeb });
   await game.emit('updateStaged');
   assert.equal(game.get('.ota-banner'), banner);
@@ -446,7 +502,7 @@ test('APK offers use native APK methods and a web update explains its app requir
   assert.equal(game.get('.ota-banner [data-ota-action=offer]'), null);
   game.state.shellAvailable = { ...readyApp, size: 20480000 };
   await game.emit();
-  assert.equal(game.get('.ota-banner [data-ota-note]').textContent, 'Full Android app download · 20.5 MB');
+  assert.equal(game.get('.ota-banner [data-ota-note]').textContent, 'Download the full app · 20.5 MB');
   game.click('.ota-banner [data-ota-action=offer]');
   await flush();
   assert.deepEqual(game.calls('downloadShell'), [[{ downloadOnly: true }]]);
@@ -481,7 +537,7 @@ test('an older shell checking for updates does not replace a waiting APK with pr
   await game.emit();
   assert.equal(game.get('.ota-banner strong').textContent, title);
   assert.equal(game.get('.ota-banner [data-ota-action=offer]').textContent, 'Download update');
-  assert.equal(game.get('[data-ota-apk-note]').textContent, 'Full Android app download · 24.7 MB');
+  assert.equal(game.get('[data-ota-apk-note]').textContent, 'Download the full app · 24.7 MB');
   assert.equal(game.get('[data-ota-needs-app]').textContent, '');
   Object.assign(game.state, { busy: false, status: 'Ready' });
   await game.emit();
@@ -502,7 +558,7 @@ test('a combined release uses one download and one install action', async () => 
   await game.ready();
   const banner = game.get('.ota-banner');
   assert.match(banner.querySelector('strong').textContent, /Android app 9\.2\.0 and Lexling 9\.1\.0/);
-  assert.equal(banner.querySelector('[data-ota-note]').textContent, 'Full Android app download · 22.0 MB');
+  assert.equal(banner.querySelector('[data-ota-note]').textContent, 'Download the full app · 22.0 MB');
   assert.deepEqual(summary(offers(game.state)), [['combined', 'available', appUpdate]]);
   game.click('.ota-banner [data-ota-action=offer]');
   await flush();
@@ -639,7 +695,7 @@ test('Settings renders native fields and sends partials without losing an in-fli
   assert.equal(host.querySelectorAll('.toggle').length, 5);
   assert.equal(get('[data-ota-field=updateNotifications]').hidden, false);
   assert.deepEqual([...host.querySelectorAll('h3')].map(heading => heading.textContent),
-    ['Automatic updates', 'Notifications and new releases', 'Download limits']);
+    ['Update automatically', 'Notifications and new releases', 'Download limits']);
   assert.equal(host.querySelector('select'), get('[data-ota-field=checkFrequency] select'));
   assert.equal(host.querySelectorAll('.ota-limits select').length, 2);
   assert.equal(host.querySelectorAll('select').length, 3);
@@ -709,6 +765,8 @@ test('3A waits for the language chooser and the end of a game, then only Recomme
   const updateSettings = { ...prefs, checkFrequency: '24h', smallFixes: false, setupAnswered: false,
     checkFrequencies: ['open', '1h', '6h', '24h'] };
   const game = await boot({ hash: '#/game', snapshot: { updateSettings } });
+  let setupReady = false;
+  void game.ui.otaSetupReady().then(() => { setupReady = true; });
   store.settings.waitForUpdates = false;
   try {
     await game.ready();
@@ -721,6 +779,7 @@ test('3A waits for the language chooser and the end of a game, then only Recomme
     language.showModal();
     await game.navigate('#/');
     assert.equal(game.get('.ota-setup'), null);
+    assert.equal(setupReady, false);
     language.close();
     language.remove();
     setLang('pl');
@@ -737,6 +796,7 @@ test('3A waits for the language chooser and the end of a game, then only Recomme
     assert.equal(game.state.updateSettings.checkFrequency, 'open');
     await game.emit();
     assert.equal(game.get('dialog'), null);
+    assert.equal(setupReady, true);
   } finally { store.settings.waitForUpdates = true; }
 });
 
@@ -768,6 +828,8 @@ for (const completion of ['editing a preference', 'collapsing Updates', 'leaving
   test('Configure opens Updates and completes setup only after ' + completion, async () => {
     const updateSettings = { ...prefs, smallFixes: false, setupAnswered: false };
     const game = await boot({ snapshot: { updateSettings } });
+    let setupReady = false;
+    void game.ui.otaSetupReady().then(() => { setupReady = true; });
     await game.ready();
     game.click('[data-ota-action=configure]');
     await flush();
@@ -785,6 +847,7 @@ for (const completion of ['editing a preference', 'collapsing Updates', 'leaving
     assert.equal(scrolled, true);
     assert.deepEqual(game.calls('setUpdateSettings'), []);
     assert.equal(game.state.updateSettings.setupAnswered, false);
+    assert.equal(setupReady, false);
 
     if (completion === 'editing a preference') {
       game.click('[data-ota-field=majorUpdates] button');
@@ -798,6 +861,7 @@ for (const completion of ['editing a preference', 'collapsing Updates', 'leaving
     const patch = completion === 'editing a preference' ? { majorUpdates: true, setupAnswered: true } : { setupAnswered: true };
     assert.deepEqual(game.calls('setUpdateSettings'), [[patch]]);
     assert.deepEqual(game.state.updateSettings, { ...updateSettings, ...patch });
+    assert.equal(setupReady, true);
     await game.navigate('#/');
     assert.deepEqual(game.calls('setUpdateSettings'), [[patch]]);
     assert.equal(game.get('dialog'), null);

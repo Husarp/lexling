@@ -149,9 +149,9 @@ for (const [host] of [invites[1], invites[4]]) {
 }
 assert.equal(stops, 3);
 
-async function openJoin(host, send = async () => {}) {
+async function openJoin(host, send = async () => {}, invite = parseJoinRoute(joinRoute(joinPayload(host)))) {
   const listeners = new Map(), joins = [], closes = [];
-  let searches = 0, connect;
+  let searches = 0, connect, rejectJoin;
   window.__netMock = { [host.kind]: {
     state: async () => ({ supported: true, on: true, allowed: true }),
     search: async () => { searches++; },
@@ -160,13 +160,13 @@ async function openJoin(host, send = async () => {}) {
       listeners.set(event, callback);
       return { remove: () => listeners.delete(event) };
     },
-    join(args) { joins.push(args); return new Promise(resolve => { connect = resolve; }); },
+    join(args) { joins.push(args); return new Promise((resolve, reject) => { connect = resolve; rejectJoin = reject; }); },
     close: async ({ id }) => { closes.push(id); },
     send,
   } };
-  const cleanup = tilesJoinScreen(root, host.kind, parseJoinRoute(joinRoute(joinPayload(host))));
+  const cleanup = tilesJoinScreen(root, host.kind, invite);
   await tick();
-  return { listeners, joins, closes, searches, cleanup, connect: () => connect({ id: 'guest' }) };
+  return { listeners, joins, closes, searches, cleanup, connect: () => connect({ id: 'guest' }), reject: () => rejectJoin(new Error('unreachable')) };
 }
 for (const [host, expected] of [invites[0], invites[1], invites[3], invites[5]]) {
   const join = await openJoin(host);
@@ -179,6 +179,37 @@ for (const [host, expected] of [invites[0], invites[1], invites[3], invites[5]])
   assert.deepEqual(join.closes, ['guest']);
   check();
 }
+// A real form click must keep using the scanned address when the first connection failed.
+const [lanWithCode] = invites[6];
+const joinButton = () => root.querySelector('#join-form button[type=submit]');
+const lanRetry = await openJoin(lanWithCode);
+lanRetry.reject();
+await tick();
+assert.equal(root.querySelector('#join-code').value, lanWithCode.code);
+joinButton().click();
+await tick();
+assert.deepEqual(lanRetry.joins, Array(2).fill({ address: lanWithCode.address, pair: true }));
+lanRetry.cleanup();
+lanRetry.connect();
+await tick();
+check();
+
+// Typing a room code uses discovery and the same Join button without a scanned address.
+for (const host of [lanWithCode, { ...invites[5][0], code: lanWithCode.code }]) {
+  const manual = await openJoin(host, undefined, null);
+  root.querySelector('#join-code').value = 'kq7-m2p';
+  joinButton().click();
+  manual.listeners.get('searchDone')();
+  assert.match(root.querySelector('.tl-join-note').textContent, /No game with code KQ7M2P found/);
+  manual.listeners.get('found')({ address: host.address, name: 'Lexling ' + host.code });
+  await tick();
+  assert.deepEqual(manual.joins, [{ address: host.address, pair: true }]);
+  manual.cleanup();
+  manual.connect();
+  await tick();
+  check();
+}
+
 const [bluetooth] = invites[4];
 for (const count of [1, 2]) {
   const join = await openJoin(bluetooth);
@@ -193,6 +224,43 @@ for (const count of [1, 2]) {
   }
   join.cleanup();
   if (count === 1) join.connect();
+  check();
+}
+
+// Bluetooth's advertised name is the phone name. After a discovery miss, the code alone can't find it.
+const [btWithCode] = invites.at(-1);
+const btRetry = await openJoin(btWithCode);
+btRetry.listeners.get('searchDone')();
+assert.match(root.querySelector('.tl-join-note').textContent, /Couldn’t find/);
+joinButton().click();
+btRetry.listeners.get('found')({ name: btWithCode.name, address: 'AB:CD:EF:12:34:50' });
+btRetry.listeners.get('searchDone')();
+await tick();
+assert.deepEqual(btRetry.joins, [{ address: 'AB:CD:EF:12:34:50', pair: true }]);
+btRetry.cleanup();
+btRetry.connect();
+await tick();
+check();
+
+const typedBt = await openJoin(btWithCode, undefined, null);
+root.querySelector('#join-code').value = btWithCode.code;
+joinButton().click();
+typedBt.listeners.get('found')({ name: btWithCode.name, address: 'AB:CD:EF:12:34:50' });
+typedBt.listeners.get('searchDone')();
+assert.match(root.querySelector('.tl-join-note').textContent, /Choose the host’s phone/);
+root.querySelector('[data-address]').click();
+await tick();
+assert.deepEqual(typedBt.joins, [{ address: 'AB:CD:EF:12:34:50', pair: true }]);
+typedBt.cleanup();
+typedBt.connect();
+await tick();
+check();
+
+window.__netMock = { web: {} };
+for (const invite of [parseJoinRoute(joinRoute(joinPayload(lanWithCode))), lanWithCode.code]) {
+  tilesJoinScreen(root, 'lan', invite);
+  assert.match(root.querySelector('[role=status]').textContent, /connection unavailable/);
+  assert.equal(root.querySelector('#join-form'), null);
   check();
 }
 

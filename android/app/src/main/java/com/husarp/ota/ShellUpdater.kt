@@ -22,7 +22,7 @@ import java.util.zip.ZipFile
 class ShellUpdater(private val context: Context, private val engine: Engine,
                    private val verifier: ManifestVerifier, private val checks: UpdateChecks, private val mayInterrupt: () -> Boolean,
                    private val changed: () -> Unit, private val settings: () -> UpdateSettings, private val unmetered: () -> Boolean,
-                   private val mayInstall: (ShellManifest) -> Boolean) {
+                   private val mayInstall: (ShellManifest) -> Boolean, private val downloadChanged: () -> Unit) {
     private val executor = Executors.newSingleThreadExecutor()
     private val transport = HttpsTransport()
     private val dir = File(engine.root,"shell").apply { mkdirs() }
@@ -232,15 +232,19 @@ class ShellUpdater(private val context: Context, private val engine: Engine,
             FileOutputStream(part,offset>0).use { out ->
                 val buffer=ByteArray(65536); var last=0L
                 val downloadSpeed = DownloadSpeed(0)
+                if (offset > 0) {
+                    transfer = TransferState(offset, m.size, 0)
+                    downloadChanged()
+                }
                 while(true) {
                     checkPolicy()
                     val n=r.body.read(buffer); if(n<0) break
                     require(offset+received+n<=m.size) { "APK oversized" }
                     out.write(buffer,0,n); received+=n
                     val ms=(System.nanoTime()-start)/1_000_000
-                    if(ms-last>=500) {
+                    if(ms-last>=100 || offset+received==m.size) {
                         transfer=TransferState(offset+received,m.size,downloadSpeed.sample(received, ms))
-                        status="Downloading Android app ${m.versionName}"; changed(); last=ms
+                        downloadChanged(); last=ms
                     }
                 }
                 out.fd.sync()

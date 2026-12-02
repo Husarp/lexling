@@ -226,6 +226,7 @@ class Bridge:
                 or not re.fullmatch(r"\d+\.\d+\.\d+", version or ""):
             return "failed: unexpected download"
         target = Path(tempfile.gettempdir()) / f"{APP}Setup-{version}.exe"
+        self._progress = {"done": 0, "total": 0}
         try:
             request = urllib.request.Request(url, headers={"User-Agent": APP})
             with urllib.request.urlopen(request, timeout=60) as response, open(target, "wb") as out:

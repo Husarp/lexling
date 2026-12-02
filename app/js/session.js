@@ -17,7 +17,8 @@ export const QUIET_AWAY = 300000;
 const MOVE_WAIT = 5000;      // the log or a fresh welcome must answer a submitted move
 export const REACTION_WINDOW = 10000;
 export const REACTION_ICONS = ['joy', 'wink', 'sunglasses', 'exploding-head', 'thinking', 'monocle',
-  'pleading', 'rage', 'crying', 'yawning', 'clap', 'snail', 'heart'];
+  'pleading', 'rage', 'crying', 'yawning', 'clap', 'snail', 'heart', 'thumbs-up', 'partying',
+  'sleeping', 'melting', 'shushing'];   // owner 2026-12-02: a sixth column, his three picks
 
 function reactionLimit() {
   const received = new Map();
@@ -33,6 +34,30 @@ function reactionLimit() {
 
 // a seat takes its first name for the whole game, even when another phone takes over (owner, 2026-11-14)
 export const seatName = (current, offered) => current || String(offered ?? '').trim().slice(0, 16);
+
+// Owner, 2026-12-02: equal nicknames need distinct labels in the same online game.
+export function distinctSeatNames(names) {
+  const reserved = new Set(names);
+  const used = new Set();
+  return names.map(name => {
+    if (!name) return name;
+    let label = name;
+    if (used.has(label)) {
+      let suffix = 2;
+      do { label = name + ' ' + suffix++; } while (used.has(label) || reserved.has(label));
+    }
+    used.add(label);
+    return label;
+  });
+}
+
+export function nameJoinedSeat(names, seat, offered) {
+  if (names[seat]) return names;
+  const label = distinctSeatNames([...names, seatName('', offered)]).pop();
+  return names.map((name, p) => p === seat ? label : name);
+}
+
+
 
 const parse = text => { try { return JSON.parse(text); } catch { return null; } };
 const sameAction = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -127,7 +152,7 @@ export function seatOrder(players, random, rng = Math.random) {
 // phone can take (not a player out of the game). extra(): more for every phone with who is here (who is away).
 // onApp(seat, open): that phone shows Lexling again, or another app.
 // onDraft(seat, activity): an optional turn status, with no tiles or positions (owner, 2026-11-26).
-// reactionsOpen(): whether the round still accepts reactions. onReaction(icon): show one on this phone.
+// reactionsOpen(): whether the round still accepts reactions. onReaction(icon, p): show one on this phone.
 export function createHost({ players, me = 0, known = [], active = [], local = [], locked = false, game, take, send, drop, onChange = () => {}, onAsk = () => {}, usable = () => true, extra = () => ({}), onApp = () => {}, onDraft = () => {}, reactionsOpen = () => true, onReaction = () => {} }) {
   const seats = Array.from({ length: players }, (_, i) => ({ conn: null, heard: 0, address: known[i]?.address ?? null, device: known[i]?.device ?? '', ...active[i] }));
   const onHost = i => i === me || local.includes(i);
@@ -143,7 +168,7 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
     if (!reactionsOpen() || !REACTION_ICONS.includes(icon) || (p !== me && !allowReaction(p))) return false;
     // The guest that sent it already showed it locally. Take the seat from the connection.
     everyone({ t: 'reaction', id, p, icon }, p);
-    onReaction(icon);
+    onReaction(icon, p);
     return true;
   }
   const empty = () => others().filter(i => !seats[i].conn && usable(i));
@@ -368,7 +393,7 @@ export function createGuest({ name, code, send, on = {} }) {
         const { p, id, icon } = m;
         if (up && round != null && id === round && Number.isInteger(p) && p >= 0 && p < players && p !== seat
           && REACTION_ICONS.includes(icon) && allowReaction(p)) {
-          on.reaction?.(icon);
+          on.reaction?.(icon, p);
         }
         return;
       }
@@ -389,7 +414,7 @@ export function createGuest({ name, code, send, on = {} }) {
     react(icon) {
       if (!ready() || !Number.isInteger(seat) || seat < 0 || seat >= players || !REACTION_ICONS.includes(icon)) return false;
       say({ t: 'reaction', id: round, icon });
-      on.reaction?.(icon);
+      on.reaction?.(icon, seat);
       return true;
     },
     tick() {

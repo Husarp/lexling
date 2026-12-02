@@ -4,6 +4,7 @@ import { t } from './i18n.js';
 import { results, premiums, sizeOf } from './tiles.js';
 import { feedback } from './letters.js';
 import { BACKUP_SECTIONS, backupPreferences, restoreBackupSections } from './backup-data.js';
+import { boardBonusPreference, boardMaterialPreference } from './board-material.js';
 
 // "A hard word": the top ~10 % of the uncategorised pool, for the hard-words statistic.
 // Owner, 2026-11-20: one allowance per mode; lifetime records survive eviction.
@@ -14,7 +15,7 @@ const read = (key, fallback) => {
 const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage blocked: play on, unsaved */ } };
 
 export const deviceLanguage = () => /^pl/i.test(navigator.language) ? 'pl' : 'en';
-const savedSettings = read('wg.settings', {});
+const { tilesFrame, tilesBonus, ...savedSettings } = read('wg.settings', {});
 export const settings = {
   lang: deviceLanguage(),
   buttonSize: '130', textSize: '100',
@@ -29,10 +30,6 @@ export const settings = {
   // "Allow Polish letters" on the new-game screens: on at first, then whatever the player chose last - each
   // game its own choice (owner, 2026-09-25)
   polish: { letters: true, connect: true },
-  // Legacy preference retained in old settings; board tiles now share one colour.
-  // Tiles: the bonus squares in their colours - off: one quiet grey with the labels only (owner, 2026-09-25: "too many
-  // colours on the board")
-  tilesBonus: 'text',        // labels only - the default since 0.51.3 (owner)
   // Classic / muted board and bonus shapes as well as colour (owner, 2026-11-14).
   tilesBoardStyle: 'classic', tilesCb: false, tilesLast: true,
   // Tiles: after each of your moves, how good it was - its points against the best move there was (owner, 2026-09-26)
@@ -53,14 +50,15 @@ export const settings = {
   // 2026-09-27: on by default, can be switched off)
   btRemind: true,
   // Your name is set once in Settings and used when joining online Tiles (owner, 2026-11-14).
-  myName: '',
+  myName: '', myNameAsked: false,
   // Settings → Check for updates: on opening and on coming back (APP-STANDARDS.md: on by default)
   updateCheck: true, waitForUpdates: true, seenVersion: null,
   // Settings → Time (owner, 2026-09-28): the current time on screen; a reminder of the time played, every remindMin minutes
   showClock: false, playRemind: false, remindMin: 90,
   ...savedSettings,
+  tilesBonusLook: boardBonusPreference(savedSettings.tilesBonusLook, tilesBonus) ?? 'auto',
   tilesBonusMarks: savedSettings.tilesBonusMarks === 'symbols' ? 'symbols' : 'letters',
-  tilesFrame: ['wood', 'carved'].includes(savedSettings.tilesFrame) ? savedSettings.tilesFrame : 'plain',
+  tilesBoardMaterial: boardMaterialPreference(savedSettings.tilesBoardMaterial, tilesFrame) ?? 'plain',
 };
 export const saveSettings = () => write('wg.settings', settings);
 // Old saves include the former 100% default without recording whether it was chosen.
@@ -75,6 +73,7 @@ if (!settings.buttonSize130On) {
 if (!settings.rememberSetupOn) { settings.rememberSetup = true; settings.rememberSetupOn = true; saveSettings(); }
 // Carry the old Join name over once; clearing Your name later must not bring it back (owner, 2026-11-14).
 if (!settings.myNameOn) { settings.myName = (settings.myName?.trim() || settings.btName?.trim() || '').slice(0, 16); settings.myNameOn = true; saveSettings(); }
+if (tilesFrame !== undefined || tilesBonus !== undefined) saveSettings();
 
 const defaultStats = {
   // wonGuesses / wonRated are the average-win stat; they count only the wins that qualify (see recordEnd)
@@ -275,15 +274,17 @@ function resultSnapshot(game) {
   if (game.mode === 'tiles') {
     const S = game.state, rated = S.rules?.rating !== false;
     // Preserve the final board and history, with the action log only where end ratings replay it (owner, 2026-11-26).
+    // Owner 2026-12-02: the result lists which tiles were left on each rack.
     result.state = {
-      ...pick(S, ['lang', 'board', 'players', 'rules', 'scores', 'over', 'out', 'cells', 'clock', 'hints', 'moves', 'words']),
+      ...pick(S, ['lang', 'board', 'players', 'rules', 'scores', 'over', 'out', 'cells', 'racks', 'clock', 'hints', 'moves', 'words']),
       ...(rated ? pick(S, ['start', 'log']) : { log: S.log.filter(a => a.type === 'resign' && a.removed) }),
     };
     if (rated && game.evals) result.evals = game.evals.map(ev => ev && {
       ...pick(ev, ['word', 'best', 'reference']),
       ...(ev.rarer ? { rarer: pick(ev.rarer, ['word', 'score']) } : {}),
     });
-    if (game.link) result.link = pick(game.link, ['role', 'me']);
+    // Owner 2026-12-02: keep the seat perspective when reopening a shared-device result.
+    if (game.link) result.link = pick(game.link, ['role', 'me', 'local']);
   }
   return result;
 }

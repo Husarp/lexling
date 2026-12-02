@@ -275,6 +275,7 @@ const { statsScreen, achievementsScreen, games }=await import('../app/js/screens
 const { practiceBadge }=await import('../app/js/ui.js');
 let handlers={};const screen={innerHTML:'',querySelector:()=>null,querySelectorAll(selector){
  if(selector==='[data-tab]')return ['general','guess','letters','connect','tiles'].map(tab=>({dataset:{tab},addEventListener:(k,fn)=>{handlers[tab]=fn;}}));
+ if(selector==='[data-f-lang]')return ['all','pl','en'].map(fLang=>({dataset:{fLang},addEventListener:(k,fn)=>{handlers[fLang]=fn;}}));
  return [];
 }};
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
@@ -287,13 +288,14 @@ for(const lang of ['en','pl']) {
  statsScreen(screen,null,()=>{});
  for(const tab of ['general','guess','letters','connect','tiles']) {
   handlers[tab]();statsScreen(screen,null,()=>{});
-  check(lang+' '+tab+' language filter',screen.innerHTML.includes('data-f-lang="pl"'),tab!=='general');
+  check(lang+' '+tab+' language filter',screen.innerHTML.includes('data-f-lang="pl"'),true);
   check(lang+' '+tab+' no level filter',screen.innerHTML.includes('data-f-lv'),false);
   for(const key of ['stats.time','stats.avgTime','stats.played']) check(lang+' '+tab+' shows '+key,screen.innerHTML.includes(t(key)),true);
   check(lang+' '+tab+' all labels translated',/class="lbl">(?:<[^>]+>)*stats\./.test(screen.innerHTML),false);
   for(const key of ['stats.avgWin','stats.bestWin','stats.streakNow','stats.longest','stats.wordsPerGame','stats.hints'])
    check(lang+' '+tab+' shows only applicable '+key,screen.innerHTML.includes(t(key)),tab==='tiles'&&key==='stats.longest');
   if(tab==='general') {
+   check(lang+' all games defaults to Both',screen.innerHTML.includes(`data-f-lang="all" class="on" aria-pressed="true">${t('lang.both')}`),true);
    check(lang+' finished-by-mode heading',screen.innerHTML.includes(t('stats.byMode')),true);
    check(lang+' per-mode counts have glyphs',(screen.innerHTML.match(/class="lbl"><svg class="glyph /g)??[]).length,4);
   }
@@ -311,6 +313,32 @@ for(const lang of ['en','pl']) {
  }
  check(lang+' online offline translated',t(readinessText('web','offline'))==='net.ready.web.offline',false);
 }
+const { rec: previousRecords, timeMs: previousTime } = stats;
+stats.rec = {
+  plGuess: { m: 'guess', lang: 'pl', end: 'won', ms: 10000 },
+  plTiles: { m: 'tiles', lang: 'pl', end: 'done', finished: 1, ms: 40000 },
+  enTiles: { m: 'tiles', lang: 'en', end: 'done', finished: 1, ms: 72000 },
+};
+stats.timeMs = 180000;
+const refreshStats = () => statsScreen(screen, null, refreshStats);
+const metrics = () => [...screen.innerHTML.matchAll(/<dd><span class="num">([^<]*)/g)].map(match=>match[1]);
+const modeCounts = () => [...screen.innerHTML.matchAll(/data-game="([^"]+)"[^\n]*?<b class="num">(\d+)/g)].map(match=>[match[1],+match[2]]);
+setLang('en');
+refreshStats();
+handlers.general();
+check('Both keeps historical lifetime time',metrics().slice(2),['3 min','40 s']);
+handlers.pl();
+check('Polish filters games and time across modes',metrics(),['2','2','50 s','25 s']);
+check('Polish filters each mode row',modeCounts(),[['guess',1],['letters',0],['connect',0],['tiles',1]]);
+handlers.tiles();
+check('the Tiles tab keeps its own language selection',screen.innerHTML.includes('data-f-lang="all" class="on"'),true);
+handlers.general();
+check('all games remembers the language on return',screen.innerHTML.includes('data-f-lang="pl" class="on"'),true);
+handlers.en();
+check('English filters games and time across modes',metrics(),['1','1','1 min 12 s','1 min 12 s']);
+check('English filters each mode row',modeCounts(),[['guess',0],['letters',0],['connect',0],['tiles',1]]);
+Object.assign(stats,{rec:previousRecords,timeMs:previousTime});
+
 function cleanGame(){return {mode:'guess',guesses:[]};}
 // The old saved games can still wait for open seats. Rooms started in setup keep playing after a drop.
 const source=read('app/js/tiles-game.js');

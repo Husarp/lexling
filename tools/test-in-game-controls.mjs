@@ -38,7 +38,7 @@ const $ = sel => document.querySelector(sel);
 const typed = key => document.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 const base = mode => ({ id: mode, mode, status: 'playing', lang: 'en', diff: 'normal', timeMs: 0 });
 const open = (screen, game) => { putSave(game); location.hash = '#/game/' + game.id; return screen(root, game.id); };
-function gameMenu(selector = '.topbar') {
+function gameMenu(selector) {
   const menu = $(selector + ' .game-menu');
   assert.equal(menu.textContent, 'Menu');
   assert.equal(menu.getAttribute('href'), '#/');
@@ -68,10 +68,8 @@ whatsnewScreen(root);
 headerBack('#/settings', 'Back to Settings');
 
 function guide(mode, board) {
-  gameMenu();
+  assert.equal($('.topbar'), null);
   const before = $(board), hash = location.hash;
-  assert.equal($('.topbar .gname .glyph'), null);
-  assert.ok($('.topbar .gname .nm').textContent.trim());
   assert.equal($('.status-actions .save-exit').getAttribute('href'), '#/games/' + mode);
   assert.equal($('.status-actions .op-quit'), null);
   $('.gs-open').click();
@@ -160,6 +158,7 @@ $('#hint').click();
 assert.equal($('[data-use]').textContent, 'Use hint');
 $('[data-use]').click();
 assert.equal(hints.practice, true);
+assert.equal($('.status-actions .practice-badge').textContent, t('practice'));
 assert.equal(hints.guesses.filter(g => g.hint).length, 1);
 assert.equal($('.empty-ranks'), null);
 $('#hint').click();
@@ -302,7 +301,8 @@ const tiles = newGame({ mode: 'tiles', lang: 'en', toasted: true,
   state: newTiles({ lang: 'en', players: [{}, { cpu: 'expert' }], first: 0, seed: 3, rules: { rating: false } }) });
 location.hash = '#/game/' + tiles.id;
 stop = await tilesGameScreen(root, tiles.id);
-gameMenu();
+assert.equal($('.topbar'), null);
+assert.equal($('.tl-exit').getAttribute('href'), '#/games/tiles');
 $('[data-open="hist"][data-who="0"]').click();
 assert.ok($('.tl-panel-head .tl-x.close-button svg'));
 $('.tl-x').click();
@@ -361,6 +361,48 @@ delete window.HTMLElement.prototype.animate;
 window.HTMLElement.prototype.getBoundingClientRect = measure;
 stop();
 
+// Each tap restarts from the visible positions, including racks with repeated letters.
+const shuffledState = newTiles({ lang: 'en', players: [{}, { cpu: 'expert' }], first: 0, seed: 3 });
+shuffledState.racks[0] = [...'letters'];
+const shuffledGame = { ...base('tiles'), id: 'tiles-shuffle', state: shuffledState, toasted: true };
+stop = await open(tilesGameScreen, shuffledGame);
+const rackTiles = () => [...document.querySelectorAll('.tl-rack .rt')];
+const rackLetters = () => rackTiles().map(tile => tile.firstChild.textContent).join('');
+const shuffle = () => $('[data-act="shuffle"]').click();
+const animations = new Map(), random = Math.random;
+window.HTMLElement.prototype.getBoundingClientRect = function () {
+  if (!this.matches('.tl-rack .rt')) return box;
+  return { ...box, left: Number(this.dataset.slot) * 40 + (animations.get(this)?.offset ?? 0) };
+};
+window.HTMLElement.prototype.animate = function (frames, options) {
+  const flight = { frames, options, offset: 20, cancelled: false, cancel() { this.cancelled = true; } };
+  animations.set(this, flight);
+  return flight;
+};
+try {
+  Math.random = () => 0;
+  shuffle();
+  assert.equal(rackLetters(), 'ettersl');
+  const firstFlights = rackTiles().map(tile => animations.get(tile));
+  assert.equal(firstFlights[0].frames[0].transform, 'translate(40px, 0px)');
+  assert.equal(firstFlights[0].options.duration, 230);
+  shuffle();
+  assert.equal(rackLetters(), 'ttersle');
+  assert.ok(firstFlights.every(flight => flight.cancelled));
+  assert.equal(animations.get(rackTiles()[0]).frames[0].transform, 'translate(60px, 0px)');
+  reducedMotion = true;
+  shuffle();
+  assert.equal(rackLetters(), 'terslet');
+  assert.ok(rackTiles().every(tile => !animations.has(tile)));
+  assert.equal(animations.size, 14);
+} finally {
+  stop();
+  reducedMotion = false;
+  Math.random = random;
+  delete window.HTMLElement.prototype.animate;
+  window.HTMLElement.prototype.getBoundingClientRect = measure;
+}
+
 for (const bonus of [50, 0]) {
   const state = newTiles({ lang: 'en', players: [{}, { cpu: 'expert' }], first: 0, seed: 3, rules: { rating: false, bingo: bonus } });
   state.racks[0] = [...'letters'];
@@ -393,7 +435,8 @@ for (const hints of [0, 1]) {
   state.hints[0] = hints;
   const game = { ...base('tiles'), id: 'tiles-result-' + hints, state: resign(state, 0), toasted: true };
   stop = await open(tilesGameScreen, game);
-  assert.equal($('.result > .eyebrow').textContent, `${t('tiles.end.final')} · ${t('tiles.board.' + state.board)}`);
+  // owner 2026-12-02 (4B): the round settings have their own section; the score card is just "Final score"
+  assert.equal($('.result > .eyebrow').textContent, t('tiles.end.final'));
   assert.deepEqual([...document.querySelectorAll('.result-stats span')].map(el => el.textContent),
     hints ? [`1 ${plural(1, 'tiles.end.hints')}`] : []);
   stop();

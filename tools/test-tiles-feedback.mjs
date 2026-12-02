@@ -43,11 +43,13 @@ for (const lang of ['en', 'pl']) {
     moveError: element(), say: element(), dock: element(), reactionLink: null,
     nameOf: () => 'You', whoCell: () => '<span class="who"><svg></svg></span>',
     lastMove: () => -1, thinking: false, linked: false, fresh: null, linkHtml: '',
-    sendDraft() {}, remote: p => p !== c.solo, linkLine: () => '<p class="mc-link"></p>',
+    sendDraft() {}, paintThinkingTime() {}, remote: p => p !== c.solo, linkLine: () => '<p class="mc-link"></p>',
     cardWords: words => words.map(x => x.w).join(', '), hintMark: () => '', hintPaid: 0,
-    ICON: {}, hintsOn: () => false, canUndo: false, refit() {},
+    ICON: {}, hintsOn: () => false, canUndo: false, moveCardsDirty: false,
+    paintMoveCards(mine, theirs, bag) {
+      c.say.innerHTML = `<div class="mcards">${mine}${theirs}</div><p class="mc-bag">${bag}</p>`;
+    },
   };
-  c.moveCards = c.say;
   runInNewContext(fn('judge') + fn('cardText') + fn('paintSay') + fn('paintDock'), c);
   c.paintSay();
   const neutral = c.say.innerHTML;

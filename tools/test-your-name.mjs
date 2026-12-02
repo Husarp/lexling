@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
+import { boardBonusPreference, boardMaterialPreference } from '../app/js/board-material.js';
 
 let passed = 0;
 const check = (name, actual, expected) => { assert.deepEqual(actual, expected, name); passed++; };
@@ -15,7 +16,7 @@ const init = read('app/js/store.js').split('export const stats')[0].replace(/^im
 const boot = saved => {
   stored.clear();
   if (saved) stored.set('wg.settings', JSON.stringify(saved));
-  return JSON.parse(runInNewContext(init, { localStorage: storage, navigator: { language: 'en' } }));
+  return JSON.parse(runInNewContext(init, { localStorage: storage, navigator: { language: 'en' }, boardMaterialPreference, boardBonusPreference }));
 };
 check('a new install starts unnamed', boot().myName, '');
 check('the old Join name is trimmed and migrated', boot({ btName: '  Łucja  ' }).myName, 'Łucja');
@@ -49,16 +50,44 @@ globalThis.fetch = async path => {
 };
 const { settings, getSave } = await import('../app/js/store.js');
 const { setLang, t } = await import('../app/js/i18n.js');
-const { settingsScreen, tilesJoinScreen, tilesNewScreen } = await import('../app/js/screens.js');
+const { chooseFirstName, settingsScreen, tilesJoinScreen, tilesNewScreen } = await import('../app/js/screens.js');
 const { loadTileWords, STANDARD } = await import('../app/js/tiles.js');
 const { createHost, createLobbyHost } = await import('../app/js/session.js');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const savedName = () => JSON.parse(stored.get('wg.settings')).myName;
 
+settings.myName = 'Łucja';
+chooseFirstName();
+check('an existing migrated name suppresses the prompt', document.querySelector('dialog[open]'), null);
+check('clearing a name later does not reopen setup', boot({ ...JSON.parse(stored.get('wg.settings')), myName: '' }).myNameAsked, true);
+check('an unnamed upgrade can show setup', boot({ lang: 'pl', myNameOn: true }).myNameAsked, false);
+
+for (const lang of ['en', 'pl']) {
+  setLang(lang);
+  Object.assign(settings, { myName: '', myNameAsked: false });
+  chooseFirstName();
+  const dialog = document.querySelector('.first-name[open]');
+  const save = dialog.querySelector('[type=submit]');
+  const skip = dialog.querySelector('[data-skip]');
+  const input = dialog.querySelector('input');
+  check(`${lang}: name prompt localizes its actions`, [save.textContent, skip.textContent], lang === 'pl' ? ['Zapisz', 'Pomiń'] : ['Save', 'Skip']);
+  inputText(input, '   ');
+  check('blank name cannot be saved', save.disabled, true);
+  inputText(input, '  abcdefghijklmnopq  ');
+  check('typing enables Save without persisting the name', [save.disabled, settings.myName], [false, '']);
+  if (lang === 'pl') save.click();
+  else skip.click();
+  const restarted = boot(JSON.parse(stored.get('wg.settings')));
+  check(`${lang}: setup result survives restart`, [restarted.myName, restarted.myNameAsked], [lang === 'pl' ? 'abcdefghijklmnop' : '', true]);
+  chooseFirstName();
+  check('answered name setup does not reopen', document.querySelector('dialog[open]'), null);
+}
+
 for (const lang of ['en', 'pl']) {
   setLang(lang);
   settings.myName = 'Łucja';
   await settingsScreen(root, null, () => {});
+  check(`${lang}: What's new follows Updates`, root.querySelector('[data-section="updates"]').nextElementSibling.dataset.section, 'whatsnew');
   check(`${lang}: Your name is in Online`, root.querySelector('[data-section="online"]').querySelector('.row').querySelector('label').textContent, t('set.myName'));
   const input = root.querySelector('#my-name');
   check(`${lang}: migrated name displayed with safe input attributes`, [input.value, input.getAttribute('maxlength'), input.getAttribute('autocomplete'), input.getAttribute('aria-label')], ['Łucja', '16', 'off', t('set.myName')]);

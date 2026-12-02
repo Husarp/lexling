@@ -26,6 +26,7 @@ const icons = {
 const iconMarkup = name => `<svg class="ota-icon" viewBox="0 0 24 24" aria-hidden="true">${icons[name] || ''}</svg>`;
 const progressMarkup = () => `<div class="ota-progress" hidden>
   <progress max="100" aria-label="${t('ota.progress')}"></progress>
+  <span class="ota-progress-track" aria-hidden="true"></span>
   <span data-ota-transfer></span><p data-ota-keep-playing>${t('ota.keepPlaying')}</p></div>`;
 const updateName = item => t(
   item.channel === 'combined' ? 'ota.combinedName' : item.channel === 'shell' ? 'ota.shellName' : 'ota.webName',
@@ -107,16 +108,29 @@ function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
 }
 
+const transferTextAt = new WeakMap();
 function paintProgress(container, item) {
   const wrap = container.querySelector('.ota-progress');
   wrap.hidden = item?.phase !== 'downloading';
-  if (wrap.hidden) return;
+  if (wrap.hidden) {
+    transferTextAt.delete(wrap);
+    return;
+  }
   const { done, total, speed } = item.transfer || {};
   const bar = wrap.querySelector('progress');
   if (total >= 0) bar.value = total === 0 ? 100 : 100 * Math.min(total, Math.max(0, done || 0)) / total;
   else bar.removeAttribute('value');
-  const percent = bar.hasAttribute('value') ? Math.floor(bar.value) + '%' : '';
-  setText(wrap.querySelector('[data-ota-transfer]'), [percent, amountText(done, total), speedText(speed)].filter(Boolean).join(' · '));
+  const track = wrap.querySelector('.ota-progress-track');
+  track.style.setProperty('--progress', bar.value / 100);
+  const key = noticeKey('downloading', item.version, item.channel, item.versionCode, item.webVersion);
+  const previous = transferTextAt.get(wrap);
+  const now = performance.now();
+  // Owner, 2026-12-01: move the bar with each report and keep the transfer text steady.
+  if (key !== previous?.key || now >= previous.next || (done > 0 && !previous.started) || bar.value === 100) {
+    const percent = bar.hasAttribute('value') ? Math.floor(bar.value) + '%' : '';
+    setText(wrap.querySelector('[data-ota-transfer]'), [percent, amountText(done, total), speedText(speed)].filter(Boolean).join(' · '));
+    transferTextAt.set(wrap, { key, next: now + 1000, started: done > 0 });
+  }
   bar.setAttribute('aria-label', t('ota.progress'));
   setText(wrap.querySelector('[data-ota-keep-playing]'), t('ota.keepPlaying'));
 }
@@ -142,6 +156,8 @@ function mount(ota) {
   let savedTheme, themeTask, safeSent, safeTask;
   let saving, policyRevision = 0, saveError = false;
   let setup, setupChosen = false, configuring = false, openPanel = false;
+  let resolveSetupReady;
+  const setupReady = new Promise(resolve => { resolveSetupReady = resolve; });
 
   const dismissed = new Set();
   const read = (key, session = false) => {
@@ -317,7 +333,7 @@ function mount(ota) {
       trackRelease(state);
       paint();
       void claimCheckNotice();
-    }).catch(() => {}).finally(() => {
+    }).catch(() => { if (!state) resolveSetupReady(); }).finally(() => {
       pendingRefresh = null;
       if (refreshAgain) { refreshAgain = false; void refresh(); }
     });
@@ -626,6 +642,8 @@ function mount(ota) {
   function paintSetup() {
     const unanswered = state?.updateSettings?.setupAnswered === false;
     if (setup && (!unanswered || gameOnScreen())) closeSetup();
+    // Owner 2026-12-01: the name prompt follows update setup, including the Configure path.
+    if (state && (!unanswered || (setupChosen && !configuring))) resolveSetupReady();
     if (!setup && unanswered && !setupChosen && !doc.hidden && !gameOnScreen()
       && !doc.querySelector('dialog[open]') && flow?.phase !== 'installing') {
       setup = doc.createElement('dialog');
@@ -709,9 +727,13 @@ function mount(ota) {
     window.setInterval(() => { if (!doc.hidden) void refresh(); }, 1000);
   }
 
-  void initialize().catch(() => { unavailable = true; paintPanel(); });
+  void initialize().catch(() => { unavailable = true; resolveSetupReady(); paintPanel(); });
   return {
     renderSettings,
+    waitForSetup() {
+      paintSetup();
+      return setupReady;
+    },
     releaseNotes() {
       if (releaseNotes) return releaseNotes;
       try { return JSON.parse(read('lx.ota.releaseNotes')); } catch { return null; }
@@ -723,3 +745,4 @@ const ota = plugin();
 const ui = ota ? mount(ota) : null;
 export const renderOtaSettings = (container, support, versions) => ui?.renderSettings(container, support, versions);
 export const otaReleaseNotes = () => ui?.releaseNotes();
+export const otaSetupReady = () => ui?.waitForSetup();

@@ -117,9 +117,17 @@ export const legacyApkNote = () => platform() === 'android' && settings.latestFi
 // (0.57.0 used Android's download service and the phone's Downloads: on a phone behind a firewall it never started, and
 // it still needed the same permission, for the Files app.) Windows: the desktop app downloads the installer and runs it.
 // A browser: the release page.
-let dl = { phase: 'idle' };   // 'running' { pct } | 'done' { version, asked } | 'starting' (Windows) | 'failed' { why }
+// Owner, 2026-12-01: poll one bridge request at a time, at most ten times per second.
+const PROGRESS_INTERVAL = 100;
+let dl = { phase: 'idle' };   // 'running' { pct, progress } | 'done' { version, asked } | 'starting' (Windows) | 'failed' { why }
 export const downloadState = () => dl;
 const emit = () => window.dispatchEvent(new Event('lexling:update'));
+function reportProgress({ done, total }) {
+  const progress = total > 0 ? Math.max(0, Math.min(100, done / total * 100)) : 0;
+  if (progress === dl.progress) return;
+  dl = { phase: 'running', pct: Math.round(progress), progress };
+  emit();
+}
 const updater = () => {
   const C = window.Capacitor;
   if (!C?.isNativePlatform?.() || C.getPlatform?.() !== 'android') return null;
@@ -136,22 +144,26 @@ export async function getUpdate() {
   if (dl.phase === 'done' && dl.version === settings.latest) { await install(true); return true; }   // Install again
   if (navigator.onLine === false) return true;
   const version = settings.latest;
+  dl = { phase: 'running', pct: 0, progress: 0 };
+  emit();
   try {
     // an earlier one, not needed (0.57.x: a download-service id - cancelled if it never finished)
     if (settings.updateFile) await P.remove({ id: settings.updateFile.id }).catch(() => {});
     await P.download({ url, name: `Lexling-${version}.apk` });
     settings.updateFile = { id: 'cache', version };   // removed once this version runs (cleanUpdate)
     saveSettings();
-    dl = { phase: 'running', pct: 0 };
-    emit();
-    const poll = setInterval(async () => {
+    const poll = async () => {
       const s = await P.progress().catch(() => ({ status: 'failed' }));
-      if (s.status === 'running') { dl = { phase: 'running', pct: s.total > 0 ? Math.round(s.done / s.total * 100) : 0 }; emit(); return; }
-      clearInterval(poll);
+      if (s.status === 'running') {
+        reportProgress(s);
+        window.setTimeout(poll, PROGRESS_INTERVAL);
+        return;
+      }
       if (s.status !== 'done') { dl = { phase: 'failed', why: 'download' }; emit(); return; }
       dl = { phase: 'done', version };
       install(true);
-    }, 500);
+    };
+    window.setTimeout(poll, PROGRESS_INTERVAL);
   } catch { dl = { phase: 'failed', why: 'download' }; emit(); }
   return true;
 }
@@ -179,14 +191,19 @@ document.addEventListener('visibilitychange', () => {
 async function getSetup(api, url) {
   if (dl.phase === 'running') return true;
   if (navigator.onLine === false) return true;
-  dl = { phase: 'running', pct: 0 };
+  dl = { phase: 'running', pct: 0, progress: 0 };
   emit();
-  const poll = setInterval(async () => {
+  let finished = false;
+  const poll = async () => {
     const s = await api.update_progress().catch(() => null);
-    if (s && dl.phase === 'running') { dl = { phase: 'running', pct: s.total > 0 ? Math.round(s.done / s.total * 100) : 0 }; emit(); }
-  }, 700);
+    if (finished) return;
+    if (s) reportProgress(s);
+    timer = window.setTimeout(poll, PROGRESS_INTERVAL);
+  };
+  let timer = window.setTimeout(poll, PROGRESS_INTERVAL);
   const r = await api.install_update(url, settings.latest).catch(e => 'failed: ' + e);
-  clearInterval(poll);
+  finished = true;
+  window.clearTimeout(timer);
   dl = r === 'ok' ? { phase: 'starting' } : { phase: 'failed', why: 'download' };
   emit();
   return true;

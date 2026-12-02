@@ -36,6 +36,7 @@ class Updater(private val context: Context, val engine: Engine, private val veri
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val busy = AtomicBoolean(false)
+    private val downloadChangePending = AtomicBoolean(false)
     @Volatile var lastCheckSucceeded = true
         private set
     @Volatile private var currentCheck: Future<*>? = null
@@ -105,7 +106,7 @@ class Updater(private val context: Context, val engine: Engine, private val veri
     // Read before UpdateChecks creates its own history and the install date is recorded.
     @Volatile private var settings = readSettings()
     val checks = UpdateChecks(context, engine.log) { changed() }
-    val shell = ShellUpdater(context.applicationContext, engine, verifier, checks, { safeToInterrupt }, { changed() }, { updateSettings() }, { unmetered() }, ::canInstallShell)
+    val shell = ShellUpdater(context.applicationContext, engine, verifier, checks, { safeToInterrupt }, { changed() }, { updateSettings() }, { unmetered() }, ::canInstallShell, ::downloadChanged)
     private data class WebNoticeSupport(val token: String, val checks: Boolean, val staleCheck: Boolean)
     @Volatile private var readyWeb: WebNoticeSupport? = null
     fun webCheckNotices() = readyWeb?.takeIf { it.token == launch.token }?.checks
@@ -193,9 +194,19 @@ class Updater(private val context: Context, val engine: Engine, private val veri
         try { action() }
         catch (e: Exception) { engine.log.add("Could not deliver $label: ${e.javaClass.simpleName}: ${e.message}") }
     }
-    private fun changed() { main.post {
+    private fun publishStateChange() {
         deliverUpdate("native update state") { onChange?.invoke() }
         sendEvent("updateStateChanged", JSObject())
+    }
+    // Owner, 2026-12-01: share a 100 ms window across parallel web files and the APK.
+    private fun downloadChanged() {
+        if (downloadChangePending.compareAndSet(false, true)) main.postDelayed({
+            downloadChangePending.set(false)
+            publishStateChange()
+        }, 100)
+    }
+    private fun changed() { main.post {
+        publishStateChange()
         deliverUpdate("Android app update state") {
             val m = shell.manifest()?.takeIf { shell.isReady() }
             if (m == null) shellEventVersion = null
@@ -581,9 +592,9 @@ class Updater(private val context: Context, val engine: Engine, private val veri
         transfer = TransferState(apkBytes, apkBytes + delta, 0)
         val speed = DownloadSpeed(SystemClock.elapsedRealtime())
         val installer = Installer(engine.root, embedded, transport, engine.log,
-            transferProgress = { _, _, received ->
-                transfer = TransferState(apkBytes + received, apkBytes + delta, speed.sample(received, SystemClock.elapsedRealtime()))
-                changed()
+            transferProgress = { done, received ->
+                transfer = TransferState(apkBytes + done.coerceAtMost(delta), apkBytes + delta, speed.sample(received, SystemClock.elapsedRealtime()))
+                downloadChanged()
             }, beforeDownload = { require(consent || policy()) { "Lexling download needs consent" } })
         val staged = installer.stage(web, reusable, { path ->
             if (reusable == current) engine.currentOverlayFile(path)
@@ -717,10 +728,11 @@ class Updater(private val context: Context, val engine: Engine, private val veri
         engine.log.add("${if(consent) "Consented" else "Automatic"} download ${m.version}: ${d.delta} bytes")
         transfer = TransferState(0, d.delta, 0)
         message("Downloading Lexling ${m.version} · ${formatSize(d.delta)}")
-        val installer = Installer(engine.root, engine.embedded, transport, engine.log, progress = { message(it) }, transferProgress = { done, total, received ->
-            progressPercent = if(total==0L) 100 else (done*100/total).toInt()
-            transfer = TransferState(done, total, downloadSpeed.sample(received, SystemClock.elapsedRealtime()))
-            changed()
+        val installer = Installer(engine.root, engine.embedded, transport, engine.log, progress = { status = it }, transferProgress = { done, received ->
+            val covered = done.coerceAtMost(d.delta)
+            progressPercent = if (d.delta == 0L) 100 else (covered * 100 / d.delta).toInt()
+            transfer = TransferState(covered, d.delta, downloadSpeed.sample(received, SystemClock.elapsedRealtime()))
+            downloadChanged()
         }, beforeDownload = {
             require(webAllowed(m, consent || manual)) { "Update is too recent" }
             if (!consent && !automaticDownload(settings,m.kind,d.delta,unmetered(),engine.currentManifest().version in engine.snapshot().blocked)) {

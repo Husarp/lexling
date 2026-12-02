@@ -91,15 +91,15 @@ class TransferTest {
                 }
             },"https://example.test/manifest.json") else response("abcdefgh".toByteArray(),offset)
         }
-        val progress = mutableListOf<Triple<Long, Long, Long>>()
-        val installer=Installer(h.root,embedded,t,h.log, transferProgress = { done, total, received ->
-            progress.add(Triple(done, total, received))
+        val progress = mutableListOf<Pair<Long, Long>>()
+        val installer=Installer(h.root,embedded,t,h.log, transferProgress = { done, received ->
+            progress.add(done to received)
         })
         expectFailure { installer.stage(m,embedded,{null},"https://example.test/manifest.json") }
         assertEquals(4,File(h.root,"staging").walkTopDown().first { it.name.endsWith(".part") }.length())
         val stage=installer.stage(m,embedded,{null},"https://example.test/manifest.json")!!
         assertEquals(listOf(0L,4L),offsets); assertEquals("abcdefgh",File(stage,"files/index.html").readText())
-        assertEquals(Triple(8L, 8L, 4L), progress.last())
+        assertEquals(8L to 4L, progress.last())
     }
     @Test fun serverIgnoringRangeSafelyRestartsFile() {
         val h=Harness(); val m=bundle("1.0.1",listOf(entry("index.html","abcdefgh"))); var attempt=0
@@ -194,7 +194,11 @@ class TransferTest {
             }
             Response(200,ByteArrayInputStream(byAsset.getValue(url.substringAfterLast('/'))),url) { active.decrementAndGet() }
         }
-        val stage=Installer(h.root,embedded,t,h.log).stage(m,embedded,{null},"https://example.test/manifest.json")!!
+        val progress = mutableListOf<Long>()
+        val stage=Installer(h.root,embedded,t,h.log, transferProgress = { done, _ -> progress.add(done) })
+            .stage(m,embedded,{null},"https://example.test/manifest.json")!!
+        assertEquals(m.files.sumOf { it.size }, progress.last())
+        assertTrue(progress.zipWithNext().all { (before, after) -> after >= before })
         assertEquals(4,peak.get()); assertEquals(0,active.get()); assertEquals(9,calls.get())
         for(f in m.files) assertEquals(f.sha256,hash(File(stage,"files/${f.path}")))
         assertTrue(File(stage,"bundle.json").isFile)

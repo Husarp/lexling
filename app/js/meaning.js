@@ -1,3 +1,23 @@
+import { esc, t } from './i18n.js';
+
+// Owner, 2026-12-02: the same small letter tiles sit above the status or definitions.
+export function meaningBody(word, searchIcon) {
+  const tiles = [...word.normalize('NFC').toUpperCase()].map(letter => `<span>${esc(letter)}</span>`).join('');
+  const search = esc(t('def.search'));
+  return `<div class="word-meaning">
+    <div class="def-term">
+      <div class="def-tiles" role="img" aria-label="${esc(word)}">${tiles}</div>
+      <div class="def-result" aria-live="polite"><p class="def-loading"><span aria-hidden="true"></span>${t('def.loading')}</p></div>
+    </div>
+    <button type="button" class="btn btn-outline def-search" data-meaning-search hidden aria-label="${search}" title="${search}">${searchIcon}</button>
+  </div>`;
+}
+
+export function meaningDefinitions({ meanings, base }) {
+  return `${base ? `<p class="help">${t('def.form', { w: esc(base) })}</p>` : ''}
+    <ol>${meanings.map(text => `<li>${esc(text)}</li>`).join('')}</ol>`;
+}
+
 // Wiktionary responses stay local to this device, in memory for this session.
 export function plain(text) {
   return String(text).replace(/<ref\b[^>]*>[\s\S]*?<\/ref>/gi, '').replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, '').replace(/<[^>]*>/g, '')
