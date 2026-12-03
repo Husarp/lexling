@@ -3024,6 +3024,19 @@ svg.app-icon{display:inline-block;flex:none;width:20px;height:20px;vertical-alig
 .wn-fold summary{min-height:44px}
 .wn-fold summary::after{color:var(--text-muted)}
 .wn-details{padding-bottom:14px}
+/* fixes of an update: a timeline at the bottom of its section, each fix folds (owner 2026-12-03, design 1B + 1C) */
+.wn-fixes{margin-top:14px;padding-top:12px;border-top:1px solid var(--line-soft)}
+.wn-fixes-title{color:var(--text-muted);font:600 11px/1.2 var(--font-body);letter-spacing:.1em;text-transform:uppercase;margin-bottom:6px}
+.wn-timeline{position:relative;list-style:none;margin:0;padding:0 0 0 20px}
+.wn-timeline::before{content:"";position:absolute;left:5px;top:14px;bottom:14px;width:2px;border-radius:1px;background:var(--line)}
+.wn-timeline>li{position:relative}
+.wn-timeline>li::before{content:"";position:absolute;left:-19px;top:16px;width:10px;height:10px;border-radius:50%;background:var(--text-dim);box-shadow:0 0 0 3px var(--surface)}
+.wn-timeline>li:first-child::before{background:var(--accent)}
+.wn-fix summary{display:flex;align-items:baseline;gap:8px;min-height:40px;padding-top:10px;cursor:pointer;list-style:none}
+.wn-fix summary::-webkit-details-marker{display:none}
+.wn-fix>summary::after{width:18px;height:18px;align-self:center;color:var(--text-muted)}
+.wn-fix-version{font:700 15px/1 var(--font-display);font-variant-numeric:tabular-nums}
+.wn-fix .wn-changes{font-size:calc(13px * var(--text-scale));color:var(--text-muted);padding-bottom:6px}
 .ota-banner[hidden],.ota-banner [hidden],.ota-settings [hidden],.ota-muted:empty,
 .ota-notice-body [data-ota-notice-action]:empty{display:none}
 

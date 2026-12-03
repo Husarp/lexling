@@ -26,7 +26,7 @@ import { VERSION, REPO } from './version.js';
 import { cleanCode, isCode, newCode } from './net-web.js';
 import { paintClock } from './playtime.js';
 import { checkUpdate, updateWaiting, recentUpdateShown, closeRecentUpdate, updateShown, closeUpdate, legacyApkNote, openUrl, getUpdate, downloadState, installUpdate, updateReminderShown, closeUpdateReminder } from './update.js';
-import { whatsnew, changesFor } from './whatsnew.js';
+import { whatsnew, changesFor, updateLabel } from './whatsnew.js';
 import { otaActive, renderOtaSettings } from './ota.js';
 import { backupMarkup, wireBackup } from './backup-ui.js';
 
@@ -2441,22 +2441,36 @@ export async function settingsScreen(root, _, refresh) {
 export function whatsnewScreen(root) {
   closeRecentUpdate();
   // Owner 2026-12-01: use the localized lists. OTA manifest notes are untagged release text.
-  const [latest, ...earlier] = whatsnew;
-  const meta = (release, tag) => `<${tag} class="wn-version">${esc(release.version)}</${tag}>${release.date
-    ? `<time datetime="${esc(release.date)}">${esc(release.date)}</time>` : ''}`;
+  // Owner 2026-12-03: one section per big update (0.80, 0.79, 0.78) with its own notes; its fixes sit at the bottom of
+  // that section on a timeline, each fix folded (the newest open in the latest update); older updates start folded.
+  const groups = [];
+  for (const release of whatsnew) {
+    const label = updateLabel(release.version), last = groups.at(-1);
+    if (last?.label === label) last.releases.push(release); else groups.push({ label, releases: [release] });
+  }
+  for (const group of groups) {
+    group.main = group.releases.find(r => r.version.endsWith('.0')) || group.releases.at(-1);
+    group.fixes = group.releases.filter(r => r !== group.main);
+  }
+  const date = release => release.date ? `<time datetime="${esc(release.date)}">${esc(release.date)}</time>` : '';
+  const meta = (group, tag) => `<${tag} class="wn-version">${esc(group.label)}</${tag}>${date(group.main)}`;
   const notes = release => `<ul class="wn-changes">${changesFor(release, getLang()).map(text => `<li>${esc(text)}</li>`).join('')}</ul>`;
+  const fixes = (group, openFirst) => group.fixes.length ? `<div class="wn-fixes"><p class="wn-fixes-title">${t('wn.fixes')} (${group.fixes.length})</p>
+    <ol class="wn-timeline">${group.fixes.map((release, i) => `<li><details class="wn-fix"${openFirst && !i ? ' open' : ''}>
+      <summary><span class="wn-fix-version">${esc(release.version)}</span>${date(release)}</summary>${notes(release)}</details></li>`).join('')}</ol></div>` : '';
+  const [latest, ...earlier] = groups;
   root.innerHTML = `<div class="app" data-screen="whatsnew">
     ${topbar({ left: backLink('#/settings', t('wn.back')) })}
     <main class="main">${screenTitle('whatsnew', 'wn.title')}
       <section class="wn-panel wn-feature">
         <p class="wn-kicker">${t('wn.latest')}</p>
         <div class="wn-meta">${meta(latest, 'h2')}</div>
-        ${notes(latest)}
+        ${notes(latest.main)}${fixes(latest, true)}
       </section>
       <section class="wn-past" aria-label="${t('wn.earlier')}">
-        ${earlier.map(release => `<details class="wn-panel wn-fold">
-          <summary>${meta(release, 'span')}</summary>
-          <div class="wn-details">${notes(release)}</div>
+        ${earlier.map(group => `<details class="wn-panel wn-fold">
+          <summary>${meta(group, 'span')}</summary>
+          <div class="wn-details">${notes(group.main)}${fixes(group, false)}</div>
         </details>`).join('')}
       </section>
     </main></div>`;

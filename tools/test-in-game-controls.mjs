@@ -66,6 +66,16 @@ headerBack('#/settings', 'Wróć do ustawień');
 setLang('en');
 whatsnewScreen(root);
 headerBack('#/settings', 'Back to Settings');
+{ // owner 2026-12-03: one section per big update, its fixes on a folding timeline at the bottom, older updates folded
+  const { whatsnew, updateLabel } = await import('../app/js/whatsnew.js');
+  const labels = [...new Set(whatsnew.map(r => updateLabel(r.version)))];
+  assert.equal(root.querySelector('.wn-feature .wn-version').textContent, labels[0]);
+  assert.equal(root.querySelectorAll('.wn-fold').length, labels.length - 1);
+  assert.equal(root.querySelectorAll('.wn-fix').length, whatsnew.filter(r => !r.version.endsWith('.0')).length);
+  const fixes = root.querySelectorAll('.wn-feature .wn-fix');
+  if (fixes.length) { assert.ok(fixes[0].open); assert.equal(fixes[0].querySelector('.wn-fix-version').textContent, whatsnew[0].version); }
+  assert.ok([...fixes].slice(1).every(f => !f.open));
+}
 
 function guide(mode, board) {
   assert.equal($('.topbar'), null);

@@ -1,6 +1,11 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
 // Owner 2026-12-03: the last three updates (0.80, 0.79, 0.78) with every fix between them, each as its own entry.
 export const whatsnew = [
+  { version: '0.80.7', date: '2026-12-03', en: [
+    'What\'s new: each update has its own section, with its fixes on a timeline at the bottom - tap a fix to open it.',
+  ], pl: [
+    'Co nowego: każda aktualizacja ma swoją sekcję, a jej poprawki są na osi czasu na dole - stuknij poprawkę, by ją rozwinąć.',
+  ] },
   { version: '0.80.6', date: '2026-12-03', en: [
     'Tiles options: tap a player card for that player\'s history, bigger History tabs with player icons, the options reopen where you left them, and holding a board or bonus style previews it on the board.',
     'Raised tiles: the edge keeps the tile\'s own colour with soft shading; Engraved bonus squares lose the grey shadows.',
