@@ -56,12 +56,24 @@ class UpdateChecks(context: Context, private val log: EventLog,
             if (manual) {
                 automaticNotices.succeeded(channel)
                 manualNotices.failed(channel, error.failure, manual = true)
-            } else if (!automaticNoticeClaimed) {
+            } else if (!automaticNoticeClaimed && automaticNoticeDue(error.failure)) {
                 automaticNotices.failed(channel, error.failure, manual = true)
             }
         }
         log.add("$channel: ${error.failure.message}${error.cause?.message?.let { ": $it" }.orEmpty()}")
         changed()
+    }
+
+    // Owner 2026-12-02: the game works offline and a single failed check while online is noise, so an automatic
+    // connection failure is reported only after two weeks without a successful check, at most once in two weeks.
+    // A manual check and a bad signature/manifest still report at once. Same rule as connectionNoticeDue in ota-logic.js.
+    private fun automaticNoticeDue(failure: CheckFailure): Boolean {
+        if (failure == CheckFailure.MANIFEST) return true
+        val gap = TimeUnit.DAYS.toMillis(14)
+        val reachedAt = lastSuccess().takeIf { it > 0 } ?: firstObservedAt
+        if (now() - reachedAt < gap || now() - prefs.getLong("connectionNoticeAt", 0) < gap) return false
+        prefs.edit().putLong("connectionNoticeAt", now()).apply()
+        return true
     }
 
     @Synchronized private fun success(channel: CheckChannel) {

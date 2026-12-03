@@ -215,6 +215,32 @@ class UpdateStartupTest {
         assertNull(tracker.claimStaleNotice())
     }
 
+    @Test fun automaticConnectionFailureStaysQuietForTwoWeeks() {
+        val log = EventLog(tmp.newFile())
+        shadowOf(app.getSystemService(ConnectivityManager::class.java)).setActiveNetworkInfo(ShadowNetworkInfo.newInstance(
+            NetworkInfo.DetailedState.CONNECTED, ConnectivityManager.TYPE_WIFI, 0, true, NetworkInfo.State.CONNECTED))
+        val weeks = TimeUnit.DAYS.toMillis(14)
+        var now = 100L
+        fun checks() = UpdateChecks(app, log, { now }) {}
+        val url = "https://github.com/Husarp/lexling/releases/download/shell-channel/shell.json"
+        val failing = Transport { _, _ -> throw HttpStatusException(500) }
+        fun fail(tracker: UpdateChecks, manual: Boolean = false) =
+            assertThrows(CheckException::class.java) { tracker.fetch(CheckChannel.SHELL, url, failing, manual = manual) { it } }
+
+        val first = checks(); fail(first)
+        assertNull(first.claim())
+        now += weeks - 1
+        val later = checks(); fail(later)
+        assertNull(later.claim())
+        now += 2
+        val due = checks(); fail(due)
+        assertNotNull(due.claim())
+        val again = checks(); fail(again)
+        assertNull(again.claim())
+        fail(again, manual = true)
+        assertNotNull(again.claim())
+    }
+
     @Test fun polishUpdateStringsAcceptTheArgumentsPassedByNativeCode() {
         val pl = NativeStrings.context(app, "pl")
         val version = "0.74.0"

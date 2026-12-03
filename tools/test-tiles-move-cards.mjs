@@ -278,6 +278,9 @@ try {
     await start(newGame({ lang: 'en', players: [{ name: 'Ola' }, { name: 'Ada' }, { name: 'Bot', cpu: 'medium' }],
       first: 2, seed: 1, rules: { open: true, rating: false } }));
     const botTimer = root.querySelector('.mc-thinking [role=timer]');
+    const thinkingStatus = root.querySelector('.mc-thinking .mc-thinking-status');
+    check([...thinkingStatus.children].map(el => el.className), ['msg', 'tl-dots', 'tl-thinking-time'],
+      'thinking text, dots and timer stay in one cell outside the score and badge tracks');
     check(botTimer.textContent, '0:00', 'a computer turn starts at zero');
     Date.now = () => begun + 61001;
     clock();

@@ -173,10 +173,14 @@ for (const lang of ['en', 'pl']) {
 
 // Catch drift among the first-paint/runtime table and the actual CSS, and check board/text contrast numerically.
 const css = read('app/css/app.css');
-const tokens = selector => {
+const tokens = (selector, inherited = {}) => {
   const rule = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(m => m[1].split(',').some(s => s.trim() === selector));
   assert.ok(rule, selector);
-  return Object.fromEntries([...rule[2].matchAll(/(--[\w-]+):([^;]+);/g)].map(m => [m[1], m[2].trim()]));
+  const declared = Object.fromEntries([...rule[2].matchAll(/(--[\w-]+):([^;]+);/g)].map(m => [m[1], m[2].trim()]));
+  return Object.fromEntries(Object.entries(declared).map(([name, value]) => {
+    const alias = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+    return [name, alias ? declared[alias] ?? inherited[alias] : value];
+  }));
 };
 const channels = colour => colour.startsWith('#') ? [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16)) : colour.match(/[\d.]+/g).map(Number);
 const luminance = colour => channels(colour).map(n => n / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
@@ -187,7 +191,8 @@ for (const [theme, selector] of [['dark', ':root'], ['light', '[data-theme="ligh
   for (const tier of ['purple', 'gold', 'blue', 'grey']) check(`${theme}: ${tier} rarity chip has readable ink on its soft background`, ratio(tok[`--rare-${tier}-ink`], tok[`--rare-${tier}-bg`]) >= 4.5, true);
 }
 for (const id of ['paper', 'ocean', 'forest', 'contrast']) for (const theme of ['dark', 'light']) {
-  const tok = tokens(`[data-palette=${id}]${theme === 'light' ? '[data-theme=light]' : ':not([data-theme=light])'}`);
+  const palette = `[data-palette=${id}]`;
+  const tok = tokens(palette + (theme === 'light' ? '[data-theme=light]' : ':not([data-theme=light])'), tokens(palette));
   check(`${id}/${theme}: CSS matches the startup background`, tok['--bg'], PALETTES[id][theme]);
   check(`${id}/${theme}: all page and board tokens exist`, ['bg', 'surface', 'surface-2', 'line', 'line-soft', 'text', 'text-muted', 'text-dim', 'tb-sq', 'tb-grid', 'tb-lbl', 'lt-empty', 'lt-edge'].every(k => tok['--' + k]), true);
   check(`${id}/${theme}: page text and board labels are readable`, ratio(tok['--text'], tok['--bg']) >= 7 && ratio(tok['--tb-lbl'], tok['--tb-sq']) >= 4.5, true);

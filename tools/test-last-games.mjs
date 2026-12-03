@@ -107,7 +107,8 @@ for (const [game, screen, mode, result] of [
   const cleanup = await screen(root, game.id, true);
   assert.ok(root.querySelector(`[data-screen="${mode}"] ${result}`));
   assert.equal(root.querySelectorAll('.outcome .mark').length, 1);
-  assert.ok(root.querySelector('.outcome .outcome-pattern'));
+  if (game === tiles) assert.equal(root.querySelector('.outcome .tl-outcome-art').getAttribute('src'), 'img/tiles-results/won.svg');
+  else assert.ok(root.querySelector('.outcome .outcome-pattern'));
   if (game === letters) assert.equal(root.querySelector('.lt-board .lt-row:last-child').textContent, 'stare');
   const back = root.querySelector('.topbar .game-back[href="#/last-games"]');
   assert.equal(back.textContent, '');
@@ -129,7 +130,13 @@ for (const [game, screen, mode, result] of [
     const chart = root.querySelector('.tl-score-chart');
     assert.equal(chart.querySelector('text[transform]').textContent, t('tiles.match.points'));
     assert.equal(chart.querySelectorAll('.guide').length, 3);
-    assert.equal(chart.querySelectorAll('circle').length, 6);
+    for (const line of chart.querySelectorAll('polyline')) {
+      const dots = line.parentElement.querySelectorAll('circle');
+      assert.equal(dots.length, 1);
+      const endpoint = line.getAttribute('points').split(' ').at(-1).split(',').map(Number);
+      const dot = [Number(dots[0].getAttribute('cx')), Number(dots[0].getAttribute('cy'))];
+      assert.ok(dot.every((coordinate, i) => Math.abs(coordinate - endpoint[i]) < 0.01));
+    }
     assert.deepEqual([...chart.querySelectorAll('.value')].map(el => el.textContent), ['8', '4']);
     const board = root.querySelector('.tl-final .tb'), final = board.innerHTML;
     const replay = root.querySelector('[data-replay]'), controls = root.querySelector('.tl-replay-controls');
@@ -166,7 +173,9 @@ for (const [game, screen, mode, result] of [
     assert.equal(root.querySelector('.tl-look, .tl-end-history'), null);
     assert.equal(history.querySelector('h2').textContent, t('tiles.summary'));
     assert.equal(history.querySelector('[data-share]').textContent, t('tiles.share'));
-    assert.equal(history.querySelector('.tl-summary-rating').hidden, false);
+    const rating = history.querySelector('.tl-summary-rating');
+    assert.equal(rating.hidden, false);
+    assert.equal(rating.open, true);
     const moveRows = () => [...history.querySelectorAll('.tl-summary-moves > li:not([hidden]) .tl-summary-words')].map(el => el.textContent);
     const crossLabel = cross.words.map(w => w.w.toUpperCase() + ' ' + w.score).join(' + ');
     assert.deepEqual(moveRows(), [t('tiles.hist.passed'), crossLabel, 'AT']);
@@ -469,14 +478,14 @@ cleanup();
 // Owner 2026-12-02: the result card follows the seat or names the shared-device winner.
 setLang('pl');
 const person = { name: 'Ola' }, bot = { cpu: 'normal' }, rival = { name: '<Jan>' };
-for (const [players, scores, winner, tone, title, score, starSeat, link] of [
+for (const [players, scores, winner, tone, title, score, link] of [
   [[person, bot], [147, 113], 0, 'won', 'Wygrana', 147],
   [[person, bot], [-3, 147], 1, 'lost', 'Przegrana', -3],
   [[person, bot], [0, 0], -1, 'draw', 'Remis', 0],
   [[person, bot, bot], [113, 130, 130], -1, 'lost', 'Przegrana', 113],
-  [[person, rival], [113, 147], 1, 'won', 'Wygrywa <Jan>', 147, 1],
+  [[person, rival], [113, 147], 1, 'won', 'Wygrywa <Jan>', 147],
   [[person, rival], [130, 130], -1, 'draw', 'Remis', null],
-  [[person, rival], [113, 147], 1, 'won', 'Wygrywa <Jan>', 147, 1, { role: 'host', me: 0, local: [1] }],
+  [[person, rival], [113, 147], 1, 'won', 'Wygrywa <Jan>', 147, { role: 'host', me: 0, local: [1] }],
 ]) {
   const state = newTiles({ lang: 'pl', players, seed: 1, rules: { rating: false } });
   Object.assign(state, { scores, over: { winner, reason: 'passes', adjust: scores.map(() => 0) } });
@@ -488,8 +497,15 @@ for (const [players, scores, winner, tone, title, score, starSeat, link] of [
   assert.ok(banner.classList.contains(tone));
   assert.equal(banner.querySelector('.what').textContent, title);
   assert.equal(banner.querySelectorAll('.mark').length, 1);
+  assert.equal(banner.querySelector('.tl-outcome-art').getAttribute('src'), `img/tiles-results/${tone}.svg`);
   assert.equal(banner.querySelector('.count')?.textContent ?? null, score == null ? null : `${score}pkt`);
-  assert.equal(banner.querySelector('.player-star')?.className, starSeat == null ? undefined : `player-star pc${starSeat}`);
+  if (tone === 'draw') {
+    assert.ok(banner.querySelector('.mark circle.outcome-ring'));
+    assert.ok(banner.querySelector('.mark path[d="M4.5 6h7m-7 4h7"]'));
+  } else {
+    const icon = tone === 'won' ? 'crown' : 'sunset';
+    assert.equal(banner.querySelector('.mark img').getAttribute('src'), `img/tiles-results/${icon}.svg`);
+  }
   assert.equal(banner.querySelector('.what').children.length, 0);
   cleanup?.();
 }

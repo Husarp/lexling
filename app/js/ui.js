@@ -350,18 +350,20 @@ export const modeTag = mode => `<span class="mode-tag">${GLYPH[mode]}${t('mode.'
 
 // Owner 2026-12-02: board-square pattern with one ringed mark on the left (1C).
 const RESULT_MARK = { won: 'm3.5 8 3 3 6-6.5', lost: 'm4.5 4.5 7 7m0-7-7 7', draw: 'M4.5 6h7m-7 4h7' };
-export function resultBanner(tone, what, count, unit, { winner, note } = {}) {
+const TILES_RESULT_ICON = { won: 'crown', lost: 'sunset' };
+export function resultBanner(tone, what, count, unit, { winner, note, tiles = false } = {}) {
   const named = winner != null;
-  return `<div class="outcome ${tone}${named ? ` named pc${winner}` : ''}" role="status">
-    <svg class="outcome-pattern" aria-hidden="true" focusable="false">
+  const icon = tiles && TILES_RESULT_ICON[tone];
+  return `<div class="outcome ${tone}${named ? ` named pc${winner}` : ''}${tiles ? ' tl-outcome' : ''}" role="status">
+    ${tiles ? `<img class="tl-outcome-art" src="img/tiles-results/${tone}.svg" alt="">` : `<svg class="outcome-pattern" aria-hidden="true" focusable="false">
       <defs><pattern id="outcome-squares" width="23" height="23" patternUnits="userSpaceOnUse" patternTransform="rotate(-16)">
         <rect x="1" y="1" width="19" height="19" rx="4" fill="currentColor" fill-opacity=".08" stroke="currentColor" stroke-opacity=".38"/>
         <path d="M5 5h9" stroke="currentColor" stroke-opacity=".26" stroke-linecap="round"/>
       </pattern></defs>
       <rect width="100%" height="100%" fill="url(#outcome-squares)"/>
-    </svg>
+    </svg>`}
     <span class="mark" aria-hidden="true">
-      <svg viewBox="16 13 78 78" focusable="false">
+      ${icon ? `<img src="img/tiles-results/${icon}.svg" alt="">` : `<svg viewBox="16 13 78 78" focusable="false">
         <circle cx="55" cy="52" r="37" fill="currentColor" opacity=".14"/>
         <circle class="outcome-ring" cx="55" cy="52" r="32" stroke="currentColor" stroke-opacity=".75" stroke-width="1.5"/>
         <circle cx="55" cy="52" r="26" fill="currentColor" opacity=".13"/>
@@ -370,7 +372,7 @@ export function resultBanner(tone, what, count, unit, { winner, note } = {}) {
         <circle cx="21" cy="67" r="2.5" fill="currentColor" opacity=".7"/>
         ${named ? '' : `<path d="${RESULT_MARK[tone]}" transform="translate(31 28) scale(3)" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>`}
       </svg>
-      ${named ? `<span class="player-star pc${winner}"></span>` : ''}
+      ${named ? `<span class="player-star pc${winner}"></span>` : ''}`}
     </span>
     <span class="outcome-label"><span class="what">${what}</span>${note ? `<small>${note}</small>` : ''}</span>
     ${count == null ? '' : `<span class="count">${count}<small>${unit}</small></span>`}
@@ -399,6 +401,7 @@ export function applyAccent() {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
   const hover = [r, g, b].map(c => Math.round(dark ? c + (255 - c) * .22 : c * .78));
   style.setProperty('--accent', hex);
+  style.setProperty('--dark-accent', darkVariant || ACCENTS[name]);
   style.setProperty('--player-star', `url("../img/player/star-${name}.webp")`);
   style.setProperty('--accent-hover', `rgb(${hover.join(',')})`);
   style.setProperty('--on-accent', dark ? '#000000' : '#FFFFFF');

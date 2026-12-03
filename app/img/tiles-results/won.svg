@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
+  <style>
+    :root {
+      --shade: #142c25;
+      --edge: #4f806b;
+      --hi: #fff1b7;
+      --mid: #e3c179;
+      --low: #a77746;
+    }
+    .paper { fill: #e7f2e8; }
+    .flecks { opacity: .46; }
+    .sparks { opacity: .68; }
+  </style>
+  <defs>
+    <linearGradient id="field" x2="1" y2=".75">
+      <stop stop-color="var(--edge)"/><stop offset=".58" stop-color="var(--shade)"/><stop offset="1" stop-color="#10121b"/>
+    </linearGradient>
+    <radialGradient id="halo" gradientUnits="userSpaceOnUse" cx="48" cy="51" r="112" gradientTransform="translate(-15 6) scale(1.3 .88)">
+      <stop stop-color="var(--mid)" stop-opacity=".42"/><stop offset=".38" stop-color="var(--low)" stop-opacity=".34"/>
+      <stop offset="1" stop-color="var(--edge)" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grain" width="23" height="17" patternUnits="userSpaceOnUse">
+      <path d="M2 4h1m6 11h1m5-6h1m5-7h1" fill="none" stroke="var(--hi)" stroke-width=".6"/>
+      <path d="M6 7h1m13 6h1m-8-9h1" fill="none" stroke="#111622" stroke-width=".8"/>
+    </pattern>
+    <linearGradient id="fade" x2="1" y2="0">
+      <stop stop-color="var(--mid)" stop-opacity=".78"/><stop offset=".43" stop-color="var(--edge)" stop-opacity=".24"/>
+      <stop offset="1" stop-color="var(--mid)" stop-opacity=".46"/>
+    </linearGradient>
+    <pattern id="board" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(-16)">
+      <rect x="1.5" y="1.5" width="24" height="24" rx="4" fill="none" stroke="var(--mid)" stroke-width=".8"/>
+      <path d="M6 4h14m2 16v2h-4" stroke="var(--hi)" stroke-width=".6" fill="none"/>
+    </pattern>
+    <linearGradient id="board-mask">
+      <stop offset=".14" stop-color="white"/><stop offset=".57" stop-color="white" stop-opacity=".04"/>
+      <stop offset="1" stop-color="white" stop-opacity=".96"/>
+    </linearGradient>
+    <path id="spark" d="M0-4c.3 2.7 1.3 3.7 3.5 4-2.2.4-3.2 1.4-3.5 4-.3-2.6-1.3-3.6-3.5-4 2.2-.3 3.2-1.3 3.5-4Z"/>
+  </defs>
+  <rect class="paper" width="100%" height="100%"/>
+  <g class="ground">
+    <rect width="100%" height="100%" fill="url(#field)"/>
+    <svg x="0" y="0" width="200" height="100%" viewBox="0 0 200 102" preserveAspectRatio="none">
+      <rect width="200" height="102" fill="url(#halo)"/>
+    </svg>
+  </g>
+  <rect width="100%" height="100%" fill="url(#grain)" opacity=".24"/>
+  <mask id="board-fade"><rect width="100%" height="100%" fill="url(#board-mask)"/></mask>
+  <rect width="100%" height="100%" fill="url(#board)" mask="url(#board-fade)" opacity=".26"/>
+  <svg width="100%" height="100%" viewBox="0 0 334 102" preserveAspectRatio="none">
+    <path d="M-7 70 189-4m-71 108 223-84m-97 83 97-37" fill="none" stroke="url(#fade)" stroke-width=".7" opacity=".55"/>
+  </svg>
+  <g class="flecks" fill="var(--hi)">
+    <circle cx="17" cy="29" r="1"/><circle cx="30" cy="17" r=".75"/><circle cx="60" cy="12" r="1.1"/>
+    <circle cx="82" cy="25" r="1.15"/><circle cx="77" cy="80" r="1.2"/><circle cx="24" cy="78" r=".75"/>
+    <circle cx="63" cy="89" r=".8"/><circle cx="99" cy="17" r=".8"/><circle cx="110" cy="83" r=".8"/>
+    <circle cx="127" cy="90" r="1"/><circle cx="56.29%" cy="20" r=".8"/><circle cx="65.87%" cy="81" r="1.1"/>
+    <circle cx="80.24%" cy="17" r="1"/><circle cx="89.52%" cy="85" r="1.1"/><circle cx="94.31%" cy="21" r=".85"/>
+  </g>
+  <g class="sparks" fill="var(--hi)">
+    <path d="M75 16c.4 4 1.7 5.4 5 6-3.3.6-4.6 2-5 6-.4-4-1.7-5.4-5-6 3.3-.6 4.6-2 5-6Z"/>
+    <use href="#spark" x="17" y="66"/>
+    <use href="#spark" x="115" y="82"/>
+    <use href="#spark" x="100%" y="18" transform="translate(-71)"/>
+    <use href="#spark" x="100%" y="88" transform="translate(-11)"/>
+  </g>
+</svg>

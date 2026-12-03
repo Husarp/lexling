@@ -291,7 +291,7 @@ function scoreChart(state, totals) {
       <text x="166" y="177" text-anchor="middle">${t('tiles.match.move')}</text>
       ${ends.map(end => `<g class="pc${end.p}">
         <polyline points="${totals.map((scores, i) => `${x(i).toFixed(2)},${y(scores[end.p]).toFixed(2)}`).join(' ')}"/>
-        ${(last ? moves.slice(1) : moves).map(move => `<circle cx="${x(move)}" cy="${y(totals[move][end.p])}" r="3"/>`).join('')}
+        <circle cx="${x(last)}" cy="${end.y}" r="3"/>
         ${end.labelY !== end.y ? `<line class="leader" x1="${x(last) + 4}" y1="${end.y}" x2="${x(last) + 10}" y2="${end.labelY}"/>` : ''}
         <text class="value" x="${x(last) + 12}" y="${end.labelY + 4}">${end.score}</text>
       </g>`).join('')}
@@ -1106,6 +1106,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   function paintMoveCards(mine, theirs, bag) {
     if (!cardHtml.length) moveCards.innerHTML = '<div class="mcards"></div><p class="mc-bag"></p>';
     const cards = moveCards.firstElementChild;
+    cards.classList.toggle('has-rarity', rareOn());
     [mine, theirs].forEach((html, i) => {
       if (cardHtml[i] === html) return;
       const card = cards.children[i];
@@ -1201,7 +1202,7 @@ export async function tilesGameScreen(root, id, archived = false) {
       : mine >= 0 ? moveCard(mine, 'me')
       : message(me, 'me', linked && remote(S.turn) ? t('tiles.say.waiting') : prompt);
     const other = !linked && thinking && !S.over
-      ? `<div class="mc them pc${S.turn} mc-thinking">${whoCell(S.turn)}${cardText('msg', t('tiles.bt.stillThinking', { name: esc(nameOf(S, S.turn)) }))}${thinkingDots}${thinkingTime()}</div>`
+      ? `<div class="mc them pc${S.turn} mc-thinking">${whoCell(S.turn)}<div class="mc-thinking-status">${cardText('msg', t('tiles.bt.stillThinking', { name: esc(nameOf(S, S.turn)) }))}${thinkingDots}${thinkingTime()}</div></div>`
       : theirs >= 0 ? moveCard(theirs, 'them') : '';
     const html = linked ? linkLine() : '';
     if (reactionLink && linkHtml !== html) reactionLink.innerHTML = html;
@@ -2598,7 +2599,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     const what = winner == null ? t('tiles.end.' + tone) : t('tiles.end.wins', { name: esc(nameOf(S, winner)) });
     const score = solo >= 0 ? S.scores[solo] : winner == null ? null : S.scores[winner];
     const note = withdrawn ? t(removedPlayer(S, solo) ? 'net.removed' : 'tiles.end.gaveUp') : '';
-    const head = resultBanner(tone, what, score == null ? null : num(score), t('tiles.hist.pts'), { winner, note });
+    const head = resultBanner(tone, what, score == null ? null : num(score), t('tiles.hist.pts'), { winner, note, tiles: true });
     const order = finalOrder(S);
     // Keep the computer level next to its name (owner, 2026-09-26).
     const nameLv = p => endPlayer(S, p) + (!inPlay(p) ? ` <small>(${t('net.withdrawn')})</small>` : '') +
@@ -2677,7 +2678,7 @@ export async function tilesGameScreen(root, id, archived = false) {
       <div class="tl-end-summary-head"><h2 id="tl-end-summary-title">${t('tiles.summary')}</h2>
         <button class="btn btn-outline" type="button" data-share>${ICON.share}${t('tiles.share')}</button></div>
       <p class="help tl-share-status" role="status"></p>
-      ${rateOn() ? `<details class="tl-summary-rating" hidden><summary>${t('tiles.eval')}</summary>
+      ${rateOn() ? `<details class="tl-summary-rating" open hidden><summary>${t('tiles.eval')}</summary>
         <ul class="tl-evals"></ul><div class="tl-hsw" hidden><span>${t('tiles.eval.countHints')}</span><button type="button" class="toggle on" role="switch" aria-checked="true" aria-label="${t('tiles.eval.countHints')}"></button></div>
         <p class="help">${t('tiles.eval.help')}</p></details>` : ''}
       <div class="seg" role="group" aria-label="${t('tiles.summary.filter')}">${[[null, t('tiles.hist.all')], ...S.players.map((_, p) => [p, endPlayer(S, p)])].map(([p, label]) =>

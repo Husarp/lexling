@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-39 -39 78 78">
+  <style>:root { --hi: #ffe3bd; --mid: #e9a687; }</style>
+  <defs>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="var(--hi)"/><stop offset="1" stop-color="var(--mid)"/>
+    </linearGradient>
+    <radialGradient id="sun-glow">
+      <stop offset=".25" stop-color="var(--mid)" stop-opacity=".68"/>
+      <stop offset="1" stop-color="var(--mid)" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="horizon">
+      <stop stop-color="var(--mid)" stop-opacity="0"/><stop offset=".2" stop-color="var(--mid)"/>
+      <stop offset=".5" stop-color="var(--hi)"/><stop offset=".8" stop-color="var(--mid)"/>
+      <stop offset="1" stop-color="var(--mid)" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <ellipse rx="37" ry="31" fill="url(#sun-glow)"/>
+  <g transform="translate(0 3)"><path d="M-24 0a24 24 0 0 1 48 0Z" fill="url(#sun)" stroke="var(--hi)" stroke-opacity=".78" stroke-width=".8"/></g>
+  <path d="M-36 3H36" stroke="url(#horizon)" stroke-width="1.5"/>
+  <path d="M-24 9h11m5 0h31m-40 6h25m5 0h5m-24 6h12" fill="none" stroke="var(--mid)" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M-26-16v6m-3-3h6m47-3h5m-2.5-2.5v5" stroke="var(--hi)" stroke-opacity=".8" stroke-linecap="round"/>
+</svg>

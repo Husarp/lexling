@@ -147,12 +147,13 @@ for (const zoom of [1, 1.75]) {
   grid.getBoundingClientRect = () => box(left, top, 344 * zoom, 344 * zoom);
   const flight = run(pairBreakdown, ['main', 'left']);
   flight.build(T.wordAppear + 1);
-  const centres = Array.from({ length: 15 }, (_, i) => zoom * ((i + .5) * 345 / 15 - .5));
-  for (const label of $$('.tl-score-word-name')) {
+  // Owner 2026-12-02: the word ribbon sits right under its number (above it at the bottom edge), never on it.
+  $$('.tl-score-word-name').forEach((label, i) => {
+    const [, x, y] = $$('.tl-score-branch')[i].style.transform.match(/translate3d\(([-\d.]+)px, *([-\d.]+)px/).map(Number);
     check(label.hidden, false);
-    check(centres.some(x => Math.abs(left + x - parseFloat(label.style.left)) <= .5), true);
-    check(centres.some(y => Math.abs(top + y - parseFloat(label.style.top)) <= .5), true);
-  }
+    check(Math.abs(parseFloat(label.style.left) - x) <= 8, true, `label x ${label.style.left} vs ${x}`);
+    check(Math.abs(Math.abs(parseFloat(label.style.top) - y) - 24) <= .5, true);
+  });
   flight.cancel();
 }
 grid.getBoundingClientRect = originalGridRect;
@@ -168,8 +169,10 @@ check(words(), breakdown.words.map(word => word.score));
 multi.finish(multi.land(0) + Math.min(T.mergeStagger, T.mergeAppear) / 2);
 // a branch counts the moment it disappears into the total (owner, 2026-11-30), so at least the smallest word is in
 check([$('.tl-score-total').hidden, Number($('.tl-score-total').textContent) >= Math.min(...breakdown.words.map(word => word.score))], [false, true]);
+const earlyTotal = scale($('.tl-score-total'));
 multi.beforeFly();   // the merged total rests before flying
 check($('.tl-score-total').textContent, '+' + breakdown.score);
+check(scale($('.tl-score-total')) > earlyTotal, true);   // it grew with the points it took in
 multi.cancel();
 check([frames.size, $('.tl-score-flight')], [0, null]);
 
@@ -179,8 +182,9 @@ bingo.finish(bingo.bingoFlight - T.bingoHold / 2);
 check([$('.tl-score-bingo').textContent, $('.tl-score-bingo').hidden, words()[0]], ['+50', false, seven.score - 50]);
 bingo.finish(bingo.bingoCount + T.bingoCount / 2);
 check(words()[0] > seven.words[0].score && words()[0] < seven.score, true);
-check([scale($('.tl-score-value')) > 1, scale($('.tl-score-word')), $('.tl-score-value').style.transformOrigin],
-  [true, 1, '50% 100%']);
+// the number grows with the points it takes in (owner 2026-12-02): a bingo's big total ends larger than a word's
+check([scale($('.tl-score-value')) > 1, scale($('.tl-score-word')) > 1, $('.tl-score-value').style.transformOrigin],
+  [true, true, '50% 100%']);
 bingo.beforeFly();
 check($('.tl-score-value').textContent, '+' + seven.score);
 bingo.cancel();

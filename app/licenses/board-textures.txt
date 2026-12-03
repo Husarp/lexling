@@ -3,33 +3,33 @@ Lexling Tiles board textures
 The bed and rim WebPs in img/boards/ are derived from CC0 1.0 base
 colour textures. Licence: https://creativecommons.org/publicdomain/zero/1.0/
 
-oak-bed.webp, oak-rim.webp
-  ambientCG Wood 049 — warm-graded oak grain with a mitred rim
-  https://ambientcg.com/view?id=Wood049
+oak-honey-bed.webp, oak-honey-rim.webp
+  ambientCG Wood 052 — honey oak grain with a mitred rim
+  https://ambientcg.com/a/Wood052
 
 walnut-bed.webp, walnut-rim.webp
   3D Textures Wood Base Walnut 001 — rotated and graded walnut grain
   https://3dtextures.me/2026/11/02/wood-base-walnut-001/
 
-ebony-bed.webp, ebony-rim.webp
-  ambientCG Wood 051 — hardwood graded for the ebony look
-  https://ambientcg.com/view?id=Wood051
+ebony-smoked-bed.webp, ebony-smoked-rim.webp
+  Poly Haven Dark Wood — smoked wood grain with a mitred rim
+  https://polyhaven.com/a/dark_wood
 
-marble-bed.webp
-  ambientCG Marble 012 — white veined slab
-  https://ambientcg.com/view?id=Marble012
+marble-ivory-bed.webp
+  ambientCG Marble 014 — ivory veined slab
+  https://ambientcg.com/a/Marble014
 
-marble-rim.webp
+marble-ivory-rim.webp
   ambientCG Marble 016 — toned green
-  https://ambientcg.com/view?id=Marble016
+  https://ambientcg.com/a/Marble016
 
-felt-bed.webp
-  ambientCG Fabric 034 — neutral felt dyed green
-  https://ambientcg.com/view?id=Fabric034
+felt-navy-bed.webp
+  ambientCG Fabric 030 — navy cloth
+  https://ambientcg.com/a/Fabric030
 
-felt-rim.webp
-  Poly Haven Lacquered Cherry Wood — mitred and graded
-  https://polyhaven.com/a/lacquered_cherry_wood
+felt-navy-rim.webp
+  ambientCG Wood 067 — mitred and graded
+  https://ambientcg.com/a/Wood067
 
 Source licence statements:
   ambientCG — https://docs.ambientcg.com/license/

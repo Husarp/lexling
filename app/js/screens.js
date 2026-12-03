@@ -26,7 +26,7 @@ import { VERSION, REPO } from './version.js';
 import { cleanCode, isCode, newCode } from './net-web.js';
 import { paintClock } from './playtime.js';
 import { checkUpdate, updateWaiting, recentUpdateShown, closeRecentUpdate, updateShown, closeUpdate, legacyApkNote, openUrl, getUpdate, downloadState, installUpdate, updateReminderShown, closeUpdateReminder } from './update.js';
-import { whatsnew, changesFor } from './whatsnew.js';
+import { whatsnew, changesFor, updateLabel } from './whatsnew.js';
 import { otaActive, renderOtaSettings } from './ota.js';
 import { backupMarkup, wireBackup } from './backup-ui.js';
 
@@ -2442,7 +2442,7 @@ export function whatsnewScreen(root) {
   closeRecentUpdate();
   // Owner 2026-12-01: use the localized lists. OTA manifest notes are untagged release text.
   const [latest, ...earlier] = whatsnew;
-  const meta = (release, tag) => `<${tag} class="wn-version">${esc(release.version)}</${tag}>${release.date
+  const meta = (release, tag) => `<${tag} class="wn-version">${esc(updateLabel(release.version))}</${tag}>${release.date
     ? `<time datetime="${esc(release.date)}">${esc(release.date)}</time>` : ''}`;
   const notes = release => `<ul class="wn-changes">${changesFor(release, getLang()).map(text => `<li>${esc(text)}</li>`).join('')}</ul>`;
   root.innerHTML = `<div class="app" data-screen="whatsnew">
