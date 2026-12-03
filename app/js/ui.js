@@ -192,7 +192,7 @@ export function wireGear(root, mode, { extra = [], onChange, onGiveUp } = {}) {
   });
 }
 // Esc and the backdrop can dismiss the dialog even when its actions replace the close button.
-export function openDialog(title, body, { icon = '', showClose = true } = {}) {
+export function openDialog(title, body, { icon = '', showClose = true, onClose } = {}) {
   const dlg = document.createElement('dialog');
   dlg.className = 'card game-settings';
   dlg.innerHTML = `<div class="gs-head"><span class="eyebrow">${icon}${title}</span>${showClose
@@ -205,7 +205,7 @@ export function openDialog(title, body, { icon = '', showClose = true } = {}) {
       close();
     }
   };
-  const close = () => { window.removeEventListener('keydown', keys, true); dlg.close(); dlg.remove(); };
+  const close = () => { onClose?.(); window.removeEventListener('keydown', keys, true); dlg.close(); dlg.remove(); };
   window.addEventListener('keydown', keys, true);
   dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('.gs-close')) close(); });   // the backdrop, or ✕
   document.body.append(dlg);

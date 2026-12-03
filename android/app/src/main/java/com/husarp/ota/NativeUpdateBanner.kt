@@ -71,7 +71,7 @@ internal class NativeUpdateBanner(private val host: FrameLayout, private val dis
 
     private fun progressText(context: Context, item: UpdateBannerItem): String {
         val speed = when {
-            item.speed >= 1_000_000 -> context.getString(R.string.ota_speed_mb, item.speed / 1_000_000.0)
+            item.speed >= 999_500 -> context.getString(R.string.ota_speed_mb, item.speed / 1_000_000.0)
             item.speed >= 1_000 -> context.getString(R.string.ota_speed_kb, item.speed / 1_000.0)
             item.speed > 0 -> context.getString(R.string.ota_speed_bytes, item.speed)
             else -> null

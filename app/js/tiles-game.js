@@ -727,9 +727,11 @@ export async function tilesGameScreen(root, id, archived = false) {
   const refit = () => { fitAll(root); invalidateDrag(); };
 
   // The board looks shared by the live and final boards (owner, 2026-11-14).
-  const looks = () => ' bonus-' + settings.tilesBonusLook + (settings.tilesBoardStyle === 'muted' ? ' muted' : '')
+  const looks = ({ bonus = settings.tilesBonusLook, style = settings.tilesBoardStyle } = {}) =>
+    ' bonus-' + bonus + (style === 'muted' ? ' muted' : '')
     + (settings.tiles3d ? ' raised' : '') + (settings.tilesCb ? ' cb' : '')
     + (settings.tilesBonusMarks === 'symbols' ? ' symbols' : '');
+  let boardPreview, closeOptions;
   const waitingMove = () => linked && !host && !!party?.pending;
   // A seated guest can lay out and submit a word during a pause or reconnect.
   const myTurn = () => !S.over && !S.vote && !thinking && !scoreCount && !toast && !handOver && !cpu(S.turn) && shown === S.turn
@@ -850,7 +852,10 @@ export async function tilesGameScreen(root, id, archived = false) {
   }
   const voteMs = () => Math.max(0, frozenLive ?? ((host && !localOpen ? pausedAt : Date.now()) - seenAt));
   // The watching phone estimates time until the mover's logged time arrives (owner, 2026-11-26).
-  const liveMs = () => frozenLive ?? (S.vote ? voteMs() : remote(S.turn) ? remoteMs : game.turnMs || 0);
+  // What runs now (the vote timer during a vote); frozen while the host is lost.
+  const runMs = () => frozenLive ?? (S.vote ? voteMs() : remote(S.turn) ? remoteMs : game.turnMs || 0);
+  // Owner 2026-12-03: the mover's clock stands still during the veto / approval vote.
+  const liveMs = () => S.vote ? 0 : runMs();
   const turnMs = () => (S.used || 0) + liveMs();
 
   // The move as it stands: { error, bad? } or { words, score }. With challenges the words go down unchecked, so the
@@ -913,12 +918,15 @@ export async function tilesGameScreen(root, id, archived = false) {
     });
   }
 
+  function paintBoardLook() {
+    const cls = `tb n${n}${looks(boardPreview)}${zoom.z > 1 ? ' zoom' : ''}`;
+    if (tb.className !== cls) tb.className = cls;
+  }
+
   function paintBoard(res = judge()) {
     const lifted = press?.drag && press.kind === 'tile' ? press.di : -1;
     const shownDraft = lifted < 0 ? draft : draft.filter((_, i) => i !== lifted);
-    const look = looks(), boardClass = `tb n${n}${look}`;
-    const cls = zoom.z > 1 ? boardClass + ' zoom' : boardClass;
-    if (tb.className !== cls) tb.className = cls;
+    paintBoardLook();
     const selected = shownDraft.find(d => d.slot === sel);
     paintBoardContents(S, { draft: shownDraft, bad: !!res?.error && res.error !== 'word', badWords: res?.bad ?? [], cursor: myTurn() && mode === 'play' ? cursor : null, hinted: hintedCells(), peek: peekAt, selected: selected ? selected.r * n + selected.c : -1 }, settling, dropMarker);
     if (dropAt >= 0) showDrop(dropAt);
@@ -1414,15 +1422,16 @@ export async function tilesGameScreen(root, id, archived = false) {
   function histHtml(filter = histOf) {
     const words = m => m.words.map(x => meaningWord(x.w)).join(', ');
     const rated = rateOn(), rare = rareOn(), column = rated || rare;
+    const allPlayers = filter === null;
     const { hintsOf, waiting } = moveHints();
     const hintLine = hs => `<small class="hl">${hs.map(h => `<span class="hi" title="${esc(t('tiles.hist.hint', { level: t('tiles.hint.' + h.level) }) + (h.cost ? ` −${h.cost}` : ''))}" aria-label="${t('tiles.rate.hinted')}">${ICON.hint}</span>`).join(' ')}</small>`;
     let no = 0;
     const rows = S.moves.map((m, i) => {
       if (m.kind === 'hint' && !waiting.includes(m)) return '';
       if (m.kind !== 'hint') no++;
-      if (filter !== null && m.p !== filter) return '';
+      if (!allPlayers && m.p !== filter) return '';
       const quiet = m.kind !== 'play';
-      const start = m.kind === 'play' && m.words[0];
+      const start = allPlayers && m.kind === 'play' && m.words[0];
       const coord = start && start.r != null && start.c != null ? ` <small class="coord">${String.fromCharCode(65 + start.c)}${start.r + 1}</small>` : '';
       const w = m.kind === 'play' ? words(m) + coord + (m.bingo && S.rules.bingo ? `<small> +${S.rules.bingo}</small>` : '') + (m.hinted && !hintsOf.has(i) ? hintMark() : '')
         : m.kind === 'hint' ? hintMark()
@@ -1433,10 +1442,12 @@ export async function tilesGameScreen(root, id, archived = false) {
       const score = quiet ? `<span class="r">${m.kind === 'hint' && m.cost ? '−' + m.cost : '–'}</span>`
         : `<button type="button" class="r" data-points="${i}" title="${t('tiles.pointsExplain')}">${m.score}</button>`;
       return `<li class="pc${m.p}${quiet ? ' quiet' : ''}"${quiet ? '' : ` data-move-points="${i}"`}><span class="i">${m.kind === 'hint' ? '' : no}</span><span class="w">${w}${best}${hintsOf.has(i) ? hintLine(hintsOf.get(i)) : ''}</span>${score}${
-        column ? `<span class="pct">${rating}${rarityChip(m)}</span>` : ''}<span class="who">${iconOf(m.p)}${esc(nameOf(S, m.p))}</span></li>`;
+        column ? `<span class="pct">${rating}${rarityChip(m)}</span>` : ''}${
+        allPlayers ? `<span class="who">${iconOf(m.p)}${esc(nameOf(S, m.p))}</span>` : ''}</li>`;
     }).filter(Boolean).reverse();
-    const head = `<li class="head"><span></span><span>${t('tiles.look.played')}</span><span>${t('tiles.hist.pts')}</span>${column ? `<span>${t(rated && rare ? 'tiles.under.both' : rare ? 'tiles.hist.rarity' : 'tiles.hist.rating')}</span>` : ''}<span>${t('tiles.hist.who')}</span></li>`;
-    return rows.length ? `<ol class="tl-hist${column ? ' rated' : ''}">${head}${rows.join('')}</ol>` : `<p class="help">${t('tiles.hist.empty')}</p>`;
+    const head = `<li class="head"><span></span><span>${t('tiles.look.played')}</span><span>${t('tiles.hist.pts')}</span>${column ? `<span>${t(rated && rare ? 'tiles.under.both' : rare ? 'tiles.hist.rarity' : 'tiles.hist.rating')}</span>` : ''}${
+      allPlayers ? `<span>${t('tiles.hist.who')}</span>` : ''}</li>`;
+    return rows.length ? `<ol class="tl-hist${column ? ' rated' : ''}${allPlayers ? '' : ' single'}">${head}${rows.join('')}</ol>` : `<p class="help">${t('tiles.hist.empty')}</p>`;
   }
   // Owner 2026-09-26: attach hints to the next move by the same seat. An unused hint gets its own row.
   function moveHints() {
@@ -1492,8 +1503,11 @@ export async function tilesGameScreen(root, id, archived = false) {
     if (which === 'check' && more.querySelector('.tl-check')) return refit();
     let html = '';
     if (which) {
-      const title = which === 'hist' && histOf !== null ? `${t('tiles.history')} · ${esc(nameOf(S, histOf))}` : t({ hist: 'tiles.history', unseen: 'tiles.unseen', check: 'tiles.check' }[which]);
-      html = `<div class="tl-panel${which === 'check' ? ' tl-check-panel' : ''}" role="dialog" aria-label="${title}"><div class="tl-panel-head"><span class="eyebrow grow">${title}</span>
+      const title = t({ hist: 'tiles.history', unseen: 'tiles.unseen', check: 'tiles.check' }[which]);
+      const player = which === 'hist' && histOf !== null ? esc(nameOf(S, histOf)) : null;
+      const label = player === null ? title : `${title} · ${player}`;
+      const heading = player === null ? title : `${title} · ${iconOf(histOf)} ${player}`;
+      html = `<div class="tl-panel${which === 'check' ? ' tl-check-panel' : ''}" role="dialog" aria-label="${label}"><div class="tl-panel-head"><span class="eyebrow grow">${heading}</span>
         <button class="close-button tl-x" type="button" data-act="close" aria-label="${t('tiles.close')}">${CLOSE_ICON}</button></div>${{ hist: histHtml, unseen: unseenHtml, check: checkHtml }[which]()}</div>`;
     }
     more.innerHTML = html;
@@ -2806,9 +2820,11 @@ export async function tilesGameScreen(root, id, archived = false) {
     box.hidden = false;
   }
 
-  // V1 text tabs (owner, 2026-11-20); the shared floating frame and rules window stay unchanged.
+  // V1 text tabs (owner, 2026-11-20), with the last tab and scroll position kept for this game.
+  let optionsTab = 'history', optionsScroll = 0;
+
   function openOptions() {
-    if (S.over) return;
+    if (S.over || closeOptions) return;
     const playerItems = [
       ...(S.rules.rating === false ? [] : [['tilesRate', t('tiles.rate.setting'), t('tiles.rate.settingHelp') + (S.rules.rating === 'score' ? ' ' + t('tiles.rate.fixed') : ' ' + t('help.bestNote')), RATE_LOOKS.map(([v, k]) => [v, t('tiles.rate.look.' + k)])]]),
       ['tilesUnder', t('tiles.under'), t('tiles.underHelp'), ['rating', 'rarity', 'both'].map(v => [v, t('tiles.under.' + v)])],
@@ -2821,21 +2837,36 @@ export async function tilesGameScreen(root, id, archived = false) {
       ['tilesBonusMarks', t('tiles.bonusMarks'), '', BONUS_MARKS.map(v => [v, t('tiles.bonusMarks.' + v)])]];
     const colours = settingRows([['tilesBoardStyle', t('tiles.boardStyle'), t('tiles.boardStyleHelp'), ['classic', 'muted'].map(v => [v, t('tiles.boardStyle.' + v)])]]);
     const tabs = [['history', t('tiles.history')], ['look', t('tiles.visual')], ['players', t('net.players')]];
-    const { dlg, close } = openDialog(t('tiles.options'), `<div class="op-tabs" role="tablist" aria-label="${t('tiles.options')}">${tabs.map(([id, label], i) => `<button type="button" role="tab" id="op-tab-${id}" data-tab="${id}" aria-controls="op-${id}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${label}</button>`).join('')}</div>
+    const { dlg, close } = openDialog(t('tiles.options'), `<div class="op-tabs" role="tablist" aria-label="${t('tiles.options')}">${tabs.map(([id, label]) => `<button type="button" role="tab" id="op-tab-${id}" data-tab="${id}" aria-controls="op-${id}" aria-selected="${id === optionsTab}" tabindex="${id === optionsTab ? 0 : -1}">${label}</button>`).join('')}</div>
       <div class="op-content">
-        <section id="op-history" role="tabpanel" aria-labelledby="op-tab-history"><h2><span class="category-icon" aria-hidden="true">${UI_ICONS.time}</span>${t('tiles.history')}</h2><div class="seg op-filter">${[[null, t('tiles.hist.all')], ...S.players.map((_, p) => [p, esc(nameOf(S, p))])].map(([p, label]) => `<button type="button" data-filter="${p ?? ''}" aria-pressed="${p === null}" class="${p === null ? 'on' : ''}">${label}</button>`).join('')}</div><div class="op-history-list">${histHtml(null)}</div></section>
-        <section id="op-look" role="tabpanel" aria-labelledby="op-tab-look" hidden><div class="op-look-head"><h2><span class="category-icon" aria-hidden="true">${UI_ICONS.display}</span>${t('tiles.visual')}</h2><div class="op-preview">${[...'TILES'].map(ch => tile(ch)).join('')}</div></div>
+        <section id="op-history" role="tabpanel" aria-labelledby="op-tab-history"${optionsTab === 'history' ? '' : ' hidden'}><h2><span class="category-icon" aria-hidden="true">${UI_ICONS.time}</span>${t('tiles.history')}</h2>
+          <div class="seg op-filter">
+            <button type="button" data-filter="" aria-pressed="true" class="on"><span>${t('tiles.hist.all')}</span></button>
+            ${S.players.map((_, p) => `<button type="button" data-filter="${p}" aria-pressed="false">${iconOf(p)}<span>${esc(nameOf(S, p))}</span></button>`).join('')}
+          </div><div class="op-history-list">${histHtml(null)}</div>
+        </section>
+        <section id="op-look" role="tabpanel" aria-labelledby="op-tab-look"${optionsTab === 'look' ? '' : ' hidden'}><div class="op-look-head"><h2><span class="category-icon" aria-hidden="true">${UI_ICONS.display}</span>${t('tiles.visual')}</h2><div class="op-preview">${[...'TILES'].map(ch => tile(ch)).join('')}</div></div>
           ${settingRows(lookItems)}${boardMaterialPicker('gs-row col')}
           ${boardBonusPicker('gs-row')}${settingRows([['tilesCb', t('tiles.cb'), t('tiles.cbHelp')]])}
           <div data-board-colours${settings.tilesBoardMaterial === 'plain' ? '' : ' hidden'}>${colours}</div>
         </section>
-        <section id="op-players" role="tabpanel" aria-labelledby="op-tab-players" hidden><h2><span class="category-icon" aria-hidden="true">${UI_ICONS.online}</span>${t('net.players')}</h2>${host ? hostSection() : `<ul class="op-players">${S.players.map((_, p) => `<li><div class="op-who pc${p}"><i class="tl-player-icon" aria-hidden="true">${iconOf(p)}</i><span>${esc(nameOf(S, p))}</span></div></li>`).join('')}</ul>`}${settingRows(playerItems)}${host ? `<button class="btn btn-ghost btn-danger op-end" type="button">${t('net.endGame')}</button>` : ''}</section>
-      </div>${optionsFooter()}`);
+        <section id="op-players" role="tabpanel" aria-labelledby="op-tab-players"${optionsTab === 'players' ? '' : ' hidden'}><h2><span class="category-icon" aria-hidden="true">${UI_ICONS.online}</span>${t('net.players')}</h2>${host ? hostSection() : `<ul class="op-players">${S.players.map((_, p) => `<li><div class="op-who pc${p}"><i class="tl-player-icon" aria-hidden="true">${iconOf(p)}</i><span>${esc(nameOf(S, p))}</span></div></li>`).join('')}</ul>`}${settingRows(playerItems)}${host ? `<button class="btn btn-ghost btn-danger op-end" type="button">${t('net.endGame')}</button>` : ''}</section>
+      </div>${optionsFooter()}`, { onClose: () => {
+      optionsScroll = content.scrollTop;
+      endPreview();
+      window.removeEventListener('keydown', tabKeys, true);
+      closeOptions = null;
+    } });
+    closeOptions = close;
     dlg.classList.add('tl-options');
+    dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
+    const content = dlg.querySelector('.op-content');
+    content.scrollTop = optionsScroll;
     const selectTab = id => {
+      optionsTab = id;
       dlg.querySelectorAll('[data-tab]').forEach(b => { const on = b.dataset.tab === id; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
       dlg.querySelectorAll('[role=tabpanel]').forEach(p => { p.hidden = p.id !== 'op-' + id; });
-      dlg.querySelector('.op-content').scrollTop = 0;
+      content.scrollTop = 0;
       if (id === 'history') {
         const value = dlg.querySelector('[data-filter][aria-pressed=true]').dataset.filter;
         dlg.querySelector('.op-history-list').innerHTML = histHtml(value === '' ? null : +value);
@@ -2851,7 +2882,6 @@ export async function tilesGameScreen(root, id, archived = false) {
       dlg.querySelector(`[data-tab="${tabs[next][0]}"]`).focus();
     };
     window.addEventListener('keydown', tabKeys, true);
-    dlg.addEventListener('close', () => window.removeEventListener('keydown', tabKeys, true), { once: true });
     dlg.addEventListener('click', e => {
       if (e.target.closest('[data-definition]')) return showMeaning(e);
       if (e.target.closest('[data-move-points]')) return showPoints(e);
@@ -2879,6 +2909,53 @@ export async function tilesGameScreen(root, id, archived = false) {
     wireBoardBonus(dlg, () => paintBoard());
     wireSettingRows(dlg, key => { if (key === 'tilesTile') applyTileLook(); repaint(); });
     confirmClick(dlg.querySelector('.op-quit'), () => { close(); giveUp(); });
+
+    let hold, suppressClick = false;
+    const page = document.documentElement;
+    const endPreview = () => {
+      if (!hold) return;
+      clearTimeout(hold.timer);
+      hold = null;
+      if (!boardPreview) return;
+      if (boardPreview.material != null) page.dataset.boardMaterial = settings.tilesBoardMaterial;
+      boardPreview = undefined;
+      paintBoardLook();
+      boardEl.classList.remove('appearance-preview');
+      dlg.classList.remove('appearance-preview');
+    };
+    dlg.addEventListener('pointerdown', e => {
+      if (!e.isPrimary || e.button !== 0) return;
+      endPreview();
+      suppressClick = false;
+      const button = e.target.closest('[data-board-choice], [data-bonus-look], [data-key=tilesBoardStyle]');
+      if (!button) return;
+      const { boardChoice: material, bonusLook: bonus, v: style } = button.dataset;
+      hold = { button, id: e.pointerId, x: e.clientX, y: e.clientY, timer: setTimeout(() => {
+        boardPreview = { material, bonus, style };
+        if (material != null) page.dataset.boardMaterial = material;
+        paintBoardLook();
+        boardEl.classList.add('appearance-preview');
+        dlg.classList.add('appearance-preview');
+        suppressClick = true;
+      }, 300) };
+    });
+    const endHold = e => { if (hold?.id === e.pointerId) endPreview(); };
+    dlg.addEventListener('pointerleave', e => { if (hold?.button === e.target) endHold(e); }, true);
+    dlg.addEventListener('pointermove', e => {
+      if (hold?.id !== e.pointerId) return;
+      if (Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 8) {
+        suppressClick = true;
+        endPreview();
+      }
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) dlg.addEventListener(type, endHold);
+    dlg.addEventListener('contextmenu', e => { if (hold || suppressClick) e.preventDefault(); });
+    dlg.addEventListener('click', e => {
+      if (!suppressClick || !e.detail) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      suppressClick = false;
+    }, true);
   }
 
   // ── several phones (owner, 2026-09-27) ──
@@ -2963,7 +3040,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     if (party?.ready) {
       if (S.vote && frozenLive !== null) seenAt = Date.now() - frozenLive;
       frozenLive = null;
-    } else if (frozenLive === null) frozenLive = liveMs();
+    } else if (frozenLive === null) frozenLive = runMs();
   }
   async function startLink() {
     linkEvents.forEach(event => document.addEventListener(event, onShown));
@@ -3178,7 +3255,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   }
   function down() {
     if (!linkUp) return;
-    frozenLive = liveMs();
+    frozenLive = runMs();
     linkUp = false;
     checkConnection();
     party?.disconnected();
@@ -3189,7 +3266,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   }
   function closeGuest() {
     clearTimeout(retry);
-    if (linkUp) frozenLive = liveMs();
+    if (linkUp) frozenLive = runMs();
     linkUp = false;
     party?.disconnected();
     if (game.link.conn) wire.close(game.link.conn).catch(() => {});
@@ -3305,9 +3382,8 @@ export async function tilesGameScreen(root, id, archived = false) {
     if (S.vote) {
       seeVote();
       // Only the host (or the shared device) closes the vote or times its mover out (owner, 2026-11-14).
-      const elapsed = voteMs(), T = S.rules.time;
+      const elapsed = voteMs();
       if (!linked || host) {
-        if (!cpu(S.turn) && T?.per === 'move' && turnMs() >= T.seconds * 1000) { quiet(); act({ type: 'timeout', ms: elapsed }, true); return; }
         if (elapsed >= VOTE_MS) { act({ type: 'voteEnd', ms: elapsed }, true); return; }
       }
       paintVote();
@@ -3359,6 +3435,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     if (closeMeaning) closeMeaning();
     if (closePoints) closePoints();
     if (closeMoveDetail) closeMoveDetail();
+    closeOptions?.();
     if (linked) { stopLink(); if (!host) deleteSave(game.id); if (kind === 'bt' || kind === 'near') remindBt(); }
     document.removeEventListener('keydown', onKey, true);
     clearInterval(tick);

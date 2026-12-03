@@ -289,11 +289,13 @@ settings.tilesCb = false;
 
 // Execute the real closed-over Options function, with a repaint counter and the real shared row wiring.
 let dialog, repaints = 0, boardPaints = 0;
-const options = source.slice(source.indexOf('  function openOptions() {'), source.indexOf('  // ── several phones', source.indexOf('  function openOptions() {')));
+const optionsStart = source.indexOf("  let optionsTab = 'history'");
+const options = source.slice(optionsStart, source.indexOf('  // ── several phones', optionsStart));
 const context = { UI_ICONS, iconOf: p => playerIcon(context.S, p), S: { rules: {}, players: [{}, { cpu: true }] }, nameOf: (_, p) => p ? 'Computer' : 'You', esc: s => s, histHtml: () => '<p>History rows</p>', host: false, linked: false, settings, t, BONUS_MARKS, TILE_LOOKS, RATE_LOOKS, tileSwatch,
-  window: { addEventListener() {}, removeEventListener() {} }, LIST: '', optionsFooter, settingRows, wireSettingRows, boardMaterialPicker, wireBoardMaterial, boardBonusPicker, wireBoardBonus, applyTileLook, paintBoard() { boardPaints++; }, repaint() { repaints++; }, confirmClick() {},
+  document, window: { addEventListener() {}, removeEventListener() {} }, LIST: '', optionsFooter, settingRows, wireSettingRows, boardMaterialPicker, wireBoardMaterial, boardBonusPicker, wireBoardBonus, applyTileLook, paintBoard() { boardPaints++; }, repaint() { repaints++; }, confirmClick() {},
   openDialog(title, html) { dialog = new Element(); dialog.innerHTML = html; return { dlg: dialog, close() {} }; } };
-runInNewContext(options + '\nopenOptions();', context);
+const openOptions = () => runInNewContext(`(() => { let closeOptions;\n${options}\nopenOptions(); })()`, context);
+openOptions();
 check('Options Players uses the shared symbols for both seat types',
   [...dialog.innerHTML.matchAll(/<i class="tl-player-icon" aria-hidden="true">(.*?)<\/i>/g)].map(m => m[1]), context.S.players.map((_, p) => playerIcon(context.S, p)));
 check('Options has exactly three tabs with History selected', (dialog.innerHTML.match(/role="tab" /g) || []).length, 3);
@@ -309,7 +311,7 @@ context.topics = rules => rules;
 context.openRules = (mode, rules) => guideActions.push([mode, rules === context.S.rules]);
 for (const lang of ['en', 'pl']) {
   setLang(lang);
-  runInNewContext(options + '\nopenOptions();', context);
+  openOptions();
   check(`${lang}: footer uses translated labels and the book and flag icons`,
     dialog.innerHTML.includes(`data-guide>${UI_ICONS.howTo}<span>${t('howto.title')}</span>`) &&
     dialog.innerHTML.includes(`data-confirm-label>${UI_ICONS.giveUp}<span class="give-up-label"><span class="give-up-idle">${t('game.giveUp')}</span>`), true);
@@ -346,14 +348,14 @@ for (const material of ['ebony', 'plain']) {
 }
 
 context.S.rules.rating = false;
-runInNewContext(options + '\nopenOptions();', context);
+openOptions();
 check('Options still offers all move-detail choices when the game disables rating', ['rating', 'rarity', 'both'].every(v => dialog.innerHTML.includes(`data-key="tilesUnder" data-v="${v}"`)), true);
 
 context.host = true;
 context.hostSection = () => '<button data-skipturn></button><button data-remove="1"></button>';
 const confirmations = [];
 context.confirmClick = (button, action) => confirmations.push(action);
-runInNewContext(options + '\nopenOptions();', context);
+openOptions();
 check('Host end game lives inside Players', /id="op-players"[\s\S]*class="btn btn-ghost btn-danger op-end"[\s\S]*<\/section>/.test(dialog.innerHTML), true);
 check('Host end and own Give up retain confirmation wiring', confirmations.length, 2);
 check('Host management is not collapsed inside the Players tab', !source.match(/function hostSection\(\)[\s\S]*?\n  \}/)[0].includes('<details'), true);
@@ -362,7 +364,7 @@ context.host = false;
 settings.tilesLast = true;
 
 // Both screen paths use the same look classes and renderer; exercise the class expression for all combinations.
-const looks = source.slice(source.indexOf('  const looks = () =>'), source.indexOf('  const myTurn ='));
+const looks = source.slice(source.indexOf('  const looks = ({ bonus'), source.indexOf('  let boardPreview'));
 for (const style of [undefined, 'classic', 'muted']) for (const cb of [undefined, false, true]) for (const raised of [false, true]) {
   Object.assign(settings, { tilesBoardStyle: style, tilesCb: cb, tiles3d: raised });
   const classes = runInNewContext(looks + '\nlooks();', { settings }).split(' ');

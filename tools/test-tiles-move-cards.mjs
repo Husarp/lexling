@@ -75,7 +75,8 @@ try {
   check(variants(root.querySelectorAll('.pb .player-star')), ['pc0', 'pc1'], 'scoreboard uses both seat colours');
   check(variants(root.querySelectorAll('.mcards .player-star')), ['pc0', 'pc1'], 'move cards use the same seat colours');
   root.querySelector('.ps[data-who="0"]').click();
-  check(variants(root.querySelectorAll('.tl-hist .player-star')), ['pc0'], 'the History filter retains the seat colour');
+  check(variants(root.querySelectorAll('.tl-panel-head .player-star')), ['pc0'], 'the History heading retains the seat colour');
+  check([...root.querySelectorAll('.tl-hist .head span')].map(el => el.textContent), ['', 'played', 'pts'], 'single-player History omits the player column');
   const tenPlayers = { players: Array.from({ length: 10 }, () => ({})) };
   const css = await readFile(new URL('../app/css/app.css', import.meta.url), 'utf8');
   const container = document.createElement('div');
@@ -96,16 +97,74 @@ try {
   check(scoreDetail(), [['EXAMPLE'], '5 pts'], 'the avatar opens recorded points on an old save without placements');
   dialogs()[0].querySelector('.gs-close').click();
   root.querySelector('.ps[data-who="0"]').click();
-  root.querySelector('.tl-hist li .who').click();
+  root.querySelector('.tl-hist li[data-move-points] .w').click();
   check(scoreDetail(), [['EXAMPLE'], '5 pts'], 'the history row opens the same points window');
   dialogs()[0].querySelector('.gs-close').click();
   root.querySelector('.ps[data-who="0"]').click();
   root.querySelector('.tl-opts').click();
+  check(variants(dialogs()[0].querySelectorAll('.tl-hist .who .player-star')), ['pc1', 'pc0'], 'all-player History keeps the player column');
   dialogs()[0].querySelector('.tl-hist [data-points="1"]').click();
   check(scoreDetail(), [['EMPTY'], '5 pts'], 'the Options history score opens its own points window');
   dialogs().at(-1).querySelector('.gs-close').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   check(dialogs().map(d => d.classList.contains('tl-options')), [true], 'Escape closes the points window above Options');
   dialogs()[0].querySelector('.gs-close').click();
+
+  const openOptions = () => { root.querySelector('.tl-opts').click(); return dialogs()[0]; };
+  const selectedTab = dialog => dialog.querySelector('[aria-selected=true]').dataset.tab;
+  let options = openOptions();
+  options.querySelector('[data-tab=look]').click();
+  options.querySelector('.op-content').scrollTop = 137;
+  options.querySelector('.gs-close').click();
+  options = openOptions();
+  check([selectedTab(options), options.querySelector('#op-look').hidden, options.querySelector('.op-content').scrollTop],
+    ['look', false, 137], 'Options reopens on the previous tab at the saved scroll position');
+
+  const board = root.querySelector('.tl-board'), grid = board.querySelector('.tb');
+  const page = document.documentElement;
+  const initialLook = [settings.tilesBoardMaterial, settings.tilesBoardStyle, settings.tilesBonusLook];
+  const initialPrefs = localStorage.getItem('wg.settings');
+  page.dataset.boardMaterial = settings.tilesBoardMaterial;
+  const initialClasses = grid.className;
+  const pointer = (button, type, clientX = 0) => {
+    const event = new window.MouseEvent(type, { bubbles: type !== 'pointerleave', clientX });
+    Object.assign(event, { pointerId: 1, isPrimary: true, pointerType: 'touch' });
+    button.dispatchEvent(event);
+  };
+  const click = button => button.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+  const waitForHold = () => new Promise(resolve => setTimeout(resolve, 320));
+  const previewing = () => options.classList.contains('appearance-preview') && board.classList.contains('appearance-preview');
+  const savedLook = () => [settings.tilesBoardMaterial, settings.tilesBoardStyle, settings.tilesBonusLook];
+  const material = options.querySelector('[data-board-choice=oak]');
+  const colour = options.querySelector('[data-key=tilesBoardStyle][data-v=muted]');
+  const bonus = options.querySelector('[data-bonus-look=grey]');
+  for (const [swatch, rendered, release] of [
+    [material, () => page.dataset.boardMaterial === 'oak', 'pointerup'],
+    [colour, () => grid.classList.contains('muted'), 'pointercancel'],
+    [bonus, () => grid.classList.contains('bonus-grey'), 'pointerleave'],
+  ]) {
+    pointer(swatch, 'pointerdown');
+    await waitForHold();
+    check([previewing(), rendered(), savedLook()], [true, true, initialLook], 'holding a swatch previews its appearance');
+    pointer(swatch, release);
+    click(swatch);
+    check([previewing(), grid.className, page.dataset.boardMaterial, savedLook(), options.open],
+      [false, initialClasses, initialLook[0], initialLook, true], 'ending a hold restores the board and suppresses selection');
+  }
+  check(localStorage.getItem('wg.settings'), initialPrefs, 'previews do not write preferences');
+  pointer(bonus, 'pointerdown');
+  pointer(bonus, 'pointermove', 12);
+  await waitForHold();
+  pointer(bonus, 'pointerup');
+  click(bonus);
+  check([previewing(), savedLook()], [false, initialLook], 'a horizontal swipe cancels the hold and does not select');
+  pointer(bonus, 'pointerdown');
+  pointer(bonus, 'pointerup');
+  click(bonus);
+  check([settings.tilesBonusLook, grid.classList.contains('bonus-grey'), bonus.getAttribute('aria-pressed')],
+    ['grey', true, 'true'], 'a tap still selects the bonus look');
+  options.querySelector(`[data-bonus-look="${initialLook[2]}"]`).click();
+  options.querySelector('.gs-close').click();
+
   word('example').click();
   const [dlg] = dialogs();
   check(dlg.querySelector('.def-loading').textContent.trim(), 'Loading meaning…', 'loading appears in the click handler');
@@ -145,6 +204,9 @@ try {
   setLang('pl');
   const plState = newGame({ lang: 'pl', players: [{}, {}], first: 0, seed: 1, rules: { open: true, rating: false } });
   await start({ ...plState, moves: [wordMove('play', 1, 'żółć')] }, { lang: 'pl' });
+  options = openOptions();
+  check([selectedTab(options), options.querySelector('.op-content').scrollTop], ['history', 0], 'a new game starts on History');
+  options.querySelector('.gs-close').click();
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
   word('żółć').click();
   check([dialogs()[0].querySelector('.word-meaning p').textContent, search().hidden, requests.length],

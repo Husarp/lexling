@@ -83,7 +83,7 @@
     <string name="ota_installing">Instalowanie…</string>
     <string name="ota_download_progress">Postęp pobierania aktualizacji</string>
     <string name="ota_speed_mb">%1$.1f MB/s</string>
-    <string name="ota_speed_kb">%1$.1f kB/s</string>
+    <string name="ota_speed_kb">%1$.0f kB/s</string>
     <string name="ota_speed_bytes">%1$d B/s</string>
     <string name="ota_progress_percent">%1$d%%</string>
     <string name="ota_dismiss_notice">Zamknij komunikat o aktualizacji</string>

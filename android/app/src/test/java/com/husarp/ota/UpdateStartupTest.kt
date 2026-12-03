@@ -261,7 +261,8 @@ class UpdateStartupTest {
         assertTrue(pl.getString(R.string.ota_megabytes, 20).contains("20"))
         assertTrue(pl.getString(R.string.ota_speed_bytes, 123L).contains("123"))
         assertTrue(pl.getString(R.string.ota_progress_percent, 42).contains("42%"))
-        for (id in listOf(R.string.ota_speed_kb, R.string.ota_speed_mb, R.string.ota_amount_mb)) {
+        assertEquals("654 kB/s", pl.getString(R.string.ota_speed_kb, 654.4))   // whole kB (owner 2026-12-03)
+        for (id in listOf(R.string.ota_speed_mb, R.string.ota_amount_mb)) {
             assertTrue(pl.getString(id, 1.5).contains("1,5"))
         }
         assertTrue(pl.getString(R.string.ota_download_amount, 1.5, 2.5).contains("2,5"))

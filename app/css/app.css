@@ -1506,13 +1506,22 @@ input,textarea{-webkit-user-select:text;user-select:text}
    to its square, then its shadow on the board. The face is the whole box, so the letter sits centred on it. Lower rows
    are drawn over upper ones (a z-index per row, tiles-game.js), as real tiles seen from the front. */
 .tb.raised .t:not(.hint){--face:var(--draft-face,var(--tl-tile));--tile-depth:calc(var(--cs) * .16);top:calc(-1 * var(--tile-depth));
-  box-shadow:inset 0 0 0 var(--rw) var(--ring),inset 0 calc(var(--cs) * .06) 0 rgba(255,255,255,.45),inset 0 calc(var(--cs) * -.03) 0 rgba(0,0,0,.12),
-    0 var(--tile-depth) 0 var(--side,var(--tl-ink)),0 calc(var(--cs) * .2) calc(var(--cs) * .14) rgba(0,0,0,.5)}
+  --s1:var(--side,var(--tl-ink));--s2:var(--s1);--s3:var(--s1);--s4:var(--s1);--s5:var(--s1);
+  /* owner 2026-12-03: the thickness was a flat grey band under a hard edge - now the tile's own colour, only a little
+     darker, shading down in five thin steps (too thin to see as steps), and the face rounds off softly into it */
+  --tile-side:0 calc(var(--tile-depth) * .2) 0 var(--s1),0 calc(var(--tile-depth) * .4) 0 var(--s2),0 calc(var(--tile-depth) * .6) 0 var(--s3),
+    0 calc(var(--tile-depth) * .8) 0 var(--s4),0 var(--tile-depth) 0 var(--s5),0 calc(var(--cs) * .2) calc(var(--cs) * .14) rgba(0,0,0,.45);
+  box-shadow:inset 0 0 0 var(--rw) var(--ring),inset 0 calc(var(--cs) * .05) calc(var(--cs) * .07) rgba(255,255,255,.4),
+    inset 0 calc(var(--cs) * -.045) calc(var(--cs) * .06) rgba(0,0,0,.09),var(--tile-side)}
 @supports (color:color-mix(in srgb,#fff 60%,#000)){
-  .tb.raised .t:not(.hint){--side:color-mix(in srgb,var(--face) 60%,#000)}
+  .tb.raised .t:not(.hint){--s1:color-mix(in srgb,var(--face) 84%,#000);--s2:color-mix(in srgb,var(--face) 79%,#000);
+    --s3:color-mix(in srgb,var(--face) 64%,#000);--s4:color-mix(in srgb,var(--face) 69%,#000);--s5:color-mix(in srgb,var(--face) 64%,#000)}
 }
-.tb.raised .t.new:not(.hint),.tb.raised .t.bad:not(.hint){
-  box-shadow:inset 0 0 0 var(--rw) var(--ring),0 var(--tile-depth) 0 var(--side,var(--tl-ink)),0 calc(var(--cs) * .2) calc(var(--cs) * .14) rgba(0,0,0,.5)}
+@supports (color:oklch(from #fff l c h)){
+  .tb.raised .t:not(.hint){--s1:oklch(from var(--face) calc(l * .86) c h);--s2:oklch(from var(--face) calc(l * .82) c h);
+    --s3:oklch(from var(--face) calc(l * .78) c h);--s4:oklch(from var(--face) calc(l * .74) c h);--s5:oklch(from var(--face) calc(l * .7) c h)}
+}
+.tb.raised .t.new:not(.hint),.tb.raised .t.bad:not(.hint){box-shadow:inset 0 0 0 var(--rw) var(--ring),var(--tile-side)}
 /* the panel over the board has the board's own corners (8 px), so no sliver of a square shows past its top corners
    (owner, 2026-09-26: "orange in both top corners" - a zoomed-in 2S square behind a rounder corner) */
 [data-screen=tiles] .tl-panel{border-radius:8px}
@@ -1825,6 +1834,11 @@ dialog.qr-fullscreen{top:0;right:0;bottom:0;left:0;width:100%;height:100%;max-wi
 .ps .nm .you{font:inherit;font-weight:500;opacity:.75}
 .tl-toast.joined{pointer-events:none;border-top-color:var(--notice-success)}
 /* Menu notices share the top inset with the Android update banner. */
+/* Owner 2026-12-03: on the menu wallpaper the light theme keeps the dark look for the top bar line and the notices. */
+[data-theme=light] [data-screen=menu] :is(.topbar,.upd-slot){
+  --surface:var(--dark-surface);--surface-2:var(--dark-line-soft);--line:var(--dark-line);--line-soft:var(--dark-line-soft);
+  --text:var(--dark-text);--text-muted:var(--dark-text-muted);--text-dim:var(--dark-text-dim);color-scheme:dark
+}
 .upd-slot{position:fixed;z-index:1100;top:calc(var(--space-2) + var(--safe-t));left:calc(var(--space-3) + var(--safe-l));right:calc(var(--space-3) + var(--safe-r));max-width:520px;margin:0 auto;pointer-events:none}
 .upd{pointer-events:auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:var(--space-2);padding:var(--space-3) var(--space-4);background:var(--surface);border:1px solid var(--notice-update);border-radius:var(--radius-md)}
 .upd-text{font-size:calc(1em * var(--text-scale));flex:1 1 200px;min-width:0;font-weight:600;color:var(--text)}
@@ -2399,7 +2413,7 @@ canvas.co-dots{display:block;width:100%}
 :root[data-board-material=felt] :is(.tl-board,.board-bonus-picker),[data-board-choice=felt]{
   --board-bed:#243745;--board-rim:#422f24;--board-bed-image:url(../img/boards/felt-navy-bed.webp);--board-rim-image:url(../img/boards/felt-navy-rim.webp);
   --board-seat:#131c13;--board-bead:#a77748a3;--board-cut:#322617;--material-grid:#263c49;--material-edge:var(--material-grid);--inlay-tone:#666f65;
-  --bonus-bed-wash:#0b1c29b3;--bonus-engraving:0 -1px 1px #04101a,0 1px #9cbcd25e
+  --bonus-bed-wash:#0b1c29b3;--bonus-engraving:0 -1px 1px #04101a
 }
 
 :root[data-board-material]:not([data-board-material=plain]) .tl-board{
@@ -2425,7 +2439,7 @@ canvas.co-dots{display:block;width:100%}
 }
 :is([data-theme=light][data-board-material=plain],[data-board-material=marble]) :is(.tb,.board-bonus-preview){
   --bonus-l2:#2783bd;--bonus-l3:#0052a3;--bonus-w2:#c45500;--bonus-w3:#c0141c;
-  --bonus-engraving:0 -1px #0004,0 1px #fffd
+  --bonus-engraving:0 -1px #0004
 }
 :is(.tb,.board-bonus-preview) :where(.l2){--bonus-ink:var(--bonus-l2);--bonus-fill:var(--inlay-l2);--bonus-fill-ink:#201a14}
 :is(.tb,.board-bonus-preview) :where(.l3){--bonus-ink:var(--bonus-l3);--bonus-fill:var(--inlay-l3);--bonus-fill-ink:#fffaf0}
@@ -2457,7 +2471,7 @@ canvas.co-dots{display:block;width:100%}
   border:0;border-radius:1px
 }
 :is(.tb,.board-bonus-preview):is(.bonus-outlined,[data-board-material=marble] .bonus-auto) .q{--bonus-relief:inset 0 0 0 1px var(--bonus-ink)}
-:is(.tb,.board-bonus-preview).bonus-engraved .q{--bonus-shadow:var(--bonus-engraving,0 -1px #000c,0 1px #fff5)}
+:is(.tb,.board-bonus-preview).bonus-engraved .q{--bonus-shadow:var(--bonus-engraving,0 -1px #000c)}   /* owner 2026-12-03: no grey shadow under the labels */
 :is(.tb,.board-bonus-preview).bonus-tinted .q{--bonus-background:color-mix(in srgb,var(--bonus-ink) 48%,transparent)}
 :root[data-board-material]:not([data-board-material=plain]) .tb .q.st:not(.l2,.l3,.w2,.w3,.cur,.drop,.hs){
   background:transparent;color:var(--board-start-ink,#fff)
@@ -2669,6 +2683,11 @@ canvas.co-dots{display:block;width:100%}
 .tl-bcard .meta{color:var(--accent)}
 /* Options V1: text tabs, a scrolling body, and Give up outside the scroll area. */
 .tl-options{display:flex;flex-direction:column;height:min(720px,calc(var(--safe-height) - 24px));overflow:auto}
+/* Keep the dialog in place so the held swatch continues to receive pointer events. */
+.tl-options,.tl-options::backdrop{transition:opacity 120ms var(--ease)}
+.tl-options.appearance-preview,.tl-options.appearance-preview::backdrop{opacity:0}
+.tl-board.appearance-preview > .tb{transform:none!important}
+@media(prefers-reduced-motion:reduce){.tl-options,.tl-options::backdrop{transition:none}}
 .tl-options .gs-head{flex:none}
 .op-tabs{display:flex;gap:3px;padding:4px;background:var(--bg);border-radius:12px;flex:none}
 .op-tabs button{flex:1;min-width:0;min-height:44px;border-radius:8px;font:600 12px/1.3 var(--font-body);color:var(--text-muted)}
@@ -2703,8 +2722,10 @@ canvas.co-dots{display:block;width:100%}
 .tl-options .seg [data-key=tilesTile].on .rt{outline:2px solid var(--accent);outline-offset:3px}
 .tl-options .seg [data-key=tilesTile] small{font-size:9px}
 .tl-options .op-players li{border:0;background:var(--surface-2)}
-.op-filter{margin-bottom:24px}
-.op-filter button,.tl-end-summary .seg button{flex:0 1 auto;max-width:100%;overflow-wrap:break-word}
+.op-filter{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,96px),1fr));margin-bottom:24px}
+.tl-options .op-filter button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;font-size:calc(12px * var(--text-scale));overflow-wrap:anywhere}
+.op-filter :is(.player-star,.bot-level-icon){width:18px;height:18px}
+.tl-end-summary .seg button{flex:0 1 auto;max-width:100%;overflow-wrap:break-word}
 .tl-options .tl-hist{margin:0}
 .tl-options .tl-hist li{padding:16px 0;border:0}
 .tl-options .tl-hist li.head{padding:8px 0;border-bottom:1px solid var(--line-soft)}
@@ -2715,6 +2736,13 @@ canvas.co-dots{display:block;width:100%}
 .tl-panel .seg button.on{background:var(--text);color:var(--bg);border-radius:3px}
 .tl-panel:not(.tl-check-panel) .tl-panel-head{padding-bottom:4px;border-bottom:2px solid var(--line)}
 .tl-hist .w{color:var(--accent);font-size:calc(15px * var(--text-scale))}
+.tl-hist.single{grid-template-columns:2.5ch minmax(0,1fr) auto}
+.tl-hist.single.rated{grid-template-columns:2.5ch minmax(0,1fr) auto auto}
+.tl-hist.single.rated :is(.head span:last-child,.pct){padding-inline-start:6px}
+.tl-hist.single .w{font-size:calc(17px * var(--text-scale))}
+.tl-hist.single .quiet .w{font-size:calc(15px * var(--text-scale))}
+.tl-hist.single .mw{max-width:100%;overflow-wrap:break-word;color:var(--text)}
+[data-theme=dark] .tl-hist.single .mw{color:#fff}
 .tl-hist .who{font-size:10px;letter-spacing:0}
 .tl-hist .who .player-star,.tl-hist .who .bot-level-icon{width:16px;height:16px;margin-inline-end:3px}
 .tl-hist .rate{border-radius:3px}

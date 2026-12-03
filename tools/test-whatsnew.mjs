@@ -14,15 +14,15 @@ check('newer version', whatsnewShown('0.65.0', '0.66.0'), true);
 check('patch update', whatsnewShown('0.66.0', '0.66.1'), true);
 check('numeric version order', whatsnewShown('0.9.0', '0.10.0'), true);
 check('older version stays quiet', whatsnewShown('0.66.0', '0.65.0'), false);
-check('last three versions', whatsnew.length, 3);
-check('one entry per update (fixes inside it)', new Set(whatsnew.map(r => updateLabel(r.version))).size, 3);
+check('last three updates, fixes listed between them', new Set(whatsnew.map(r => updateLabel(r.version))).size, 3);
+check('one entry per version', new Set(whatsnew.map(r => r.version)).size, whatsnew.length);
 check('update label', updateLabel('0.80.5'), '0.80');
 check('newest first is this version', whatsnew[0].version, (await import('../app/js/version.js')).VERSION);
 for (const release of whatsnew) {
   check(release.version + ' date', /^\d{4}-\d{2}-\d{2}$/.test(release.date), true);
   for (const lang of ['en', 'pl']) {
     const changes = changesFor(release, lang);
-    check(release.version + ' ' + lang + ' bullets', changes.length >= 1 && changes.length <= 8, true);
+    check(release.version + ' ' + lang + ' bullets', changes.length >= 1 && changes.length <= 5, true);
     check(release.version + ' ' + lang + ' punctuation', changes.every(entry => entry.endsWith('.')), true);
   }
 }

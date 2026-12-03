@@ -115,8 +115,9 @@ export const amountText = (done, total) => Number.isFinite(total) && total >= 0
   ? t('ota.transfer', { done: megabytes(done || 0), total: sizeText(total) }) : sizeText(done);
 
 function transferSize(bytes) {
-  if (bytes >= 1000000) return sizeText(bytes);
-  if (bytes >= 1000) return t('ota.kb', { n: decimal((bytes / 1000).toFixed(1)) });
+  // Owner 2026-12-03: whole kB (654 kB), MB with one decimal.
+  if (bytes >= 999500) return sizeText(bytes);
+  if (bytes >= 1000) return t('ota.kb', { n: Math.round(bytes / 1000) });
   return t('ota.bytes', { n: Math.round(bytes) });
 }
 

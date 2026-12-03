@@ -1,19 +1,59 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
-// Owner 2026-12-03: one entry per update (0.80, 0.79, 0.78); its fixes (0.80.x) go into that entry, shown as 0.80.
+// Owner 2026-12-03: the last three updates (0.80, 0.79, 0.78) with every fix between them, each as its own entry.
 export const whatsnew = [
+  { version: '0.80.6', date: '2026-12-03', en: [
+    'Tiles options: tap a player card for that player\'s history, bigger History tabs with player icons, the options reopen where you left them, and holding a board or bonus style previews it on the board.',
+    'Raised tiles: the edge keeps the tile\'s own colour with soft shading; Engraved bonus squares lose the grey shadows.',
+    'The 20-second veto vote no longer uses the clock of the player who laid the word.',
+    'Light theme: the menu notices and the line under the top bar look the same as in the dark theme.',
+    'Download speed shows whole kilobytes (654 kB/s); What\'s new lists every fix of the last three updates.',
+  ], pl: [
+    'Opcje Kafelków: stuknij kartę gracza, by zobaczyć jego historię; większe zakładki Historii z ikonami graczy; opcje otwierają się tam, gdzie je zamknięto; przytrzymanie stylu planszy lub premii pokazuje go na planszy.',
+    'Wypukłe płytki: bok ma kolor płytki z miękkim cieniowaniem; pola premiowe Grawer bez szarych cieni.',
+    '20 sekund głosowania nad wetem nie zużywa już czasu gracza, który ułożył słowo.',
+    'Jasny motyw: powiadomienia w menu i linia pod górnym paskiem wyglądają jak w ciemnym motywie.',
+    'Prędkość pobierania pokazuje pełne kilobajty (654 kB/s); Co nowego pokazuje każdą poprawkę z ostatnich trzech aktualizacji.',
+  ] },
   { version: '0.80.5', date: '2026-12-03', en: [
     'Board styles: realistic oak, ebony, marble and navy cloth textures with a thinner frame.',
     'End of game: new win, loss and draw banners, a score chart with one dot at the end, and the game rating shown open.',
-    'Smoother play: tapped tiles fly onto the board, the turn waits for the points, move cards stay still, words never cover their points, and the light theme keeps the game colours.',
+    'Tiles: move cards stay still, a word never covers its points, and the points total grows as it collects them.',
+    'Light theme: the game results, the menu cards and icons keep the game colours, and the menu shows its wallpaper.',
+  ], pl: [
+    'Style planszy: realistyczne tekstury dębu, hebanu, marmuru i granatowego sukna z cieńszą ramką.',
+    'Koniec gry: nowe banery wygranej, przegranej i remisu, wykres z kropką tylko na końcu, a ocena gry od razu rozwinięta.',
+    'Kafelki: karty ruchów nie skaczą, słowo nie zasłania swoich punktów, a suma punktów rośnie, gdy je zbiera.',
+    'Jasny motyw: wyniki gier, karty i ikony menu zachowują kolory gry, a menu ma swoją tapetę.',
+  ] },
+  { version: '0.80.4', date: '2026-12-02', en: [
+    'Tiles: a tile you tap onto the board now flies there from the rack, like taking it back in reverse.',
+  ], pl: [
+    'Kafelki: płytka położona stuknięciem leci teraz na planszę ze stojaka, jak przy zdejmowaniu, tylko odwrotnie.',
+  ] },
+  { version: '0.80.3', date: '2026-12-02', en: [
+    'The update notice now shows only after two weeks without internet; going online starts the two weeks again.',
+  ], pl: [
+    'Powiadomienie o aktualizacjach pojawia się dopiero po dwóch tygodniach bez internetu; połączenie z siecią liczy je od nowa.',
+  ] },
+  { version: '0.80.2', date: '2026-12-02', en: [
+    'Tiles: the turn passes to the next player only after the points finish counting up.',
+    'Update notices no longer pop up whenever you are offline: only after two weeks without internet.',
+  ], pl: [
+    'Kafelki: tura przechodzi na kolejnego gracza dopiero, gdy skończą liczyć się punkty.',
+    'Powiadomienie o aktualizacjach nie wyskakuje już za każdym razem bez internetu: dopiero po dwóch tygodniach bez sieci.',
+  ] },
+  { version: '0.80.1', date: '2026-12-02', en: [
+    'Tiles: opening the move history no longer shrinks the screen or pushes the rack down, and your last move card is never squeezed into a narrow strip.',
+  ], pl: [
+    'Kafelki: otwarcie historii ruchów nie zmniejsza już ekranu ani nie spycha stojaka w dół, a karta Twojego ostatniego ruchu nie ściska się w wąski pasek.',
+  ] },
+  { version: '0.80.0', date: '2026-12-02', en: [
     'Tiles: tap a move card to see how its points were counted, and a swapped tile goes back to its own place in the rack.',
     'Player cards: the clock sits next to the score with a clock icon, and names line up on the left.',
     'Your games: new game cards in every game, and Resume reacts at once while the game loads.',
     'Bonus squares: 3W always red, 2W orange, 2L light blue and 3L azure in every look, an even inlay and a full felt grid.',
     'Fades at the top of scrolled lists too, and Settings opens on your chosen board style and bonus look.',
   ], pl: [
-    'Style planszy: realistyczne tekstury dębu, hebanu, marmuru i granatowego sukna z cieńszą ramką.',
-    'Koniec gry: nowe banery wygranej, przegranej i remisu, wykres z kropką tylko na końcu, a ocena gry od razu rozwinięta.',
-    'Płynniejsza gra: stuknięte płytki lecą na planszę, tura czeka na punkty, karty ruchów nie skaczą, słowa nie zasłaniają punktów, a jasny motyw zachowuje kolory gry.',
     'Kafelki: stuknij kartę ruchu, by zobaczyć, jak policzono punkty, a zamieniona płytka wraca na swoje miejsce na stojaku.',
     'Karty graczy: zegar obok wyniku z ikoną zegara, a imiona wyrównane do lewej.',
     'Twoje gry: nowe karty gier we wszystkich grach, a Wznów reaguje od razu, gdy gra się wczytuje.',
@@ -49,7 +89,7 @@ export const whatsnew = [
 ];
 
 // Owner 2026-12-01: show only the language used by the interface.
-// The update a version belongs to: 0.80.5 -> 0.80.
+// The update a version belongs to (0.80.5 -> 0.80): What's new keeps the last three.
 export const updateLabel = version => version.split('.').slice(0, 2).join('.');
 
 export const changesFor = (release, lang) => release[lang] ?? [];

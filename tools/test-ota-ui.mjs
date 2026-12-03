@@ -140,7 +140,7 @@ test('decimal download size and speed use the current language', async () => {
   assert.equal(sizeText(0), '0.0 MB');
   assert.equal(sizeText(3400000), '3.4 MB');
   assert.equal(sizeText(1572864), '1.6 MB');
-  assert.equal(speedText(2560), '2.6 kB/s');
+  assert.equal(speedText(2560), '3 kB/s');
   assert.equal(speedText(0), '');
   setLang('pl');
   assert.equal(getLang(), 'pl');
@@ -462,13 +462,13 @@ test('web flow preserves progress DOM, uses downloadOnly and holds Installing th
   const track = game.get('.ota-banner .ota-progress-track');
   const label = game.get('.ota-banner [data-ota-transfer]');
   assert.equal(track.style.getPropertyValue('--progress'), '0.25');
-  assert.equal(label.textContent, '25% · 0.3 / 1.0 MB · 1.0 kB/s');
+  assert.equal(label.textContent, '25% · 0.3 / 1.0 MB · 1 kB/s');
   game.state.webTransfer = { done: 524288, total: 1048576, speed: 1024 };
   await game.emit();
   assert.equal(progress.value, 50);
   assert.equal(game.get('.ota-banner .ota-progress-track'), track);
   assert.equal(track.style.getPropertyValue('--progress'), '0.5');
-  assert.equal(label.textContent, '25% · 0.3 / 1.0 MB · 1.0 kB/s');
+  assert.equal(label.textContent, '25% · 0.3 / 1.0 MB · 1 kB/s');
   assert.match(game.get('.ota-banner').textContent, /You can keep playing/);
   // Native can report the offer removed and the transfer cleared before staged is visible.
   Object.assign(game.state, { busy: false, webDownloadVersion: null, webTransfer: null, available: null });

@@ -297,11 +297,11 @@ for (const outcome of ['veto', 'accept', 'silence', 'timeout']) {
     b.guest.propose(n, { ...vote, p: 0 });
     b.guest.propose(n, vote);   // duplicate after closure
     h.run();
-    check(`${outcome}: concurrent votes close on the host, with the expected result`, [h.S.vote, h.S.moves.at(-1).kind, h.S.log.length, h.S.clock[1]], [null, outcome === 'veto' ? 'vetoed' : 'play', outcome === 'veto' ? 3 : 4, outcome === 'veto' ? 1300 : 1900]);
+    check(`${outcome}: concurrent votes close on the host, with the expected result`, [h.S.vote, h.S.moves.at(-1).kind, h.S.log.length, h.S.clock[1]], [null, outcome === 'veto' ? 'vetoed' : 'play', outcome === 'veto' ? 3 : 4, 100]);
     check(`${outcome}: every phone has the identical JSON state`, [JSON.stringify(a.S), JSON.stringify(b.S)], [JSON.stringify(h.S), JSON.stringify(h.S)]);
     check(`${outcome}: stale, forged and duplicate votes need no rejection or resync`, [a.events, b.events], [['welcome'], ['welcome']]);
     if (outcome === 'veto') {
-      check('veto: the guest keeps its rack, board, turn and used time', [h.S.racks[1], h.S.cells, h.S.turn, h.S.used], [originalRack, originalCells, 1, 1300]);
+      check('veto: the guest keeps its rack, board, turn and used time', [h.S.racks[1], h.S.cells, h.S.turn, h.S.used], [originalRack, originalCells, 1, 100]);
       a.move({ ...place(a.S), ms: 200 }); h.run();
       check('veto: playing again opens a fresh vote on all phones', [h.S.vote.at > at, same(a.S, h.S), same(b.S, h.S)], [true, true, true]);
       const before = JSON.stringify(h.S);
@@ -313,12 +313,12 @@ for (const outcome of ['veto', 'accept', 'silence', 'timeout']) {
       b.guest.propose(b.S.log.length, { ...vote, at: now, veto: true, ms: 500 }); h.run();
       check('veto: a repeated vote while still open is silently ignored', [JSON.stringify(h.S), b.events], [afterVote, ['welcome']]);
       h.play({ type: 'vote', p: 0, veto: false, at: now, ms: 600 }); h.run();
-      check('veto: the re-move can be accepted and is identical everywhere', [h.S.moves.map(m => m.kind), h.S.turn, h.S.clock[1], same(a.S, h.S), same(b.S, h.S)], [['pass', 'vetoed', 'play'], 2, 2100, true, true]);
+      check('veto: the re-move can be accepted and is identical everywhere', [h.S.moves.map(m => m.kind), h.S.turn, h.S.clock[1], same(a.S, h.S), same(b.S, h.S)], [['pass', 'vetoed', 'play'], 2, 300, true, true]);
     }
   } else {
     h.play(outcome === 'silence' ? { type: 'voteEnd', ms: 20000 } : { type: 'timeout', ms: 900 }); h.run();
     check(`${outcome}: the authority closes the unvoted word everywhere`, [h.S.vote, h.S.moves.at(-1).kind, h.S.turn, same(a.S, h.S), same(b.S, h.S)], [null, outcome === 'silence' ? 'play' : 'timeout', 2, true, true]);
-    check(`${outcome}: the mover's clock includes proposal and voting time`, h.S.clock[1], outcome === 'silence' ? 20100 : 1000);
+    check(`${outcome}: the mover's clock includes the proposal but not the vote wait (owner 2026-12-03)`, h.S.clock[1], outcome === 'silence' ? 100 : 1000);
   }
 }
 
@@ -512,7 +512,7 @@ for (const lost of ['link', 'move', 'act']) {
     runInNewContext(part('  const voteMs =', '  // The move as it stands:')
       + part('  function linkNotice()', '  function paintRack()')
       + part('  function guestLinkChanged()', '  async function startLink()')
-      + part('  function up()', '  function stopLink()') + '\nthis.liveTime = liveMs;', ctx);
+      + part('  function up()', '  function stopLink()') + '\nthis.liveTime = runMs;', ctx);
     ctx.down();
     await ctx.checkConnection();
     now += 90000;

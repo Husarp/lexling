@@ -178,7 +178,7 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
   const rejected = vote(vote(pending, 1, false), 2, false);
   check('approval: early rejection restores same rack and turn', [rejected.vote, rejected.turn, rejected.racks, rejected.moves.at(-1).kind], [null, 0, base.racks, 'vetoed']);
   const silent = apply(one, { type: 'voteEnd', ms: 20000 }, () => false);
-  check('approval: silence rejects and clock continues', [silent.turn, silent.moves.at(-1).kind, silent.used], [0, 'vetoed', 20000]);
+  check('approval: silence rejects and the vote wait is not charged (owner 2026-12-03)', [silent.turn, silent.moves.at(-1).kind, silent.used, silent.clock[0]], [0, 'vetoed', 0, 0]);
   check('approval: replay identical on every phone', replay(accepted, () => false).at(-1), accepted);
   check('approval: replay rejection identical', replay(silent, () => false).at(-1), silent);
   const departed = apply(one, { type: 'resign', p: 3 }, () => false);
@@ -941,13 +941,13 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
   check('veto need: host count is clamped to at least one and at most the voters',
     [T.vetoNeed(4, 0), T.vetoNeed(4, 9), T.vetoNeed(4, 3), T.vetoNeed(1, 4), T.vetoNeed(0, 4)], [1, 4, 3, 1, 0]);
   const earlyVeto = apply(open(game(5, { vetoNeed: 1 })), { type: 'vote', p: 1, veto: true, ms: 75 }, isWord);
-  check('veto: enough vetoes closes before the other three vote and credits closing ms',
-    [earlyVeto.vote, earlyVeto.moves.at(-1).kind, earlyVeto.used], [null, 'vetoed', 75]);
+  check('veto: enough vetoes closes before the other three vote, the vote wait not charged (owner 2026-12-03)',
+    [earlyVeto.vote, earlyVeto.moves.at(-1).kind, earlyVeto.used], [null, 'vetoed', 0]);
   let impossible = open(game(5, { vetoNeed: 3 }));
   impossible = apply(impossible, { type: 'vote', p: 1, veto: false, ms: 50 }, isWord);
   check('veto: an outcome still possible stays open without crediting ms', [!!impossible.vote, impossible.used], [true, 0]);
   impossible = apply(impossible, { type: 'vote', p: 2, veto: false, ms: 90 }, isWord);
-  check('veto: too few possible vetoes accepts before everyone votes', [impossible.vote, impossible.moves.at(-1).kind, impossible.clock[0]], [null, 'play', 90]);
+  check('veto: too few possible vetoes accepts before everyone votes', [impossible.vote, impossible.moves.at(-1).kind, impossible.clock[0]], [null, 'play', 0]);
   let dropped = open(game(5, { vetoNeed: 4 }));
   dropped = apply(dropped, { type: 'vote', p: 1, veto: true }, isWord);
   dropped = apply(dropped, { type: 'resign', p: 4 }, isWord);
@@ -1004,14 +1004,14 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
   refuses('veto: an accept cannot be changed to a veto', voted, { type: 'vote', p: 1, veto: true }, /already voted/);
   for (const type of ['place', 'exchange', 'pass', 'hint', 'challenge', 'shuffle']) refuses(`veto: ${type} is blocked while voting`, v, { type }, /a vote is open/);
   const accepted = apply(voted, { type: 'vote', p: 2, veto: false, ms: 80 }, isWord);
-  const normal = apply({ ...s, rules: { ...s.rules, veto: false } }, { ...a, ms: 200 }, isWord);
+  const normal = apply({ ...s, rules: { ...s.rules, veto: false } }, { ...a, ms: 120 }, isWord);
   check('veto: everyone voting closes, accepting exactly the normal move', [accepted.vote, fields(accepted), accepted.used], [null, fields(normal), 0]);
   check('veto: the accepted hinted move and its tiles keep the hint', [accepted.moves.at(-1).hinted, placed.every(t => accepted.cells[t.r * 15 + t.c].hint === 'big')], ['big', true]);
   const silent = apply(v, { type: 'voteEnd', ms: 80 }, isWord);
-  check('veto: voteEnd treats all silence as acceptance and credits ms', [silent.vote, fields(silent)], [null, fields(normal)]);
-  // a vote's time is charged to the mover, so it is capped and never negative (security review, 2026-11-14)
-  check('veto: voteEnd time capped at 25 s', apply(v, { type: 'voteEnd', ms: 9e9 }, isWord).clock[0] - v.clock[0], 25000);
-  check('veto: a closing vote time capped at 25 s', apply(voted, { type: 'vote', p: 2, veto: false, ms: 9e9 }, isWord).clock[0] - voted.clock[0], 25000);
+  check('veto: voteEnd treats all silence as acceptance', [silent.vote, fields(silent)], [null, fields(normal)]);
+  // owner 2026-12-03: the vote wait is never charged to the mover (it was capped at 25 s before)
+  check('veto: voteEnd charges no time', apply(v, { type: 'voteEnd', ms: 9e9 }, isWord).clock[0] - v.clock[0], 0);
+  check('veto: a closing vote charges no time', apply(voted, { type: 'vote', p: 2, veto: false, ms: 9e9 }, isWord).clock[0] - voted.clock[0], 0);
   check('veto: negative or invalid time adds nothing', [-500, NaN, 'x'].map(ms => apply(v, { type: 'voteEnd', ms }, isWord).clock[0] - v.clock[0]), [0, 0, 0]);
   check('veto: giving up out of turn charges the mover no time', apply(v, { type: 'resign', p: 2, ms: 9e9 }, isWord).clock[0] - v.clock[0], 0);
   const partial = apply(v, { type: 'vote', p: 1, veto: false }, isWord);
@@ -1022,9 +1022,9 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
   const vetoed = apply(against, { type: 'vote', p: 2, veto: true, ms: 30 }, isWord);
   check('vetoed: same player and rack, no board, bag, scores or zeros changed', [vetoed.turn, vetoed.racks, vetoed.cells, vetoed.bag, vetoed.scores, vetoed.zeros, vetoed.vote], [s.turn, s.racks, s.cells, s.bag, s.scores, s.zeros, null]);
   check('vetoed: a separate history entry, and the mover keeps the used time', [vetoed.moves, vetoed.used, vetoed.clock], [[{ p: 0, kind: 'vetoed', placed,
-    words: [{ w: 'cat', r: 7, c: 7, across: true, score: 10 }], score: 10, vetoes: 1, voters: 2 }], 150, [150, 0, 0]]);
+    words: [{ w: 'cat', r: 7, c: 7, across: true, score: 10 }], score: 10, vetoes: 1, voters: 2 }], 120, [120, 0, 0]]);
   const again = open(vetoed, { ms: 20 });
-  check('vetoed: the same word can be proposed and vetoed again', [again.vote.at, again.used, apply(apply(again, { type: 'vote', p: 1, veto: false }, isWord), { type: 'vote', p: 2, veto: true }, isWord).moves.map(m => m.kind)], [3, 170, ['vetoed', 'vetoed']]);
+  check('vetoed: the same word can be proposed and vetoed again', [again.vote.at, again.used, apply(apply(again, { type: 'vote', p: 1, veto: false }, isWord), { type: 'vote', p: 2, veto: true }, isWord).moves.map(m => m.kind)], [3, 140, ['vetoed', 'vetoed']]);
   for (let n = 1; n <= 4; n++) {
     for (const count of [T.vetoNeed(n) - 1, T.vetoNeed(n)]) {
       let x = open(game(n + 1));
@@ -1089,13 +1089,13 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
   clocked = open(clocked, { ms: 70 });
   clocked = apply(clocked, { type: 'vote', p: 1, veto: false, ms: 400 }, isWord);
   clocked = apply(clocked, { type: 'vote', p: 2, veto: true, ms: 60 }, isWord);
-  check('veto used: hints, placement and closing vote accumulate across a veto', [clocked.used, clocked.clock], [160, [160, 0, 0]]);
+  check('veto used: hints and placement accumulate across a veto, the vote wait does not', [clocked.used, clocked.clock], [100, [100, 0, 0]]);
   clocked = apply(open(clocked, { ms: 40 }), { type: 'voteEnd', ms: 50 }, isWord);
-  check('veto used: acceptance resets used but keeps the total clock', [clocked.used, clocked.clock, clocked.turn], [0, [250, 0, 0], 1]);
+  check('veto used: acceptance resets used but keeps the total clock', [clocked.used, clocked.clock, clocked.turn], [0, [140, 0, 0], 1]);
   clocked = apply(clocked, { type: 'hint', level: 'small', ms: 20 }, isWord);
   check('veto used: the next player starts their own turn time', clocked.used, 20);
   clocked = apply(clocked, { type: 'pass', ms: 10 }, isWord);
-  check('veto used: a pass resets used too', [clocked.used, clocked.clock, clocked.turn], [0, [250, 30, 0], 2]);
+  check('veto used: a pass resets used too', [clocked.used, clocked.clock, clocked.turn], [0, [140, 30, 0], 2]);
 
   // A real starting rack and dictionary make replay and the look-back exercise the complete action log.
   let live = newGame({ lang: 'en', players: [{}, {}, {}], first: 0, seed: 12, words: dicts.en.tag, rules: { veto: true } });
@@ -1225,8 +1225,8 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     frozen.S = { ...frozen.S, vote: { at: 0 } };
     frozen.advance(9000);
     frozen.tickNow();
-    check(`${lang}: host gone freezes vote time on score card`, frozen.turnTime(), 3200);
-    check(`${lang}: host gone freezes total elapsed time`, frozen.totalTime(0), 3200);
+    // owner 2026-12-03: the vote wait never runs the mover's clock
+    check(`${lang}: the vote wait is not on the score card`, [frozen.turnTime(), frozen.totalTime(0)], [0, 0]);
     frozen.S = { ...frozen.S, vote: null };
     frozen.tickNow();
     check(`${lang}: host gone freezes ordinary turn time`, frozen.game.turnMs, 120);
@@ -1378,10 +1378,10 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       [c.voteEl.hidden, (c.voteEl.innerHTML.match(/data-voter="1"/g) ?? []).length,
         c.voteEl.innerHTML.includes('tl-vote-state choosing'), c.voteEl.innerHTML.includes('aria-valuenow="20"')], [false, 2, false, true]);
     c.advance(5000); c.paintVote();
-    check(`${lang} screen: repaint preserves first-seen time and shrinks the countdown`, [c.voteEl.innerHTML.includes('aria-valuenow="15"'), c.voteEl.innerHTML.includes('width:75%'), c.turnTime(), c.totalTime(0)], [true, true, 5120, 5120]);
+    check(`${lang} screen: repaint preserves first-seen time and shrinks the countdown`, [c.voteEl.innerHTML.includes('aria-valuenow="15"'), c.voteEl.innerHTML.includes('width:75%'), c.turnTime(), c.totalTime(0)], [true, true, 120, 120]);
     c.game.turnMs = 999;   // vote ms must never be overwritten by the mover's old accumulator
     c.voteClick({ target: { closest: () => ({ disabled: false, dataset: { voter: '1', veto: 'true' } }) } });
-    check(`${lang} screen: veto keeps time, rack and hints, then hands back to the mover`, [c.S.moves.at(-1).kind, c.S.used, c.S.log.at(-1).ms, c.S.turn, c.handOver, c.shown, plain(c.turnHints), c.recorded, c.drawn.length], ['vetoed', 5120, 5000, 0, true, -1, ['remember hint'], 0, 0]);
+    check(`${lang} screen: veto keeps time, rack and hints, then hands back to the mover`, [c.S.moves.at(-1).kind, c.S.used, c.S.log.at(-1).ms, c.S.turn, c.handOver, c.shown, plain(c.turnHints), c.recorded, c.drawn.length], ['vetoed', 120, 5000, 0, true, -1, ['remember hint'], 0, 0]);
     check(`${lang} screen: veto has an error message, a quiet history row and no points`, [c.msg.err, c.msg.html.includes('CAT'), c.msg.html.includes('P1'), c.histHtml().replace(/<[^>]*>/g, '').includes(`cat · ${t('tiles.hist.vetoed')}`), c.card().includes(t('tiles.hist.vetoed')), c.card().includes('<span class="pt">–</span>'), c.latest(() => true)], [true, true, true, true, true, true, 0]);
     c.clearNotice();
     check(`${lang} screen: veto notice clears itself`, c.msg, null);
@@ -1446,22 +1446,25 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
   guest.advance(500); guest.castVote(2, true); guest.castVote(1, false); guest.castVote(1, true);
   check('screen: a guest sends only its own vote once, waiting for the echo', [JSON.stringify(guest.S), proposals, guest.voteEl.innerHTML.includes('data-voter='), guest.voteEl.innerHTML.includes('P2') && guest.voteEl.innerHTML.includes('P3') && (guest.voteEl.innerHTML.match(/tl-vote-state choosing/g) ?? []).length === 2], [before, [[1, { type: 'vote', p: 1, veto: false, at: 0, ms: 500 }]], false, true]);
   guest.advance(21000); guest.tickNow();
-  check('screen: a guest updates the clock after expiry without closing the vote', [JSON.stringify(guest.S), guest.number.textContent, guest.game.turnMs], [before, '0:21', 0]);
-  for (const [name, rules, elapsed, host] of [['silence', {}, 20000, false], ['host silence', {}, 20000, true], ['timeout', { time: { per: 'move', seconds: 2 } }, 1900, true]]) {
+  check('screen: after the vote expires the guest keeps it open and the mover clock stands still', [JSON.stringify(guest.S), guest.number.textContent, guest.game.turnMs], [before, '0:00', 0]);
+  // owner 2026-12-03: the vote wait is not the mover's time, so a per-move limit cannot run out during a vote
+  for (const [name, rules, elapsed, host] of [['silence', {}, 20000, false], ['host silence', {}, 20000, true], ['limit during vote', { time: { per: 'move', seconds: 2 } }, 20000, true]]) {
     const c = screen(2, rules);
     c.linked = c.host = host; c.party = host ? { flush() {} } : null;
     c.act({ type: 'place', placed }); c.advance(elapsed); c.tickNow();
-    check(`screen ${name}: only authority logs the correct closing action and elapsed ms`, [c.S.vote, c.S.log.at(-1).type, c.S.log.at(-1).ms, c.S.clock[0]], [null, name === 'timeout' ? 'timeout' : 'voteEnd', elapsed, elapsed + 120]);
+    check(`screen ${name}: only authority logs the correct closing action and elapsed ms`, [c.S.vote, c.S.log.at(-1).type, c.S.log.at(-1).ms, c.S.clock[0]], [null, 'voteEnd', elapsed, 120]);
   }
   const timed = screen(2, { time: { per: 'move', seconds: 2 } });
   timed.act({ type: 'place', placed }); timed.advance(1000); timed.paintClock();
-  check('screen clock: used and vote time both count against a move', timed.number.textContent, '0:01');
+  check('screen clock: the vote wait does not count against a move', timed.number.textContent, '0:02');
   timed.castVote(1, true); timed.handOver = false; timed.shown = 0; timed.tickNow();
-  check('screen clock: used survives a veto and the next tick times the mover out', [timed.S.moves.at(-1).kind, timed.S.clock[0], timed.S.turn], ['timeout', 2120, 1]);
+  check('screen clock: after a veto the mover keeps only the time before the vote', [timed.S.moves.at(-1).kind, timed.S.clock[0], timed.S.turn], ['vetoed', 120, 0]);
+  timed.advance(1900); timed.tickNow();
+  check('screen clock: the mover times out once their own time runs out', [timed.S.moves.at(-1).kind, timed.S.clock[0] >= 2000, timed.S.turn], ['timeout', true, 1]);
   const gameClock = screen(2, { time: { per: 'game', seconds: 10 } });
   gameClock.act({ type: 'place', placed }); gameClock.advance(1000); gameClock.paintClock();
-  check('screen clock: per-game time includes vote time without counting used twice', [gameClock.number.textContent, gameClock.totalTime(0)], ['0:09', 1120]);
-  gameClock.advance(12000); gameClock.paintClock();
+  check('screen clock: per-game time leaves out the vote wait and counts used once', [gameClock.number.textContent, gameClock.totalTime(0)], ['0:10', 120]);
+  gameClock.castVote(1, true); gameClock.game.turnMs = 13880; gameClock.paintClock();   // the mover's own time after the vote
   check('score-card countdown shows negative game overtime and red low time', [gameClock.number.textContent, gameClock.chip.low], ['−0:04', true]);
   const cpuClock = screen(2, { time: { per: 'move', seconds: 0.01 } });
   cpuClock.S.players[0].cpu = 'easy';

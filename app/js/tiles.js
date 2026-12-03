@@ -390,7 +390,7 @@ export function apply(state, action, isWord) {
   // time is only ever added, and a vote (sent by another player, charged to the mover) at most the vote's 20 s and a little
   const raw = Number.isFinite(action.ms) && action.ms > 0 ? action.ms : 0;
   // giving up out of turn is not the mover's time: it charges nothing (security review, 2026-11-14)
-  const ms = s.players[s.turn].cpu ? 0 : action.type === 'vote' && !closes ? 0 : ['vote', 'voteEnd'].includes(action.type) ? Math.min(raw, VOTE_CAP)
+  const ms = s.players[s.turn].cpu ? 0 : ['vote', 'voteEnd'].includes(action.type) ? 0   // owner 2026-12-03: the vote wait is nobody's time
     : action.type === 'resign' && (action.p ?? s.turn) !== s.turn ? 0 : raw;
   // any other action accepts the move waiting for a challenge (shuffling the bag is no move)
   if (s.pending && !['challenge', 'shuffle', 'hint'].includes(action.type)) s = { ...s, pending: null };
@@ -428,7 +428,6 @@ export const outOf = state => state.out ?? state.players.map(() => false);
 export const vetoVoters = (state, p = state.turn) => state.players[p].cpu ? []
   : state.players.map((q, i) => i !== p && !q.cpu && !outOf(state)[i] ? i : -1).filter(i => i >= 0);
 // The host chooses a count; departed voters must never make it unreachable (owner, 2026-11-14).
-const VOTE_CAP = 25000;
 export const vetoNeed = (n, rule) => Math.min(n, Math.max(1, Number.isFinite(rule) ? Math.floor(rule) : Math.ceil(n / 2)));
 export function voteCertain(state) {
   const { voters, votes } = state.vote;
