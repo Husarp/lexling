@@ -1,3 +1,4 @@
+import { setupPicker, wireSetupPicker } from './setup-picker.js';
 import { BACK_ICON, CLOSE_ICON, MENU_ICON } from './close-icon.js';
 import { achievementIcon, achievementLock, tierShape } from './achievement-icons.js';
 import { achievementInk, achievementState, achievementPips, achievementBar, achievementDetail } from './achievement-view.js';
@@ -541,10 +542,11 @@ const modeSetupDetails = (label, icon, body, state = '', open = false) => `<deta
 const modeSetupLevel = (label, diff, help) => setupSection('level', label,
   setupSeg('diff', label, DIFFS.map(d => [d, t('diff.' + d)]), diff) + help);
 const modeSetupLanguage = lang => setupSeg('lang', 'new.lang', ['pl', 'en'].map(l => [l, languageName(l)]), lang);
-const modeSetupCategory = cat => modeSetupDetails('new.cat', UI_ICONS.rules, `
-  <select id="category" class="input" aria-label="${t('new.cat')}">${CATS.map(c =>
-    `<option value="${c}"${c === cat ? ' selected' : ''}>${t('cat.' + c)}</option>`).join('')}</select>
-  <p class="help" id="cat-about"></p>`, '<span class="state" id="cat-state"></span>');
+const modeSetupCategory = () => setupPicker('category', t('new.cat'), UI_ICONS.rules, setupChevron);
+const categoryOptions = letters => CATS.map(value => ({
+  value, label: t('cat.' + value),
+  description: t('about.' + value) + (letters && value !== 'all' && value !== 'verbs' ? ' ' + t('lt.catNouns') : ''),
+}));
 function wireSetupChoices(root, o, keys, change) {
   const groups = keys.map(key => [key, root.querySelectorAll(`[data-${key}]`)]);
   for (const [key, buttons] of groups) buttons.forEach(b => b.addEventListener('click', () => {
@@ -575,7 +577,7 @@ export function newGameScreen(root, _, refresh) {
         <div class="hist" aria-hidden="true" id="hist"></div>
         <div class="readout" id="readout"></div>
       </div>
-      ${modeSetupCategory(o.cat)}`)}
+      ${modeSetupCategory()}`)}
     ${setupSection('rules', 'tiles.rules', modeSetupDetails('new.moreOptions', UI_ICONS.general, `
       <div class="card friend">
         <div class="row">
@@ -603,9 +605,7 @@ export function newGameScreen(root, _, refresh) {
     $('#only-new').hidden = o.friend;
     paintOnlyNew(root, o);
     $('#forms-help').innerHTML = t('new.formsHelp', { forms: o.lang === 'pl' ? '<em>żyrafie</em>, <em>żyrafy</em>' : '<em>giraffes</em>, <em>mice</em>' });
-    // what the chosen category actually covers, so you are not hunting for a word it never hides
-    $('#cat-about').textContent = t('about.' + o.cat);
-    $('#cat-state').textContent = t('cat.' + o.cat);
+    paintCategory(o.cat, categories);
     err.hidden = true;
   };
 
@@ -639,8 +639,9 @@ export function newGameScreen(root, _, refresh) {
     }
     sync();
   });
+  const categories = categoryOptions(false);
+  const paintCategory = wireSetupPicker(root, 'category', value => { o.cat = value; sync(); });
   sync();
-  $('#category').addEventListener('change', e => { o.cat = e.target.value; sync(); });
   toggle.addEventListener('click', () => { o.friend = !o.friend; sync(); if (o.friend) secret.focus(); });
   $('#only-new .toggle').addEventListener('click', () => { o.onlyNew = !o.onlyNew; sync(); });
   secret.addEventListener('input', () => { err.hidden = true; });
@@ -686,7 +687,7 @@ export function lettersNewScreen(root, _, refresh) {
           `<button type="button" data-len="${len}" aria-label="${len}"><b style="height:3px"></b><em>${len}</em></button>`).join('')}</div>
         <div class="readout" id="readout"></div>
       </div>
-      ${modeSetupCategory(o.cat)}`)}
+      ${modeSetupCategory()}`)}
     ${setupSection('rules', 'tiles.rules', `
       <p class="help" id="practice-setup" hidden>${t('help.setupPractice')}</p>
       ${modeSetupDetails('lt.tries', UI_ICONS.rules, `
@@ -703,6 +704,10 @@ export function lettersNewScreen(root, _, refresh) {
           </div>
           <p class="help"><span class="arrow">→</span> <span id="polish-help"></span></p>
         </div>
+        <div class="row">
+          <div class="row-text"><strong>${t('set.phoneKb')}</strong><span id="phone-kb-desc">${t('set.phoneKbDesc')}</span></div>
+          <button type="button" id="phone-kb" class="toggle" role="switch" aria-label="${t('set.phoneKb')}" aria-describedby="phone-kb-desc"></button>
+        </div>
         ${onlyNewCard()}
         ${nameField()}`)}`)}`);
   const $ = sel => root.querySelector(sel);
@@ -713,9 +718,7 @@ export function lettersNewScreen(root, _, refresh) {
 
   const sync = () => {
     paintChoices();
-    // a category means a noun (except Verbs) - said here rather than discovered in the game
-    $('#cat-about').textContent = t('about.' + o.cat) + (o.cat === 'all' || o.cat === 'verbs' ? '' : ' ' + t('lt.catNouns'));
-    $('#cat-state').textContent = t('cat.' + o.cat);
+    paintCategory(o.cat, categories);
     paintOnlyNew(root, o);
     const [shorter, longer] = $('#len').querySelectorAll('button');
     // "any" = the game picks: a random word of any length, so lengths come up as often as words of them do
@@ -782,8 +785,9 @@ export function lettersNewScreen(root, _, refresh) {
     }
     sync();
   });
+  const categories = categoryOptions(true);
+  const paintCategory = wireSetupPicker(root, 'category', value => { o.cat = value; sync(); });
   sync();
-  $('#category').addEventListener('change', e => { o.cat = e.target.value; sync(); });
   $('#len').addEventListener('click', e => {
     const step = +e.target.closest('[data-step]')?.dataset.step;
     if (step) { o.len = Math.min(LEN_MAX, Math.max(LEN_MIN, o.len + step)); sync(); }
@@ -805,6 +809,17 @@ export function lettersNewScreen(root, _, refresh) {
   anyLen.addEventListener('click', () => { o.anyLen = !o.anyLen; sync(); });
   $('#only-new .toggle').addEventListener('click', () => { o.onlyNew = !o.onlyNew; sync(); });
   toggle.addEventListener('click', () => { o.marks = !o.marks; settings.polish = { ...settings.polish, letters: o.marks }; saveSettings(); sync(); });
+  const phoneKb = $('#phone-kb');
+  const paintPhoneKb = () => {
+    phoneKb.classList.toggle('on', !!settings.phoneKb);
+    phoneKb.setAttribute('aria-checked', !!settings.phoneKb);
+  };
+  paintPhoneKb();
+  phoneKb.addEventListener('click', () => {
+    settings.phoneKb = !settings.phoneKb;
+    saveSettings();
+    paintPhoneKb();
+  });
 
   form.addEventListener('submit', async e => {
     e.preventDefault();
@@ -933,7 +948,6 @@ const SETUP_ICON = {
   share: setupSvg('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/>'),
   qr: setupSvg('<path d="M3 3h6v6H3zm12 0h6v6h-6zM3 15h6v6H3zm12-3v3h-3v6m6-6h3v6h-6v-3h3z"/>'),
   scan: setupSvg('<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M6 12h12"/>'),
-  next: setupSvg('<path d="m9 6 6 6-6 6"/>'),
   down: setupSvg('<path d="m6 9 6 6 6-6"/>'),
 };
 const hostCrown = () => `<span class="tl-crown" role="img" aria-label="${t('net.hostLabel')}" title="${t('net.hostLabel')}">${SETUP_ICON.crown}</span>`;
@@ -1017,7 +1031,7 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
         <div class="tl-order"></div>
         <div class="tl-players"></div><p class="tl-joined-note" role="status"></p>`)}
       ${setupSection('board', 'tiles.setup.boardLang', `
-        <button class="tl-bcard tl-board-summary" type="button" data-boards aria-haspopup="dialog"></button>
+        ${setupPicker('board-size', t('tiles.new.board'), '', setupChevron)}
         <span class="tl-setup-label">${t('new.lang')}</span>
         ${setupSeg('lang', 'new.lang', ['pl', 'en'].map(l => [l, languageName(l)]), o.lang)}
         <details class="tl-setup-details" id="colours"><summary>${UI_ICONS.display}<span>${t('tiles.visual')}</span>${setupChevron}</summary>
@@ -1176,21 +1190,6 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
       close();
     });
   }
-  function showBoards() {
-    const choices = Object.keys(BOARDS).map(b => {
-      const max = boardPlayerLimit(b), disabled = o.players.length > max;
-      return `<button type="button" class="tl-bcard ${on(b === o.board)}" data-board="${b}" aria-pressed="${b === o.board}"${disabled ? ' disabled' : ''}${b === o.board ? ' autofocus' : ''}>
-        ${boardMini(b, 61)}<span>${boardLabel(b, o.lang)}<small class="help">${t(`tiles.board.${b}.what`)}<span class="tl-board-limit"${disabled ? '' : ' hidden'}> · ${t('tiles.board.playerLimit', { n: max })}</span></small></span></button>`;
-    }).join('');
-    const { dlg, close } = showSetupDialog(t('tiles.setup.chooseBoard'), `<div class="tl-setup-boards">${choices}</div>`, {}, 'tl-board-dialog', $('[data-boards]'));
-    dlg.addEventListener('click', e => {
-      const b = e.target.closest('[data-board]');
-      if (!b || b.disabled || o.players.length > boardPlayerLimit(b.dataset.board)) return;
-      o.board = b.dataset.board;
-      close();
-      sync(false);
-    });
-  }
   function suggestBig() {
     if (bigSuggested || o.players.length < 4) return;
     bigSuggested = true;
@@ -1257,6 +1256,7 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     if (reason.hidden) button.removeAttribute('aria-describedby');
     else button.setAttribute('aria-describedby', reason.id);
   }
+  const paintBoard = wireSetupPicker(root, 'board-size', value => { o.board = value; sync(false); });
   function sync(players = true, broadcast = true) {
     if (o.players.length > boardPlayerLimit(o.board)) o.board = 'big';
     const active = document.activeElement;
@@ -1267,8 +1267,12 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
         if (input) { input.focus(); input.setSelectionRange(active.selectionStart, active.selectionEnd); }
       }
     }
-    const card = $('[data-boards]');
-    card.innerHTML = boardSummary(o.board, o.lang) + `<span class="tl-change">${t('help.change')}${SETUP_ICON.next}</span>`;
+    paintBoard(o.board, Object.keys(BOARDS).map(value => {
+      const max = boardPlayerLimit(value), disabled = o.players.length > max;
+      return { value, label: t('tiles.board.' + value), disabled, icon: boardMini(value, 42),
+        detail: `<small>${boardMeta(value, o.lang)}</small><small>${t(`tiles.board.${value}.what`)}
+          ${disabled ? `<span class="tl-board-limit"> · ${t('tiles.board.playerLimit', { n: max })}</span>` : ''}</small>` };
+    }));
     root.querySelectorAll('[data-lang]').forEach(b => {
       const current = b.dataset.lang === o.lang;
       b.classList.toggle('on', current);
@@ -1278,12 +1282,6 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     paintAssists();
     paintRules();
     paintStart();
-    if (dialog && players) dialog.dlg.querySelectorAll('[data-board]').forEach(button => {
-      button.disabled = o.players.length > boardPlayerLimit(button.dataset.board);
-      button.querySelector('.tl-board-limit').hidden = !button.disabled;
-      button.classList.toggle('on', button.dataset.board === o.board);
-      button.setAttribute('aria-pressed', button.dataset.board === o.board);
-    });
     if (lobby && broadcast) lobby.update();
     fitAll(root);
   }
@@ -1427,8 +1425,7 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
       o.random = d.order === 'random';
       sync();
       $(`[data-order="${d.order}"]`).focus();
-    } else if (d.boards !== undefined) showBoards();
-    else if (d.pickLevel !== undefined) showPlayerPicker(o.players[+d.pickLevel]);
+    } else if (d.pickLevel !== undefined) showPlayerPicker(o.players[+d.pickLevel]);
     else if (d.rm !== undefined) {
       const player = o.players[+d.rm];
       if (!canRemove(player)) return;

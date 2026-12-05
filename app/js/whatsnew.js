@@ -1,6 +1,13 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
 // Owner 2026-12-03: the last three updates (0.80, 0.79, 0.78) with every fix between them, each as its own entry.
 export const whatsnew = [
+  { version: '0.80.8', date: '2026-12-05', en: [
+    'Game setup: categories (Meaning, Letters, Tiles board) show only the chosen one - tap it to open the list right under it, nothing else on the screen moves.',
+    'Letters setup: a new Phone keyboard switch.',
+  ], pl: [
+    'Ustawienia gry: kategorie (Znaczenie, Litery, plansza Kafelków) pokazują tylko wybraną - stuknij, by rozwinąć listę tuż pod nią; reszta ekranu się nie przesuwa.',
+    'Ustawienia Literek: nowy przełącznik Klawiatura telefonu.',
+  ] },
   { version: '0.80.7', date: '2026-12-03', en: [
     'What\'s new: each update has its own section, with its fixes on a timeline at the bottom - tap a fix to open it.',
   ], pl: [

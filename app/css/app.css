@@ -3120,10 +3120,26 @@ svg.app-icon{display:inline-block;flex:none;width:20px;height:20px;vertical-alig
 .tl-player-min{margin:2px 0 0;font-size:calc(11px * var(--text-scale))}
 .tl-setup [data-add]{min-height:38px;margin-top:3px;white-space:normal}
 .tl-setup .tl-board-summary{grid-template-columns:auto minmax(0,1fr) auto;grid-gap:8px;padding:7px;background:var(--surface)}
-.tl-board-summary strong,.tl-setup-boards strong{font:700 calc(19px * var(--text-scale))/1 var(--font-display);text-transform:none}
-.tl-board-summary .meta,.tl-setup-boards .meta,.tl-big-dialog .meta{display:block;font:400 calc(11px * var(--text-scale))/1.3 var(--font-body);color:var(--text-muted);letter-spacing:normal;text-transform:none}
-.tl-change{display:flex;align-items:center;font-size:calc(12px * var(--text-scale));color:var(--text-muted)}
-.tl-change .app-icon{width:14px;height:14px}
+.tl-board-summary strong{font:700 calc(19px * var(--text-scale))/1 var(--font-display);text-transform:none}
+.tl-board-summary .meta,.tl-big-dialog .meta{display:block;font:400 calc(11px * var(--text-scale))/1.3 var(--font-body);color:var(--text-muted);letter-spacing:normal;text-transform:none}
+.setup-picker-field{display:flex;align-items:center;gap:6px;width:100%;min-height:calc(33px * var(--button-scale));padding:5px 8px;border:1px solid var(--line);border-radius:10px;background:var(--surface);text-align:left;font-size:calc(13px * var(--text-scale));font-weight:600;line-height:1.2}
+.setup-picker-field>.app-icon{color:var(--accent);flex:none}
+.setup-picker-value{min-width:0;margin-left:auto;text-align:right;overflow-wrap:anywhere;font-size:calc(12px * var(--text-scale))}
+.setup-picker-field .tl-setup-chevron{margin-left:0}
+.setup-picker-field[aria-expanded=true] .tl-setup-chevron{transform:rotate(180deg)}
+.setup-picker-list{position:fixed;z-index:30;overflow:auto;scrollbar-width:none;overscroll-behavior:contain;padding:5px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-md);outline:none}
+.setup-picker-list[hidden]{display:none}
+.setup-picker-list::-webkit-scrollbar{display:none}
+.setup-picker-list [role=option]{display:flex;align-items:center;gap:8px;min-height:calc(34px * var(--button-scale));padding:6px 11px;border-radius:8px;cursor:pointer;font-size:calc(14px * var(--text-scale));line-height:1.25;overflow-wrap:anywhere}
+.setup-picker-list [role=option]>span{min-width:0}
+.setup-picker-list [role=option][aria-disabled=false]:hover{background:var(--surface-2)}
+.setup-picker-list [role=option][aria-selected=true]{background:var(--accent-soft);font-weight:600}
+.setup-picker-list [role=option][aria-disabled=true]{color:var(--text-muted);cursor:default}
+.setup-picker-list:focus-visible [data-active]{outline:1px solid var(--accent);outline-offset:-1px}
+.setup-picker-list small{display:block;color:var(--text-muted);font-size:calc(11px * var(--text-scale));font-weight:400}
+.setup-picker-list .tl-mini{flex:none}
+.setup-picker-check{margin-left:auto;color:var(--accent);visibility:hidden}
+.setup-picker-list [aria-selected=true] .setup-picker-check{visibility:visible}
 .tl-setup-details{min-width:0;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:0 8px}
 .tl-setup .tl-setup-details>summary{display:flex;align-items:center;min-height:40px;padding:5px 0;font-size:calc(13px * var(--text-scale));font-weight:600;line-height:1.2;cursor:pointer;list-style:none}
 .tl-setup .tl-setup-details>summary::-webkit-details-marker{display:none}
@@ -3180,8 +3196,7 @@ svg.app-icon{display:inline-block;flex:none;width:20px;height:20px;vertical-alig
 .tl-invite [data-room-act=qr]:not(:disabled){background:#fff}
 .tl-invite [data-room-act=qr] svg:not(.app-icon){display:block;width:100%;height:auto}
 .tl-clipboard{position:fixed;left:-1000px;top:0}
-.tl-setup-boards,.tl-join-form{display:grid;grid-gap:6px}
-.tl-setup-boards .tl-bcard{grid-template-columns:auto minmax(0,1fr);grid-gap:10px}
+.tl-join-form{display:grid;grid-gap:6px}
 .tl-big-dialog .gs-head>.eyebrow{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;grid-gap:10px;font:700 calc(23px * var(--text-scale))/1.05 var(--font-display);color:var(--text);letter-spacing:0;text-transform:none}
 .tl-big-dialog .gs-head{align-items:flex-start}
 .tl-big-dialog p{font-size:calc(14px * var(--text-scale))}

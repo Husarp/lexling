@@ -38,16 +38,57 @@ async function start() {
   return getSave(location.hash.split('/').pop());
 }
 
-function chooseCategory(category, label) {
-  const select = $('#category');
-  select.closest('details').open = true;
-  select.value = category;
-  select.dispatchEvent(new window.Event('change'));
-  assert.equal($('#cat-state').textContent, label);
+function chooseCategory(viaKeyboard) {
+  const field = $('#category'), list = $('#category-list');
+  const key = (node, name) => node.dispatchEvent(new window.KeyboardEvent('keydown', { key: name, bubbles: true }));
+  const rows = [...list.querySelectorAll('[role=option]')];
+  let top = 200;
+  field.getBoundingClientRect = () => ({ top, bottom: top + 44, left: 20, width: 350 });
+  Object.defineProperties(list, {
+    scrollHeight: { value: 900 },
+    offsetHeight: { get: () => Number.parseFloat(list.style.maxHeight) || 218 },
+    clientHeight: { get: () => list.offsetHeight - 2 },
+  });
+  assert.equal(list.hidden, true);
+  assert.equal(field.getAttribute('aria-expanded'), 'false');
+  assert.equal(rows[0].getAttribute('aria-selected'), 'true');
+  field.click();
+  assert.equal(list.hidden, false);
+  assert.equal(field.getAttribute('aria-expanded'), 'true');
+  assert.equal(document.activeElement, list);
+  assert.equal(list.style.top, '249px');
+  assert.equal(list.style.maxHeight, '218px');
+  assert.equal(list.getAttribute('aria-activedescendant'), rows[0].id);
+  field.click();
+  assert.equal(list.hidden, true);
+  field.click();
+  $('.tl-setup-rules h2').click();
+  assert.equal(list.hidden, true);
+  top = window.innerHeight - 110;
+  field.click();
+  assert.equal(list.style.top, top - 5 - 218 + 'px');
+  key(list, 'Escape');
+  assert.equal(list.hidden, true);
+  assert.equal(document.activeElement, field);
+  key(field, 'ArrowDown');
+  if (viaKeyboard) {
+    key(list, 'ArrowDown');
+    assert.equal(list.getAttribute('aria-activedescendant'), rows[1].id);
+    assert.equal(rows[0].getAttribute('aria-selected'), 'true');
+    key(list, 'Enter');
+  } else {
+    rows[1].querySelector('span').click();
+  }
+  assert.equal(list.hidden, true);
+  assert.equal(field.getAttribute('aria-expanded'), 'false');
+  assert.equal(field.querySelector('.setup-picker-value').textContent, 'Animals');
+  assert.equal(list.querySelector('[aria-selected=true]').dataset.value, 'animals');
 }
+const css = readFileSync(new URL('../app/css/app.css', import.meta.url), 'utf8');
+assert.match(css, /\.setup-picker-list\{[^}]*position:fixed[^}]*overflow:auto/);
 
 open(newGameScreen, 'guess', 'word');
-chooseCategory('animals', 'Animals');
+chooseCategory(true);
 $('[data-band=short]').click();
 assert.equal($('[data-band=short]').getAttribute('aria-pressed'), 'true');
 $('.friend').closest('details').open = true;
@@ -61,7 +102,7 @@ assert.equal((await start()).secret, 'cat');
 assert.equal(settings.setup.guess.cat, 'animals');
 
 open(lettersNewScreen, 'letters', 'word');
-chooseCategory('animals', 'Animals');
+chooseCategory(false);
 $('#any-len').click();
 assert.equal($('#len [data-step="1"]').disabled, true);
 $('#hist [data-len="4"]').click();
@@ -74,6 +115,7 @@ await setImmediate();
 const letters = await start();
 assert.equal(letters.len, 4);
 assert.equal(letters.tries, 0);
+assert.equal(settings.setup.letters.cat, 'animals');
 
 open(connectNewScreen, 'connect', 'board');
 $('[data-diff=easy]').click();
@@ -89,4 +131,4 @@ assert.equal(connect.diff, 'easy');
 assert.equal(connect.two, true);
 assert.equal(connect.name, 'Circle');
 
-console.log('3 New game setups keep their controls and submit from the sticky footer');
+console.log('3 New game setups submit from the sticky footer, 2 category pickers cover overlay placement, dismissal and selection');

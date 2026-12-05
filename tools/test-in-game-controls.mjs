@@ -28,7 +28,7 @@ const { lettersGameScreen } = await import('../app/js/letters-game.js');
 const { connectGameScreen } = await import('../app/js/connect-game.js');
 const { tilesGameScreen } = await import('../app/js/tiles-game.js');
 const { newGame: newTiles, resign } = await import('../app/js/tiles.js');
-const { newGameScreen, settingsScreen, whatsnewScreen } = await import('../app/js/screens.js');
+const { newGameScreen, lettersNewScreen, settingsScreen, whatsnewScreen } = await import('../app/js/screens.js');
 settings.sound = false;
 setLang('en');
 
@@ -178,9 +178,30 @@ assert.equal(JSON.parse(localStorage.getItem('wg.saves')).find(g => g.id === hin
 stop();
 
 const letters = { ...base('letters'), len: 3, tries: 6, secret, guesses: [] };
+function openLettersSetup() {
+  location.hash = '#/new/letters';
+  lettersNewScreen(root, 'letters', () => {});
+  const toggle = $('.tl-setup-rules [role="switch"][aria-describedby="phone-kb-desc"]');
+  toggle.closest('details').open = true;
+  return toggle;
+}
+const setupPhoneKb = openLettersSetup();
+assert.equal(setupPhoneKb.getAttribute('aria-label'), 'Phone keyboard');
+assert.equal(setupPhoneKb.getAttribute('aria-checked'), 'false');
+setupPhoneKb.click();
+assert.equal(setupPhoneKb.getAttribute('aria-checked'), 'true');
+assert.ok(setupPhoneKb.classList.contains('on'));
+assert.equal(settings.phoneKb, true);
+assert.equal(JSON.parse(localStorage.getItem('wg.settings')).phoneKb, true);
+
 stop = await open(lettersGameScreen, letters);
 guide('letters', '.lt-board');
 $('.gs-open').click();
+const gearPhoneKb = () => $('dialog [data-key="phoneKb"]');
+assert.equal(gearPhoneKb().getAttribute('aria-checked'), 'true');
+gearPhoneKb().click();
+assert.equal(gearPhoneKb().getAttribute('aria-checked'), 'false');
+assert.equal(JSON.parse(localStorage.getItem('wg.settings')).phoneKb, false);
 const contrast = () => $('dialog [data-key="lettersContrast"]');
 assert.equal(contrast().getAttribute('aria-label'), 'High contrast letters');
 assert.equal(contrast().getAttribute('aria-checked'), 'false');
@@ -191,6 +212,10 @@ $('dialog .gs-close').click();
 stop();
 
 setLang('pl');
+const reopenedPhoneKb = openLettersSetup();
+assert.equal(reopenedPhoneKb.getAttribute('aria-label'), 'Klawiatura telefonu');
+assert.equal(reopenedPhoneKb.getAttribute('aria-checked'), 'false');
+assert.equal(reopenedPhoneKb.classList.contains('on'), false);
 await settingsScreen(root, null, () => {});
 const displayContrast = $('[data-section="display"] [data-toggle="lettersContrast"]');
 assert.equal(displayContrast.getAttribute('aria-label'), 'Wysoki kontrast liter');
