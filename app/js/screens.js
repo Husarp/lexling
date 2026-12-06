@@ -528,12 +528,14 @@ const modeSetup = (mode, body) => `<div class="app tl-setup word-setup" data-scr
   ${topbar({ left: backLink(LIST_OF[mode]), right: modeTag(mode) })}
   <main class="main">
     <div class="word-setup-title">${screenTitle(mode, 'new.title')}${howTo(mode)}</div>
-    <form class="form" id="${mode}-setup-form" novalidate>${body}</form>
+    <form class="form" id="${mode}-setup-form" novalidate>
+      ${body}
+      <div class="tl-setup-footer">
+        <p class="help err" id="new-err" role="alert" hidden></p>
+        <button class="btn btn-primary" type="submit">${t('new.start')} <span class="arrow">→</span></button>
+      </div>
+    </form>
   </main>
-  <div class="tl-setup-footer">
-    <p class="help err" id="new-err" role="alert" hidden></p>
-    <button class="btn btn-primary" type="submit" form="${mode}-setup-form">${t('new.start')} <span class="arrow">→</span></button>
-  </div>
 </div>`;
 const modeSetupDetails = (label, icon, body, state = '', open = false) => `<details class="tl-setup-details"${open ? ' open' : ''}>
   <summary>${icon}<span>${t(label)}</span>${state}${setupChevron}</summary>
@@ -1065,18 +1067,18 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
           ${nameField()}
           ${howTo('tiles')}
         </details>`)}
+      <div class="tl-setup-footer">
+        <div class="tl-invite" hidden>
+          <span class="tl-invite-code"><small>${t('net.web.code')}</small><strong>–</strong></span>
+          ${setupIconButton('copy', 'net.copy', SETUP_ICON.copy)}
+          ${setupIconButton('qr', 'net.qr', SETUP_ICON.qr)}
+          ${setupIconButton('share', 'net.share', SETUP_ICON.share)}
+        </div>
+        <button class="btn btn-primary" type="submit">${t('tiles.setup.start')} <span class="arrow">→</span></button>
+        <p class="help tl-start-note" id="tl-start-note" role="status" hidden></p>
+      </div>
     </form>
   </main>
-  <div class="tl-setup-footer">
-    <div class="tl-invite" hidden>
-      <span class="tl-invite-code"><small>${t('net.web.code')}</small><strong>–</strong></span>
-      ${setupIconButton('copy', 'net.copy', SETUP_ICON.copy)}
-      ${setupIconButton('qr', 'net.qr', SETUP_ICON.qr)}
-      ${setupIconButton('share', 'net.share', SETUP_ICON.share)}
-    </div>
-    <button class="btn btn-primary" type="submit" form="tiles-setup-form">${t('tiles.setup.start')} <span class="arrow">→</span></button>
-    <p class="help tl-start-note" id="tl-start-note" role="status" hidden></p>
-  </div>
 </div>`;
   const $ = sel => root.querySelector(sel);
   const app = root.firstElementChild, form = $('form');
@@ -1933,18 +1935,20 @@ const statFilter = {};      // language shown per game, kept while the app is op
 const MODES = ['guess', 'letters', 'connect', 'tiles'];
 
 // Game tabs use only glyphs at every width (owner, 2026-11-26).
-const gameTabs = (tabs, selected, attr, generalLabel) => `<div class="seg st-tabs" role="tablist">${tabs.map(m => {
-  const label = esc(t(m === 'general' || m === 'all' ? generalLabel : 'mode.' + m));
-  return `<button type="button" role="tab" data-${attr}="${m}" class="${on(selected === m)}"${attr === 'ach-tab' ? ` tabindex="${selected === m ? 0 : -1}"` : ''} aria-label="${label}" title="${label}" aria-selected="${selected === m}"><span class="tg" aria-hidden="true">${GLYPH[m === 'general' ? 'all' : m]}</span></button>`;
+const gameTabs = (tabs, selected, attr, allLabel, generalLabel = allLabel) => `<div class="seg st-tabs" role="tablist">${tabs.map(m => {
+  const label = esc(t(m === 'general' ? generalLabel : m === 'all' ? allLabel : 'mode.' + m));
+  const icon = m !== 'general' ? GLYPH[m] : attr === 'ach-tab' ? achievementIcon('general.time') : GLYPH.all;
+  return `<button type="button" role="tab" data-${attr}="${m}" class="${on(selected === m)}"${attr === 'ach-tab' ? ` tabindex="${selected === m ? 0 : -1}"` : ''} aria-label="${label}" title="${label}" aria-selected="${selected === m}"><span class="tg" aria-hidden="true">${icon}</span></button>`;
 }).join('')}</div>`;
 // Approved square achievement grid; progress and dates come from the live ledger.
 let achievementTab = 'all';
 export function achievementsScreen(root) {
   const reached = TIERED.reduce((n, d) => n + TIERS.filter((_, i) => gotAt(`${d.id}#${i}`) !== null).length, 0);
-  const filtered = ds => ds.filter(d => achievementTab === 'all' || d.game === achievementTab);
+  const filtered = ds => ds.filter(d => achievementTab === 'all' || (d.game ?? 'general') === achievementTab);
   const tile = d => {
     const level = achievementState(d);
-    return `<button class="ach-tile ${level < 0 ? 'locked' : 'earned'}" data-ach="${d.id}" style="--ink:${achievementInk(level)}" aria-label="${t('ach.' + d.id)} · ${level < 0 ? t('ach.locked') : level === 5 ? t('ach.earned') : t('tier.' + TIERS[level])} · ${t('ach.detail')}">${achievementIcon(d.id)}${level < 0 ? achievementLock : ''}<strong>${t('ach.' + d.id)}</strong>${d.th ? achievementPips(level) + achievementBar(d) : ''}</button>`;
+    const game = achievementTab === 'all' && d.game ? `${t('mode.' + d.game)} · ` : '';
+    return `<button class="ach-tile ${level < 0 ? 'locked' : 'earned'}" data-ach="${d.id}" style="--ink:${achievementInk(level)}" aria-label="${game}${t('ach.' + d.id)} · ${level < 0 ? t('ach.locked') : level === 5 ? t('ach.earned') : t('tier.' + TIERS[level])} · ${t('ach.detail')}">${game ? GLYPH[d.game] : ''}${achievementIcon(d.id)}${level < 0 ? achievementLock : ''}<strong>${t('ach.' + d.id)}</strong>${d.th ? achievementPips(level) + achievementBar(d) : ''}</button>`;
   };
   root.innerHTML = `<div class="app" data-screen="achievements">
     ${topbar({ left: menuLink() })}
@@ -1955,7 +1959,7 @@ export function achievementsScreen(root) {
           return `<span class="ach-count"><span class="ach-count-pair"><b class="num">${num(count)}</b>${tierShape(i)}</span><small>${t('tier.' + tier)}</small></span>`;
         }).join('')}</div>
       </div>
-      ${gameTabs(['all', ...GAMES], achievementTab, 'ach-tab', 'col.all')}
+      ${gameTabs(['all', 'general', ...GAMES], achievementTab, 'ach-tab', 'col.all', 'ach.general')}
       ${filtered(TIERED).length ? `<h2 class="ach-heading">${t('ach.milestones')}</h2><div class="ach-grid">${filtered(TIERED).map(tile).join('')}</div>` : ''}
       ${filtered(CHALLENGES).length ? `<h2 class="ach-heading">${t('ach.challenges')} · ${num(filtered(CHALLENGES).filter(d => gotAt(d.id) !== null).length)} / ${num(filtered(CHALLENGES).length)}</h2><div class="ach-grid">${filtered(CHALLENGES).map(tile).join('')}</div>` : ''}
     </main></div>`;
@@ -2028,15 +2032,15 @@ export function statsScreen(root, _, refresh) {
         break;
       case 'tiles': {
         const best = value.bestWord, longest = value.longest;
+        const wordPoints = word => Number.isFinite(word?.score) ? `${num(word.score)} ${t('tiles.hist.pts')}` : '';
         panel = games(played + finished)
           + group('stats.tiles.records', [...new Set(Object.keys(BOARDS).map(sizeOf))].sort((a, b) => a - b)
-            .map(n => cell('stats.tiles.best', value.bestGames[n], 'star', `${n} × ${n}`)).join('')
-            + (value.bestGames.legacy == null ? '' : cell('stats.tiles.best', value.bestGames.legacy, 'star', t('stats.tiles.legacyBoard'))))
+            .map(n => cell('stats.tiles.best', value.bestGames[n], 'star', `${n} × ${n}`)).join(''))
           + words(cell('stats.tiles.moves', value.words, 'words') + cell('stats.tilesPlaced', value.tiles, 'count')
             + cell('stats.tiles.wordsFormed', value.wordsFormed, 'words')
             + cell('stats.tiles.avgWordPoints', decimal(value.avgWordPoints), 'star')
-            + cell('stats.tiles.bestWord', best ? esc(best.w) : null, 'star', '', 'word')
-            + cell('stats.longest', longest ? esc(longest.w) : null, 'longest', '', 'word')
+            + cell('stats.tiles.bestWord', best ? esc(best.w) : null, 'star', wordPoints(best), 'word')
+            + cell('stats.longest', longest ? esc(longest.w) : null, 'longest', wordPoints(longest), 'word')
             + cell('stats.tiles.seven', value.seven, 'count'))
           + group('stats.tiles.bonuses', ['d', 't', 'D', 'T'].map(k => cell('stats.tiles.bonus.' + k, value.bonuses[k], 'bonus')).join(''));
         break;
@@ -2438,36 +2442,30 @@ export async function settingsScreen(root, _, refresh) {
 export function whatsnewScreen(root) {
   closeRecentUpdate();
   // Owner 2026-12-01: use the localized lists. OTA manifest notes are untagged release text.
-  // Owner 2026-12-03: one section per big update (0.80, 0.79, 0.78) with its own notes; its fixes sit at the bottom of
-  // that section on a timeline, each fix folded (the newest open in the latest update); older updates start folded.
+  // The changelog is newest first. Show each group's timeline from its main release onward.
   const groups = [];
   for (const release of whatsnew) {
     const label = updateLabel(release.version), last = groups.at(-1);
     if (last?.label === label) last.releases.push(release); else groups.push({ label, releases: [release] });
   }
-  for (const group of groups) {
-    group.main = group.releases.find(r => r.version.endsWith('.0')) || group.releases.at(-1);
-    group.fixes = group.releases.filter(r => r !== group.main);
-  }
   const date = release => release.date ? `<time datetime="${esc(release.date)}">${esc(release.date)}</time>` : '';
-  const meta = (group, tag) => `<${tag} class="wn-version">${esc(group.label)}</${tag}>${date(group.main)}`;
+  const meta = (group, tag) => `<${tag} class="wn-version">${esc(group.label)}</${tag}>`;
   const notes = release => `<ul class="wn-changes">${changesFor(release, getLang()).map(text => `<li>${esc(text)}</li>`).join('')}</ul>`;
-  const fixes = (group, openFirst) => group.fixes.length ? `<div class="wn-fixes"><p class="wn-fixes-title">${t('wn.fixes')} (${group.fixes.length})</p>
-    <ol class="wn-timeline">${group.fixes.map((release, i) => `<li><details class="wn-fix"${openFirst && !i ? ' open' : ''}>
-      <summary><span class="wn-fix-version">${esc(release.version)}</span>${date(release)}</summary>${notes(release)}</details></li>`).join('')}</ol></div>` : '';
+  const timeline = (group, openNewest) => `<div class="wn-fixes"><p class="wn-fixes-title">${t('wn.releases')} (${group.releases.length})</p>
+    <ol class="wn-timeline">${[...group.releases].reverse().map((release, i) => `<li><details class="wn-fix"${openNewest && i === group.releases.length - 1 ? ' open' : ''}>
+      <summary><span class="wn-fix-version">${esc(release.version)}</span>${date(release)}</summary>${notes(release)}</details></li>`).join('')}</ol></div>`;
   const [latest, ...earlier] = groups;
   root.innerHTML = `<div class="app" data-screen="whatsnew">
     ${topbar({ left: backLink('#/settings', t('wn.back')) })}
     <main class="main">${screenTitle('whatsnew', 'wn.title')}
       <section class="wn-panel wn-feature">
-        <p class="wn-kicker">${t('wn.latest')}</p>
         <div class="wn-meta">${meta(latest, 'h2')}</div>
-        ${notes(latest.main)}${fixes(latest, true)}
+        ${timeline(latest, true)}
       </section>
       <section class="wn-past" aria-label="${t('wn.earlier')}">
         ${earlier.map(group => `<details class="wn-panel wn-fold">
           <summary>${meta(group, 'span')}</summary>
-          <div class="wn-details">${notes(group.main)}${fixes(group, false)}</div>
+          <div class="wn-details">${timeline(group, false)}</div>
         </details>`).join('')}
       </section>
     </main></div>`;

@@ -23,8 +23,10 @@ function screen(draft = []) {
     zoom: { z: 1 }, press: null, dragEl: { style: {}, remove() {} },
     dragFrame: 0, dragGeometry: null, panPoints: [],
     showDrop() {}, invalidateDrag: () => { c.dragGeometry = null; },
-    measureDrag: () => ({ play: { left: 0, top: 0 }, centres: c.rackEl.children
-      .filter(el => !c.inDraft(+el.dataset.slot)).map(el => { const b = el.getBoundingClientRect(); return b.left + b.width / 2; }) }),
+    measureDrag: () => ({ play: { left: 0, top: 0 }, centres: c.rackEl.children.map(el => {
+      const b = el.getBoundingClientRect();
+      return b.left + b.width / 2;
+    }) }),
     touches: new Map(), pinch: null, follows: 0, paints: 0, saved: 0, game: {},
     cues: [], playCue: cue => c.cues.push(cue),
     follow: () => c.follows++, paintTurn: () => c.paints++, paintBoard() {}, paintRack() {},
@@ -183,10 +185,11 @@ for (const kind of ['rack', 'tile']) {
   const c = screen([tile(1, 'a', 7, 7)]), p = { kind: 'rack', slot: 3, drag: true };
   c.rackEl.children = c.tiles.map((_, i) => ({ dataset: { slot: i }, getBoundingClientRect: () => ({ left: i * 10, width: 10 }) }));
   c.hover(p, 5, 20);
-  check('rack insertion gap skips the shadow', c.gapAt(25, c.dragGeometry.centres), 1);
-  check('drag preview keeps the shadow fixed', c.rackSlots(), [3, 1, 0, 2]);
+  check('rack insertion counts the shadow as one slot', c.gapAt(25, c.dragGeometry.centres), 2);
+  check('drag preview shifts each crossed tile one slot', c.rackSlots(), [3, 0, 1, 2]);
   c.drop(p, 5, 20);
-  check('rack reorder moves loose tiles across the shadow and keeps its slot', [c.tiles, c.draft[0].slot, c.saved], [['?', 'a', 't', 'r'], 1, 1]);
+  check('rack reorder updates the draft slot when a loose tile crosses its shadow',
+    [c.tiles, c.draft[0].slot, c.saved], [['?', 't', 'a', 'r'], 2, 1]);
 }
 {
   const c = screen();

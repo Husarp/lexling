@@ -63,18 +63,26 @@ headerBack('#/games/guess', 'Back');
 setLang('pl');
 whatsnewScreen(root);
 headerBack('#/settings', 'Wróć do ustawień');
+assert.equal(root.querySelector('.wn-feature .wn-fixes-title').textContent.split(' (')[0], 'Wydania');
 setLang('en');
 whatsnewScreen(root);
 headerBack('#/settings', 'Back to Settings');
-{ // owner 2026-12-03: one section per big update, its fixes on a folding timeline at the bottom, older updates folded
-  const { whatsnew, updateLabel } = await import('../app/js/whatsnew.js');
+{ // Each group's notes live in its release timeline. Older groups start folded.
+  const { whatsnew, updateLabel, changesFor } = await import('../app/js/whatsnew.js');
   const labels = [...new Set(whatsnew.map(r => updateLabel(r.version)))];
-  assert.equal(root.querySelector('.wn-feature .wn-version').textContent, labels[0]);
-  assert.equal(root.querySelectorAll('.wn-fold').length, labels.length - 1);
-  assert.equal(root.querySelectorAll('.wn-fix').length, whatsnew.filter(r => !r.version.endsWith('.0')).length);
-  const fixes = root.querySelectorAll('.wn-feature .wn-fix');
-  if (fixes.length) { assert.ok(fixes[0].open); assert.equal(fixes[0].querySelector('.wn-fix-version').textContent, whatsnew[0].version); }
-  assert.ok([...fixes].slice(1).every(f => !f.open));
+  const panels = [...root.querySelectorAll('.wn-panel')];
+  assert.deepEqual(panels.map(panel => panel.firstElementChild.querySelector('.wn-version').textContent), labels);
+  assert.ok(panels.slice(1).every(panel => panel.matches('details.wn-fold:not([open])')));
+  assert.equal(root.querySelectorAll('.wn-changes').length, whatsnew.length);
+  for (const [index, panel] of panels.entries()) {
+    const releases = whatsnew.filter(r => updateLabel(r.version) === labels[index]).reverse();
+    const entries = [...panel.querySelectorAll('.wn-timeline .wn-fix')];
+    assert.deepEqual(entries.map(entry => entry.querySelector('.wn-fix-version').textContent), releases.map(r => r.version));
+    for (const [i, entry] of entries.entries()) {
+      assert.equal(entry.open, index === 0 && i === entries.length - 1);
+      assert.deepEqual([...entry.querySelectorAll('.wn-changes li')].map(li => li.textContent), changesFor(releases[i], 'en'));
+    }
+  }
 }
 
 function guide(mode, board) {
@@ -478,6 +486,8 @@ for (const hints of [0, 1]) {
 }
 assert.equal(intervals.size, 0);
 Object.assign(globalThis, { setInterval: realInterval, clearInterval: realClear });
+// Dismiss queued achievement notices before tearing down the document their callbacks use.
+while ($('.achievement-notice [data-close]')) $('.achievement-notice [data-close]').click();
 root.replaceChildren();
 window.close();
 

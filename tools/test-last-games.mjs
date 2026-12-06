@@ -121,7 +121,8 @@ for (const [game, screen, mode, result] of [
   if (game === tiles) {
     const highlighted = [...root.querySelectorAll('.tl-highlights .mt-row')];
     assert.equal(highlighted.filter(el => el.getAttribute('aria-label') === 'AT').length, 1);
-    assert.ok(highlighted[0].closest('dl').textContent.includes(t('tiles.end.bestWord')));
+    assert.deepEqual(highlighted.map(el => el.previousElementSibling.firstElementChild.textContent),
+      [t('tiles.match.longest'), t('tiles.match.highestScoring')]);
     assert.equal(root.querySelector('.tl-round-time b').textContent, '18 min 42 s');
     assert.deepEqual([...root.querySelectorAll('.tl-time-rows .tl-end-player')].map(el => el.textContent), ['<Ada>', 'Player 2']);
     assert.deepEqual([...root.querySelectorAll('.tl-score-chart li')].map(el => el.textContent), ['<Ada>', 'Player 2']);
@@ -175,7 +176,9 @@ for (const [game, screen, mode, result] of [
     assert.equal(history.querySelector('[data-share]').textContent, t('tiles.share'));
     const rating = history.querySelector('.tl-summary-rating');
     assert.equal(rating.hidden, false);
-    assert.equal(rating.open, true);
+    assert.equal(rating.tagName, 'SECTION');
+    assert.equal(rating.querySelector('h3').textContent, t('tiles.eval'));
+    assert.ok(rating.querySelector('.tl-evals .rate'));
     const moveRows = () => [...history.querySelectorAll('.tl-summary-moves > li:not([hidden]) .tl-summary-words')].map(el => el.textContent);
     const crossLabel = cross.words.map(w => w.w.toUpperCase() + ' ' + w.score).join(' + ');
     assert.deepEqual(moveRows(), [t('tiles.hist.passed'), crossLabel, 'AT']);
@@ -325,8 +328,9 @@ for (const lang of ['en', 'pl']) {
     root.querySelector(`[data-tab="${mode}"]`).click();
     assert.deepEqual(times(), ['57 s', '57 s']);
   }
-  assert.deepEqual([...root.querySelectorAll('.scell.word dd')].map(node => node.textContent), ['test', 'testing']);
-  assert.equal(root.querySelector('.scell.word .sub'), null);
+  assert.deepEqual([...root.querySelectorAll('.scell.word dd')].map(node => [
+    node.querySelector('.num').textContent, node.querySelector('.sub')?.textContent ?? null,
+  ]), [['test', `28 ${t('tiles.hist.pts')}`], ['testing', null]]);
 }
 
 // Star from Recent and from a result, then reopen every mode after the reserve fills.
@@ -478,14 +482,14 @@ cleanup();
 // Owner 2026-12-02: the result card follows the seat or names the shared-device winner.
 setLang('pl');
 const person = { name: 'Ola' }, bot = { cpu: 'normal' }, rival = { name: '<Jan>' };
-for (const [players, scores, winner, tone, title, score, link] of [
-  [[person, bot], [147, 113], 0, 'won', 'Wygrana', 147],
-  [[person, bot], [-3, 147], 1, 'lost', 'Przegrana', -3],
-  [[person, bot], [0, 0], -1, 'draw', 'Remis', 0],
-  [[person, bot, bot], [113, 130, 130], -1, 'lost', 'Przegrana', 113],
-  [[person, rival], [113, 147], 1, 'won', 'Wygrywa <Jan>', 147],
-  [[person, rival], [130, 130], -1, 'draw', 'Remis', null],
-  [[person, rival], [113, 147], 1, 'won', 'Wygrywa <Jan>', 147, { role: 'host', me: 0, local: [1] }],
+for (const [players, scores, winner, tone, title, link] of [
+  [[person, bot], [147, 113], 0, 'won', 'Wygrana'],
+  [[person, bot], [-3, 147], 1, 'lost', 'Przegrana'],
+  [[person, bot], [0, 0], -1, 'draw', 'Remis'],
+  [[person, bot, bot], [113, 130, 130], -1, 'lost', 'Przegrana'],
+  [[person, rival], [113, 147], 1, 'won', 'Wygrywa <Jan>'],
+  [[person, rival], [130, 130], -1, 'draw', 'Remis'],
+  [[person, rival], [113, 147], 1, 'won', 'Wygrywa <Jan>', { role: 'host', me: 0, local: [1] }],
 ]) {
   const state = newTiles({ lang: 'pl', players, seed: 1, rules: { rating: false } });
   Object.assign(state, { scores, over: { winner, reason: 'passes', adjust: scores.map(() => 0) } });
@@ -498,7 +502,9 @@ for (const [players, scores, winner, tone, title, score, link] of [
   assert.equal(banner.querySelector('.what').textContent, title);
   assert.equal(banner.querySelectorAll('.mark').length, 1);
   assert.equal(banner.querySelector('.tl-outcome-art').getAttribute('src'), `img/tiles-results/${tone}.svg`);
-  assert.equal(banner.querySelector('.count')?.textContent ?? null, score == null ? null : `${score}pkt`);
+  assert.equal(banner.querySelector('.count'), null);
+  assert.deepEqual([...root.querySelectorAll('.tl-fs b, .tl-places li > b')].map(b => Number(b.textContent)).sort(),
+    [...scores].sort());
   if (tone === 'draw') {
     assert.ok(banner.querySelector('.mark circle.outcome-ring'));
     assert.ok(banner.querySelector('.mark path[d="M4.5 6h7m-7 4h7"]'));

@@ -123,6 +123,39 @@ try {
   assert.equal($('.q[data-square="48"]'), bonus);
   assert.equal($('.tl-drag'), null);
 
+  // A shadow can move one physical slot, and a loose tile can move across it by one slot.
+  const rackLetters = () => [...rack.children].map(tile => tile.textContent);
+  const original = rackLetters(), adjacent = [original[1], original[0], ...original.slice(2)];
+  pointer('down', 20, 420, $('.rt[data-slot="0"].shadow'));
+  pointer('move', 60, 420);
+  frame();
+  assert.deepEqual(rackLetters(), adjacent, 'the preview opens a gap one slot over');
+  assert.equal(rack.children[1].className, 'rt gap');
+  assert.equal($('.tl-drag.shadow').textContent, 't1');
+  pointer('up', 60, 420);
+  assert.deepEqual(rackLetters(), adjacent);
+  assert.equal($('.rt.shadow').dataset.slot, '1');
+  assert.equal($('.t.new[data-i="112"]').textContent, 't1');
+  let located = false;
+  $('.t.new[data-i="112"]').animate = () => { located = true; };
+  const shadow = $('.rt.shadow');
+  pointer('down', 60, 420, shadow);
+  pointer('up', 60, 420, shadow);
+  shadow.click();
+  assert.ok(located, 'tapping the moved shadow finds the same board tile');
+  pointer('down', 60, 420, $('.rt.shadow'));
+  pointer('move', 190, 190);
+  frame();
+  assert.equal($('.q.drop:not([hidden])'), null);
+  pointer('up', 190, 190);
+  assert.deepEqual(rackLetters(), adjacent);
+  assert.equal($('.t.new[data-i="112"]').textContent, 't1');
+  pointer('down', 20, 420, $('.rt[data-slot="0"]'));
+  pointer('move', 60, 420);
+  pointer('up', 60, 420);
+  assert.deepEqual(rackLetters(), original, 'dropping on a shadow shifts the rack by one slot');
+  assert.equal($('.rt.shadow').dataset.slot, '0');
+
   // Release can arrive before the first frame. Its coordinates decide the board tile's destination.
   pointer('down', 150, 190, $('.t.new[data-i="112"]'));
   pointer('move', 170, 190);
@@ -217,4 +250,4 @@ try {
   window.close();
 }
 
-console.log('9 Tiles pointer cases passed (rack selection, drag batching, scroll, release, cancellation, return, reduced motion, tap and drag swaps)');
+console.log('10 Tiles pointer cases passed (rack selection, drag batching, scroll, shadow reordering, release, cancellation, return, reduced motion, tap and drag swaps)');

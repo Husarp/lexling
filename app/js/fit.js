@@ -2,6 +2,7 @@ const LABELS = '.btn, .seg button, .chip, .topbar .mode-tag, .topbar .game-menu'
 export const BUTTON_SCALES = [1, 1.15, 1.3, 1.5, 1.75];
 export const TEXT_SCALES = [.85, .9, 1, 1.15, 1.3, 1.5];
 let range;
+let lastMenuScale;
 
 function labelOverflows(el) {
   const css = getComputedStyle(el), box = el.getBoundingClientRect();
@@ -38,14 +39,25 @@ function fitsScreen(screen, viewport) {
 }
 
 function sizeMenu(style, fits, low, high) {
+  const tryScale = scale => {
+    style.setProperty('--menu-scale', scale / 100);
+    return fits();
+  };
+  // Returning to the menu usually has exactly the same fit. Verify both sides so a
+  // different viewport, language, text size or notice can still change the result.
+  if (lastMenuScale >= low && lastMenuScale <= high) {
+    if (lastMenuScale < high && tryScale(lastMenuScale + 1)) low = lastMenuScale + 1;
+    else if (tryScale(lastMenuScale)) return;
+    else high = lastMenuScale - 1;
+  }
   // The rendered menu includes the heading, footer and any update notice.
   // Search in one-percent steps so wrapped labels are included in the fit.
   while (low < high) {
     const scale = Math.ceil((low + high) / 2);
-    style.setProperty('--menu-scale', scale / 100);
-    if (fits()) low = scale;
+    if (tryScale(scale)) low = scale;
     else high = scale - 1;
   }
+  lastMenuScale = low;
   style.setProperty('--menu-scale', low / 100);
 }
 

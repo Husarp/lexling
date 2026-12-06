@@ -13,11 +13,11 @@ import { loadWords, resolve } from './engine.js';
 import { lookupMeaning, meaningBody, meaningDefinitions } from './meaning.js';
 import { has } from './dawg.js';
 import { cleanTiers, moveRarity, listedPct } from './rarity.js';
-import { bump, grant, playChallenges, gameChallenges } from './achievements.js';
+import { bump, grant, playChallenges, gameChallenges, recordAchievementBest, recordTilesBoardSize } from './achievements.js';
 import { sizeOf, centre, premiums, valueOf, letterSet, wordsMade, pointsBreakdown, checkMove, apply, canExchange, boardPlayerLimit,
-  unseen, undo, loadTileWords, checkWord, fullBag, hintCost, RACK, BLANK, STANDARD, newGame as startOf, outOf, levelKey, voteFits, voteStatus, canApprove, matchSummary, replayBoard } from './tiles.js';
+  unseen, undo, loadTileWords, checkWord, fullBag, hintCost, RACK, BLANK, STANDARD, newGame as startOf, outOf, levelKey, voteFits, voteStatus, canApprove, matchSummary, replayBoard, usedPremiums } from './tiles.js';
 import { findMoves, evaluateMoves, hintLevels, sameMove, computerMove, lookBack, LEVELS, loadSpoken } from './tiles-moves.js';
-import { UI_ICONS, playerIcon, practiceBadge, confirmClick, openDialog, openRules, optionsFooter, settingRows, wireSettingRows, meaningButton, wordLink, remindBt, topbar, menuLink, backToResults, keepButton, wireKeep, resultHref, gameTitle, resultBanner } from './ui.js';
+import { UI_ICONS, playerIcon, practiceBadge, confirmClick, openDialog, openRules, optionsFooter, settingRows, wireSettingRows, meaningButton, wordLink, remindBt, topbar, backToResults, keepButton, wireKeep, resultHref, gameTitle, resultBanner } from './ui.js';
 import { fitAll } from './fit.js';
 import { playCue, tilesMoveCue } from './sound.js';
 import { shareTilesStory } from './tiles-share.js';
@@ -36,8 +36,7 @@ function pointsHtml(detail) {
     const bonus = LABEL[l.premium], letter = esc(l.ch.toUpperCase());
     if (bonus) bonuses.add(l.premium);
     return `<div class="tl-calc-letter${bonus ? ' ' + bonus : ''}">
-      <span>${l.value}${l.multiplier > 1 ? '×' + l.multiplier : ''}</span>
-      <b class="tl-calc-face"><span${l.blank ? ` aria-label="${letter} (${t('tiles.blankName')})"` : ''}>${letter}</span></b>
+      <b class="tl-calc-face"><span${l.blank ? ` aria-label="${letter} (${t('tiles.blankName')})"` : ''}>${letter}</span><small class="tl-calc-value">${l.value}</small></b>
       ${bonus ? `<small class="tl-calc-bonus" role="img" aria-label="${bonusName(l.premium)}" title="${bonusName(l.premium)}">${premiumMark(bonus)}${settings.tilesBonusMarks === 'symbols' ? bonus[1] : ''}</small>` : ''}
     </div>`;
   };
@@ -220,42 +219,40 @@ function rackSettlement(state) {
   return `<p class="help">${reason}</p><ul class="tl-left">${rows.join('')}</ul>`;
 }
 
-// Owner 2026-12-02: one tile rendering per highlighted word, even if it earned several distinctions.
 function highlights(state, lex) {
-  const words = state.moves.filter(m => m.kind === 'play').flatMap(m => m.words);
-  const best = words.reduce((a, w) => !a || w.score > a.score ? w : a, null);
-  const longest = words.reduce((a, w) => !a || [...w.w].length > [...a.w].length ? w : a, null);
-  const ranks = new Map(lex?.count ? words.map(({ w }) => [w, resolve(lex, w)?.idx]) : []);
-  const rare = moveRarity(words.filter(({ w }) => ranks.get(w) != null), w => ranks.get(w), lex?.count);
-  const interesting = rare && words.find(w => w.w === rare.w);
-  const entries = new Map();
-  function add(word, label, note) {
-    if (!word) return;
-    if (!entries.has(word.w)) entries.set(word.w, { word, labels: [], notes: [] });
-    const entry = entries.get(word.w);
-    entry.labels.push(t(label));
-    entry.notes.push(note);
+  const words = new Map();
+  for (const move of state.moves) if (move.kind === 'play') {
+    for (const word of move.words) {
+      if (!words.has(word.w) || word.score > words.get(word.w).score) words.set(word.w, { ...word, p: move.p });
+    }
   }
-  if (best) add(best, 'tiles.end.bestWord', `${best.score} ${t('tiles.hist.pts')}`);
-  if (longest) {
-    const n = [...longest.w].length;
-    add(longest, 'tiles.match.longest', `${n} ${plural(n, 'lt.letters')}`);
+  if (!words.size) return `<p class="help">${t('tiles.match.empty')}</p>`;
+  // With room for all three cards, reserve the rarest ranked word before picking by length and score.
+  let rarest, rareRank = -1;
+  if (lex?.count && words.size >= 3) for (const word of words.values()) {
+    const rank = resolve(lex, word.w)?.idx;
+    if (rank > rareRank) { rarest = word; rareRank = rank; }
   }
-  if (interesting) {
-    const base = lex.words[rare.rank];
-    const note = base && base !== interesting.w
-      ? t('tiles.match.base', { word: esc(base.toUpperCase()) })
-      : t(rare.pct > 50 ? 'tiles.rare.common' : 'tiles.rare.top', { n: rare.pct });
-    add(interesting, 'tiles.match.interesting', note);
-  }
+  if (rarest) words.delete(rarest.w);
+  const byLength = (a, b) => [...b.w].length - [...a.w].length || b.score - a.score;
+  const [longest, ...remaining] = [...words.values()].sort(byLength);
+  const best = remaining.reduce((high, word) => !high || word.score > high.score ? word : high, null);
+  const length = [...longest.w].length;
+  const entries = [
+    [longest, 'tiles.match.longest', `${num(length)} ${plural(length, 'lt.letters')}`],
+    [rarest, 'tiles.match.rarest'],
+    [best, 'tiles.match.highestScoring'],
+  ];
   const n = sizeOf(state.board);
-  return entries.size ? `<dl>${[...entries.values()].map(({ word, labels, notes }) => {
+  return `<dl>${entries.filter(([word]) => word).map(([word, label, detail]) => {
     const tiles = [...word.w].map((ch, i) => {
       const r = word.r + (word.across ? 0 : i), c = word.c + (word.across ? i : 0);
       return endTile(state.lang, ch, state.cells[r * n + c]?.blank);
     }).join('');
-    return `<div><dt>${labels.join(' · ')}</dt><dd><span class="mt-row" role="img" aria-label="${esc(word.w.toUpperCase())}">${tiles}</span><span class="tl-highlight-note">${notes.join(' · ')}</span></dd></div>`;
-  }).join('')}</dl>` : `<p class="help">${t('tiles.match.empty')}</p>`;
+    return `<div><dt><span>${t(label)}</span>${detail ? `<span>${detail}</span>` : ''}</dt>
+      <dd class="mt-row" role="img" aria-label="${esc(word.w.toUpperCase())}">${tiles}</dd>
+      <dd class="tl-highlight-meta">${endPlayer(state, word.p)}<strong>${num(word.score)} <small>${t('tiles.hist.pts')}</small></strong></dd></div>`;
+  }).join('')}</dl>`;
 }
 
 const CHART_LEFT = 52, CHART_RIGHT = 280, CHART_TOP = 18, CHART_BOTTOM = 138;
@@ -584,10 +581,10 @@ function wireReplay(main, state, board) {
 
 export async function tilesGameScreen(root, id, archived = false) {
   let game = archived ? getFinished(id) : getSave(id);
-  let dict = null, lex = null, spoken = null, familiar = null;
+  let dict = null, lex = null, loadedLex = null, spoken = null, familiar = null;
   let wordsReady;
   // Rarity loads in the background unless a computer needs frequencies to play (owner, 2026-11-14).
-  const lexReady = game && !archived ? loadWords(game.lang).catch(() => null) : Promise.resolve(null);
+  const lexReady = game && !archived ? loadWords(game.lang).then(words => loadedLex = words).catch(() => null) : Promise.resolve(null);
   if (game && (!archived || game.state.rules?.rating !== false)) {
     // The words people say matter to a computer that knows fewer words (tiles-moves.js LEVELS).
     const levels = archived ? [] : game.state.players.filter(x => x.cpu).map(x => LEVELS[x.cpu] ?? LEVELS.normal);
@@ -601,6 +598,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   }
   if (location.hash !== (archived ? resultHref(id) : '#/game/' + id)) { if (!archived) takeLobbyLink(id)?.dispose(); return; }
   if (!archived && !dict) { takeLobbyLink(id)?.dispose(); location.replace('#/games/tiles'); return; }
+  lex ??= loadedLex;
 
   let S = game.state;
   // Keep the original setup tag for replay. An open challenge from an unavailable
@@ -714,7 +712,7 @@ export async function tilesGameScreen(root, id, archived = false) {
 </div>`;
   const app = root.firstElementChild, main = app.querySelector('main'), play = app.querySelector('.tl-play');
   if (!archived) root.classList.add('tiles-playing');
-  const repaint = () => { if (S.over) return; paintStatus(); paintTurn(); paintMore(); refit(); };
+  const repaint = () => { if (S.over) return; paintStatus(); paintTurn(); paintMore(); };
   const $ = s => play.querySelector(s);
   const status = $('.status'), boardEl = $('.tl-board'), tb = $('.tb'), say = $('.tl-moves'), rackEl = $('.tl-rack'), dock = $('.tl-dock');
   const paintBoardContents = liveBoard(tb);
@@ -1311,7 +1309,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     incomingReveal = null;
     motion.querySelectorAll('.tl-rack-flight').forEach(el => el.remove());
     if (shown < 0) { rackEl.innerHTML = '<span class="rt" style="visibility:hidden"></span>'.repeat(7); return; }
-    const tiles = rackOf(shown), dragging = press?.drag && press.kind === 'rack' && !inDraft(press.slot);
+    const tiles = rackOf(shown), dragging = press?.drag && press.kind === 'rack';
     const voting = new Set(), left = S.vote?.p === shown ? S.vote.placed.map(x => x.blank ? BLANK : x.ch) : [];
     tiles.forEach((ch, i) => { const k = left.indexOf(ch); if (k >= 0) { voting.add(i); left.splice(k, 1); } });
     const order = dragging && rackGap >= 0 ? rackOrder(tiles, press.slot, rackGap) : tiles.map((_, i) => i);
@@ -1323,11 +1321,11 @@ export async function tilesGameScreen(root, id, archived = false) {
     rackEl.innerHTML = order.map(i => {
       const x = tiles[i], cls = ['rt'];
       const face = x === BLANK ? '' : `${esc(x)}<i class="p">${valueOf(lang, x)}</i>`;
+      if (dragging && press.slot === i) return `<span class="rt gap" data-slot="${i}">${face}</span>`;
       // The slot stays put when its tile goes down (owner, 2026-11-26). Tap its shadow to find the tile.
       if (inDraft(i)) return `<button type="button" class="rt used shadow" data-slot="${i}" data-act="locate" aria-label="${esc(t('tiles.locate', { tile: x === BLANK ? t('tiles.blankName') : x.toUpperCase() }))}">${face}</button>`;
       if (drawn.has(i)) cls.push('fresh');
       if (voting.has(i)) cls.push('used');
-      if (dragging && press.slot === i) cls.push('gap');
       if (sel === i) cls.push('sel');
       if (picks.has(i)) cls.push('pick');
       return `<span class="${cls.join(' ')}" data-slot="${i}">${face}${picks.has(i) ? '<i class="ck">✓</i>' : ''}</span>`;
@@ -1496,11 +1494,14 @@ export async function tilesGameScreen(root, id, archived = false) {
     return `<p class="help">${t('tiles.unseen.head', { n: total, b: S.bag.length, r: total - S.bag.length })}</p><div class="tl-unseen">${[...abc, BLANK].filter(ch => inGame.has(ch)).map(ch =>
       `<span class="us${u[ch] ? '' : ' none'}${ch === BLANK ? ' blank' : ''}"><b>${ch === BLANK ? '' : ch}</b><em>${u[ch] || 0}</em></span>`).join('')}</div>`;
   }
-  function paintMore() {
+  function paintMore(deferFit = false) {
     const which = panel ?? (wide ? 'hist' : null);
     keys.hidden = !wide;
     // Keep the focused field, including any text the keyboard is still composing.
-    if (which === 'check' && more.querySelector('.tl-check')) return refit();
+    if (which === 'check' && more.querySelector('.tl-check')) {
+      if (!deferFit) refit();
+      return;
+    }
     let html = '';
     if (which) {
       const title = t({ hist: 'tiles.history', unseen: 'tiles.unseen', check: 'tiles.check' }[which]);
@@ -1513,11 +1514,11 @@ export async function tilesGameScreen(root, id, archived = false) {
     more.innerHTML = html;
     const box = more.querySelector('.tl-check');
     if (box) wireCheck(box, lang, dict);
-    refit();
+    if (!deferFit) refit();
   }
 
   // over everything: the blank's letters, who starts, the hand-over between people
-  function paintOver() {
+  function paintOver(deferFit = false) {
     let html = '';
     if (endStep) {
       html += `<div class="tl-scrim"></div><div class="tl-hand tl-endstep" role="dialog" aria-modal="true" aria-labelledby="tl-rack-title">
@@ -1535,7 +1536,8 @@ export async function tilesGameScreen(root, id, archived = false) {
     if (joinedAs) html += `<div class="tl-toast joined" role="status"><span class="eyebrow">${t('net.youAre')}</span><strong>${esc(nameOf(S, linkMe))}</strong></div>`;
     if (toast) {
       const first = S.start.first;
-      html += `<div class="tl-toast" role="status">${game.firstSet ? '' : `<span class="eyebrow">${t('tiles.drawn')}</span>`}<strong>${first === solo ? t('tiles.youStart') : t('tiles.starts', { name: esc(nameOf(S, first)) })}</strong></div>`;
+      html += `<div class="tl-toast tl-starter pc${first}" role="status">${playerIcon(S, first)}
+        <div><span class="eyebrow">${t('tiles.starter')}</span><strong>${esc(nameOf(S, first))}</strong></div></div>`;
     }
     if (asked) {
       const who = asked.name ? `${esc(asked.name)} (${esc(asked.device || asked.address)})` : esc(asked.device || asked.address);
@@ -1571,10 +1573,10 @@ export async function tilesGameScreen(root, id, archived = false) {
       html += `<div class="tl-hand pc${S.turn}" role="dialog"><i class="tl-player-icon" aria-hidden="true">${iconOf(S.turn)}</i><strong>${t('tiles.hand.title', { name: esc(nameOf(S, S.turn)) })}</strong><p class="help">${
         t('tiles.hand.help')}</p><button class="btn btn-primary" type="button" data-act="show">${t('tiles.hand.show')} <span class="arrow">→</span></button></div>`;
     }
-    over.innerHTML = html;
+    if (html || over.firstChild) over.innerHTML = html;
     play.classList.toggle('tl-hidden', handOver || !!asked || waitCard() || (linked && !host && !S.over && (!!ended || (party?.ready && startWaits()))));
     paintReactionDock();
-    refit();
+    if (!deferFit) refit();
   }
 
   const paintTurn = () => {
@@ -1586,7 +1588,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     if (moveCardsDirty) fitMoveCards();
     returnFlight();
   };
-  const paintAll = () => { seeVote(); paintStatus(); paintTurn(); paintMore(); paintOver(); };
+  const paintAll = () => { seeVote(); paintStatus(); paintTurn(); paintMore(true); paintOver(true); refit(); };
 
   // Motion uses the rendered geometry after layout. Copies in this layer never take taps away from the game.
   const centerOf = ({ left, top, width, height }) => ({ x: left + width / 2, y: top + height / 2 });
@@ -1645,7 +1647,7 @@ export async function tilesGameScreen(root, id, archived = false) {
         if (scoreCount.now === from + gained) return;
         scoreCount.now = from + gained;
         writeScore(p, scoreCount.now, gained);
-      }, finishScoreFlight, motionOn);
+      }, finishScoreFlight, motionOn, { cue: playCue });
   }
   function rackCopy(tile, box, origin) {
     const copy = tile.cloneNode(true);
@@ -1863,6 +1865,7 @@ export async function tilesGameScreen(root, id, archived = false) {
       let action = null, moves;
       const candidates = () => moves ??= findMoves(at, dict);
       try { action = computerMove(S, dict, S.players[p].cpu, rankOf, Math.random, spokenOf, candidates); } catch { /* it passes */ }
+      const search = moves ? { botSearch: { p, count: moves.length } } : {};
       const took = Date.now() - started;
       // owner 2026-12-01: the computer never cuts the previous move's points animation short - it waits until the
       // count-up has ended, then a short pause, and only then puts its tiles down
@@ -1872,7 +1875,9 @@ export async function tilesGameScreen(root, id, archived = false) {
         const wait = Date.now() - started > 8000 ? 0 : scoreCount ? 120 : Math.max(0, flightEndedAt + AFTER_FLIGHT_MS - Date.now());
         if (wait > 0) { setTimeout(land, wait); return; }
         thinking = false;
-        if (!act({ ...(action ?? { type: 'pass' }), ms: took }, false, candidates)) act({ type: 'pass', ms: took }, false, candidates);
+        if (!act({ ...(action ?? { type: 'pass' }), ...search, ms: took }, false, candidates)) {
+          act({ type: 'pass', ...search, ms: took }, false, candidates);
+        }
       };
       setTimeout(land, Math.max(0, THINK_MS - took));
     }, 60);
@@ -1885,7 +1890,8 @@ export async function tilesGameScreen(root, id, archived = false) {
     paintReactionDock();
 
     game.status = 'over';
-    recordTilesEnd(game, linked ? linkMe : -1, { u: canUndo, bs: !!game.bsOn });   // two phones: each counts its own player
+    const result = recordTilesEnd(game, linked ? linkMe : -1, { u: canUndo, bs: !!game.bsOn });   // two phones: each counts its own player
+    if (result.finished) recordTilesBoardSize(game, result.boardSize);
     countAchievements(true);
     if (!quiet) {
       const winner = S.over.winner;
@@ -2158,8 +2164,9 @@ export async function tilesGameScreen(root, id, archived = false) {
       if (m.kind !== 'play' || m.hinted || m.approved || cpu(m.p) || !mine.includes(m.p)) continue;
       bump('tiles.words', 1, game);
       bump('tiles.letters', m.placed.length, game);
+      recordAchievementBest('tiles.bestMove', m.score, game);
       const rarePct = listedPct(m.words ?? [], rankOf, lex.count);
-      for (const id of playChallenges(m, { rarePct })) grant(id, game);
+      for (const id of playChallenges(m, { rarePct, state: S })) grant(id, game);
     }
     if (atEnd || S.over) for (const id of gameChallenges(S, mine)) grant(id, game);
     if (game.achDone !== before && !S.over) putSave(game);
@@ -2206,13 +2213,16 @@ export async function tilesGameScreen(root, id, archived = false) {
     ], { duration: 1000, easing: 'ease-out' });
   }
   function rackOrder(tiles, slot, gap) {
-    const order = tiles.map((_, i) => i), loose = order.filter(i => i !== slot && !inDraft(i));
-    loose.splice(gap, 0, slot);
-    return order.map(i => inDraft(i) ? i : loose.shift());
+    const order = tiles.map((_, i) => i);
+    order.splice(slot, 1);
+    order.splice(gap, 0, slot);
+    return order;
   }
   function reorder(slot, gap) {
     const tiles = rackOf(shown);
-    setOrder(shown, rackOrder(tiles, slot, gap).map(i => tiles[i]));
+    const order = rackOrder(tiles, slot, gap);
+    for (const tile of draft) tile.slot = order.indexOf(tile.slot);
+    setOrder(shown, order.map(i => tiles[i]));
     sel = -1;
     putSave(game);
   }
@@ -2238,9 +2248,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   function measureDrag() {
     const board = boardEl.getBoundingClientRect(), { left, top, width, height } = tb.getBoundingClientRect();
     const centres = [];
-    // Reordering leaves the equally sized rack positions and the draft's shadows in place.
     if (press.kind === 'rack') for (const el of rackEl.children) {
-      if (inDraft(+el.dataset.slot)) continue;
       const b = el.getBoundingClientRect();
       centres.push(b.left + b.width / 2);
     }
@@ -2273,13 +2281,14 @@ export async function tilesGameScreen(root, id, archived = false) {
     const ch = press.kind === 'tile' ? draft[press.di].ch : x === BLANK ? '' : x;
     dragEl = document.createElement('span');
     dragEl.className = 'tl-drag';
+    dragEl.classList.toggle('shadow', press.shadow);
     dragEl.innerHTML = `${esc(ch)}<i>${x === BLANK ? '' : valueOf(lang, x)}</i>`;
     play.append(dragEl);
   }
   function moveDrag(x, y) {
     const g = dragGeometry || (dragGeometry = measureDrag()), pb = g.play, b = g.base;
     // Keep each edge-pan step while drawing the board only once per frame.
-    if (b) {
+    if (b && !press.shadow) {
       let px = zoom.x, py = zoom.y;
       for (let k = 0; k < panPoints.length; k += 2) {
         const fx = (panPoints[k] - b.left) / b.width, fy = (panPoints[k + 1] - b.top) / b.height;
@@ -2297,7 +2306,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     }
     panPoints.length = 0;
     dragEl.style.transform = `translate3d(${x - pb.left}px, ${y - pb.top}px, 0) translate(-50%, -125%) rotate(-4deg)`;
-    const sq = myTurn() ? squareAt(x, y, g.board, g.grid) : null;
+    const sq = !press.shadow && myTurn() ? squareAt(x, y, g.board, g.grid) : null;
     const drop = sq && (free(sq.r, sq.c, press.kind === 'tile' ? press.di : -1) || swapTarget(press, sq) >= 0) ? sq.r * n + sq.c : -1;
     if (drop !== dropAt) { dropAt = drop; showDrop(drop); }
     const gap = press.kind === 'rack' && overRack(x, y, g.rack) ? gapAt(x, g.centres) : -1;
@@ -2310,7 +2319,7 @@ export async function tilesGameScreen(root, id, archived = false) {
       press.drag = true;
       const selected = sel >= 0, rack = press.kind === 'rack';
       sel = -1;
-      if (rack && draft[0]?.hint) {
+      if (rack && !press.shadow && draft[0]?.hint) {
         draft = [];
         paintTurn();
       } else {
@@ -2417,7 +2426,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   function drop(p, x, y) {
     if (waitingMove() || (p.kind === 'tile' && !draft[p.di])) return;
     const g = dragGeometry || measureDrag();
-    const sq = squareAt(x, y, g.board, g.grid);
+    const sq = p.shadow ? null : squareAt(x, y, g.board, g.grid);
     const target = swapTarget(p, sq);
     if (p.kind === 'rack') {
       if (target >= 0) return swapRackTile(target, p.slot, true);
@@ -2441,18 +2450,20 @@ export async function tilesGameScreen(root, id, archived = false) {
     if (pickerOpen()) return;
     if (toast) { endToast(); return; }
     if (panel && !wide && !e.target.closest('.tl-panel, [data-open]')) { panel = null; paintMore(); return; }   // a tap outside closes it
-    if (e.target.closest('button, a, input, .tl-panel, .tl-pick, .tl-hand, .tl-scrim')) return;
     const rt = e.target.closest('.rt[data-slot]');
+    const shadow = !!rt?.classList.contains('shadow');
+    if (e.target.closest('button, a, input, .tl-panel, .tl-pick, .tl-hand, .tl-scrim') && !shadow) return;
     if (onBoard && e.pointerType === 'touch') {
       touches.set(e.pointerId, [e.clientX, e.clientY]);
       if (touches.size === 2) { startPinch(); return; }
     }
-    if (!e.isPrimary || (!onBoard && !rt) || (rt && waitingMove()) || rt?.classList.contains('used')) return;
+    if (!e.isPrimary || (!onBoard && !rt) || (rt && waitingMove()) || (rt?.classList.contains('used') && !shadow)) return;
     const cell = onBoard ? squareAt(e.clientX, e.clientY) : null;
     const di = cell ? draft.findIndex(d => d.r === cell.r && d.c === cell.c) : -1;
-    press = { id: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp, drag: false, cell, di, slot: rt ? +rt.dataset.slot : -1, pan: { ...zoom }, hadFresh: !!(rt && fresh),
+    press = { id: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp, drag: false, cell, di, slot: rt ? +rt.dataset.slot : -1, pan: { ...zoom }, shadow, hadFresh: !!(rt && !shadow && fresh),
       kind: rt ? 'rack' : di >= 0 && myTurn() && !draft[di].hint ? 'tile' : 'board' };
-    if (rt && fresh) { fresh = null; clearTimeout(freshTimer); }
+    if (press.hadFresh) { fresh = null; clearTimeout(freshTimer); }
+    if (shadow) return;    // The button keeps its native click until the gesture becomes a drag.
     try { play.setPointerCapture(e.pointerId); } catch { /* not a real pointer (tests) */ }
     e.preventDefault();
   });
@@ -2471,6 +2482,9 @@ export async function tilesGameScreen(root, id, archived = false) {
       return applyZoom(true);
     }
     if (mode !== 'play') return;
+    if (press.shadow && !press.drag && !dragFrame) {
+      try { play.setPointerCapture(e.pointerId); } catch { /* not a real pointer (tests) */ }
+    }
     dragX = e.clientX;
     dragY = e.clientY;
     if (zoom.z > 1) panPoints.push(dragX, dragY);
@@ -2481,6 +2495,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     if (pinch) { if (touches.size < 2) { pinch = null; applyZoom(); } return; }
     if (!press || e.pointerId !== press.id) return;
     const p = press;
+    if (p.shadow && !p.drag && !dragFrame) { press = null; return; }
     if (!cancelled) {
       if (dragFrame) { cancelAnimationFrame(dragFrame); dragStep(); }
       if (!press) return;
@@ -2611,21 +2626,37 @@ export async function tilesGameScreen(root, id, archived = false) {
       : withdrawn ? 'lost' : o.winner === solo ? 'won'
         : o.winner < 0 && S.scores[solo] === best ? 'draw' : 'lost';
     const what = winner == null ? t('tiles.end.' + tone) : t('tiles.end.wins', { name: esc(nameOf(S, winner)) });
-    const score = solo >= 0 ? S.scores[solo] : winner == null ? null : S.scores[winner];
     const note = withdrawn ? t(removedPlayer(S, solo) ? 'net.removed' : 'tiles.end.gaveUp') : '';
-    const head = resultBanner(tone, what, score == null ? null : num(score), t('tiles.hist.pts'), { winner, note, tiles: true });
+    const head = resultBanner(tone, what, null, '', { winner, note, tiles: true });
     const order = finalOrder(S);
     // Keep the computer level next to its name (owner, 2026-09-26).
     const nameLv = p => endPlayer(S, p) + (!inPlay(p) ? ` <small>(${t('net.withdrawn')})</small>` : '') +
       (cpu(p) ? ` <small class="lv">${t(levelKey(S.players[p].cpu))}</small>` : '');
     const scores = np === 2
-      ? `<div class="tl-fs">${[0, 1].map(p => `<div class="${S.scores[p] < best || !inPlay(p) ? 'lose' : ''}"><div>${nameLv(p)}</div><b>${S.scores[p]}</b></div>`).join('<span class="colon" aria-hidden="true">:</span>')}</div>`
+      ? `<div class="tl-fs">${[0, 1].map(p => `<div class="${S.scores[p] < best || !inPlay(p) ? 'lose' : ''}"><div class="tl-fs-label">${nameLv(p)}</div><b>${num(S.scores[p])}</b></div>`).join('<span class="colon" aria-hidden="true">:</span>')}</div>`
       : `<ol class="tl-places">${order.map((p, k) => `<li class="pc${p}${S.scores[p] === best && inPlay(p) ? ' first' : ''}"><span>${k + 1}.</span><span>${nameLv(p)}</span><b>${S.scores[p]}</b></li>`).join('')}</ol>`;
+    const searches = new Map();
+    for (const { botSearch } of S.log ?? []) if (botSearch) {
+      const { p, count } = botSearch;
+      // In online games the log comes from the host: count only whole numbers.
+      if (!Number.isInteger(p) || !Number.isInteger(count) || count < 0) continue;
+      searches.set(p, (searches.get(p) ?? 0) + count);
+    }
     const timeRows = S.players.map((_, p) => {
+      if (cpu(p)) {
+        const count = searches.get(p);
+        return count == null ? '' : `<li>${endPlayer(S, p)}<div><strong>${t('tiles.end.considered', {
+          n: num(count), moves: plural(count, 'tiles.end.candidateMoves'),
+        })}</strong></div></li>`;
+      }
       const late = o.reason === 'resign' ? 0 : o.late?.[p] ?? 0;
       return `<li>${endPlayer(S, p)}<div><b>${duration(S.clock?.[p] ?? 0)}</b>${late
         ? `<small>${t('tiles.end.overtime', { n: signedPoints(-late) })}</small>` : ''}</div></li>`;
     }).join('');
+    const wordBonuses = S.players.map(() => ({ D: 0, T: 0 }));
+    for (const m of S.moves) if (m.kind === 'play') {
+      for (const k of usedPremiums(S, m)) if (k === 'D' || k === 'T') wordBonuses[m.p][k]++;
+    }
     const bingos = S.moves.filter(m => m.kind === 'play' && m.bingo && whose.includes(m.p)).length, hints = whose.reduce((s, p) => s + S.hints[p], 0);
     // Help used, person by person (owner, 2026-09-26: "tell exactly how the user was playing - any easier features, or
     // fair and square"): hints by level and their cost, the points hinted words brought, the best move shown, undo
@@ -2653,8 +2684,12 @@ export async function tilesGameScreen(root, id, archived = false) {
       <h2 class="eyebrow">${t('tiles.end.final')}</h2>
       ${scores}
       ${events.length ? `<div class="result-stats">${events.join(DOT)}</div>` : ''}
-      ${archived ? '' : `<div class="result-actions">${host && party ? `<button class="btn btn-primary" type="button" data-rematch>${ICON.rematch}${t('net.rematch')}</button>` : ''}${menuLink()}<a class="btn btn-primary" href="${linked ? '#/online' : '#/new/tiles'}">${t('games.new')} <span class="arrow">→</span></a></div>`}
-      ${keepButton(saved)}
+      ${archived ? keepButton(saved) : `<div class="result-actions">
+        <a class="btn btn-ghost tl-result-menu" href="#/">${t('menu')}</a>
+        <a class="btn btn-primary" href="${linked ? '#/online' : '#/new/tiles'}">${t('games.new')} <span class="arrow" aria-hidden="true">→</span></a>
+        ${keepButton(saved)}
+        ${host && party ? `<button class="btn btn-primary" type="button" data-rematch>${ICON.rematch}${t('net.rematch')}</button>` : ''}
+      </div>`}
     </section>
     <section class="card tl-result-section">
       <h2 class="eyebrow">${t('tiles.end.settings')}</h2>
@@ -2672,10 +2707,15 @@ export async function tilesGameScreen(root, id, archived = false) {
       <h2 class="eyebrow">${t('tiles.end.rack')}</h2>
       ${rackSettlement(S)}
     </section>
-    <section class="card tl-result-section">
+    ${timeRows || game.timeMs != null ? `<section class="card tl-result-section">
       <h2 class="eyebrow">${t('tiles.end.time')}</h2>
       ${game.timeMs != null ? `<p class="tl-round-time"><span>${UI_ICONS.time}${t('tiles.match.length')}</span><b>${duration(game.timeMs)}</b></p>` : ''}
-      <ul class="tl-time-rows">${timeRows}</ul>
+      ${timeRows ? `<ul class="tl-time-rows">${timeRows}</ul>` : ''}
+    </section>` : ''}
+    <section class="card tl-result-section">
+      <h2 class="eyebrow">${t('tiles.end.wordBonuses')}</h2>
+      <ul class="tl-bonus-rows">${wordBonuses.map((bonuses, p) => `<li>${endPlayer(S, p)}<div>${['D', 'T'].map(k =>
+        `<span>${t('stats.tiles.bonus.' + k)} <b>${num(bonuses[k])}</b></span>`).join('')}</div></li>`).join('')}</ul>
     </section>
     ${scoreChart(S, matchSummary(S).totals)}
     <div class="tl-final">
@@ -2692,9 +2732,9 @@ export async function tilesGameScreen(root, id, archived = false) {
       <div class="tl-end-summary-head"><h2 id="tl-end-summary-title">${t('tiles.summary')}</h2>
         <button class="btn btn-outline" type="button" data-share>${ICON.share}${t('tiles.share')}</button></div>
       <p class="help tl-share-status" role="status"></p>
-      ${rateOn() ? `<details class="tl-summary-rating" open hidden><summary>${t('tiles.eval')}</summary>
+      ${rateOn() ? `<section class="tl-summary-rating" hidden><h3>${t('tiles.eval')}</h3>
         <ul class="tl-evals"></ul><div class="tl-hsw" hidden><span>${t('tiles.eval.countHints')}</span><button type="button" class="toggle on" role="switch" aria-checked="true" aria-label="${t('tiles.eval.countHints')}"></button></div>
-        <p class="help">${t('tiles.eval.help')}</p></details>` : ''}
+        <p class="help">${t('tiles.eval.help')}</p></section>` : ''}
       <div class="seg" role="group" aria-label="${t('tiles.summary.filter')}">${[[null, t('tiles.hist.all')], ...S.players.map((_, p) => [p, endPlayer(S, p)])].map(([p, label]) =>
         `<button type="button" data-filter="${p ?? ''}" aria-pressed="${p === null}" class="${p === null ? 'on' : ''}">${label}</button>`).join('')}</div>
       ${endMoveRows()}
@@ -3366,7 +3406,6 @@ export async function tilesGameScreen(root, id, archived = false) {
   });
   resize.observe(moveCards);
   resize.observe(app);
-  if (document.fonts) document.fonts.ready.then(() => { if (app.isConnected) refit(); });
   window.addEventListener('scroll', invalidateDrag, true);
   window.addEventListener('resize', invalidateDrag);
   const viewport = window.visualViewport;
@@ -3416,12 +3455,14 @@ export async function tilesGameScreen(root, id, archived = false) {
     paintAll();
     setTimeout(endToast, TOAST_MS);
   } else next();
+  if (document.fonts?.status === 'loading') document.fonts.ready.then(() => { if (app.isConnected) refit(); });
 
   lexReady.then(m => {
     if (!m || (!app.isConnected && !S.over)) return;
+    const changed = lex !== m;
     lex = m;
     countAchievements();
-    if (say.isConnected) { paintSay(); paintMore(); refit(); }
+    if (changed && say.isConnected) { paintSay(); paintMore(); }
   });
 
   document.addEventListener('keydown', onKey, true);   // before main.js's Esc-goes-back

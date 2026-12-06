@@ -6,6 +6,7 @@ const object = value => value !== null && typeof value === 'object' && !Array.is
 const mapOf = (value, check) => object(value) && Object.values(value).every(check);
 const words = value => Array.isArray(value) && value.every(word => typeof word === 'string');
 const count = value => Number.isFinite(value) && value >= 0;
+const achievementSets = ['days', 'tilesSizes'];
 const lang = value => value === 'en' || value === 'pl';
 const id = value => typeof value === 'string' && /^[a-z0-9-]+$/i.test(value);
 const modes = ['guess', 'letters', 'connect', 'tiles'];
@@ -65,7 +66,8 @@ export function checkedBackup({ data, edited }) {
   add('stats', object(stats) && (stats.rec === undefined || mapOf(stats.rec, object)) &&
     (stats.unique === undefined || words(stats.unique)));
   add('achievements', object(ach) && mapOf(ach.n, count) && mapOf(ach.got, count) &&
-    (ach.lengths === undefined || (Array.isArray(ach.lengths) && ach.lengths.every(count))));
+    (ach.lengths === undefined || (Array.isArray(ach.lengths) && ach.lengths.every(count))) &&
+    achievementSets.every(key => ach[key] === undefined || mapOf(ach[key], value => value === true)));
   add('games', object(saves) && games(saves.active) && games(saves.finished) && games(saves.kept));
   add('collection', object(col) && mapOf(col.words, words) && count(col.from));
   add('settings', Object.keys(settings).length > 0, settings);
@@ -122,6 +124,9 @@ function mergeAchievements(local, incoming) {
   for (const [key, when] of Object.entries(incoming.got)) got[key] = earlier(got[key], when);
   const result = { ...local, ...incoming, since: earlier(local.since, incoming.since), n: mergeFields(local.n, incoming.n), got };
   if (local.lengths || incoming.lengths) result.lengths = union(local.lengths, incoming.lengths);
+  for (const key of achievementSets) {
+    if (local[key] || incoming[key]) result[key] = { ...local[key], ...incoming[key] };
+  }
   return result;
 }
 

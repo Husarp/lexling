@@ -1,6 +1,6 @@
 // What's new: fresh installs stay quiet, updates can be acknowledged permanently.
 // Run: node tools/test-whatsnew.mjs
-import { whatsnew, whatsnewShown, changesFor, updateLabel } from '../app/js/whatsnew.js';
+import { whatsnew, whatsnewShown, changesFor, newer, updateLabel } from '../app/js/whatsnew.js';
 
 let pass = 0, fail = 0;
 const check = (name, got, want) => {
@@ -18,6 +18,7 @@ check('last three updates, fixes listed between them', new Set(whatsnew.map(r =>
 check('one entry per version', new Set(whatsnew.map(r => r.version)).size, whatsnew.length);
 check('update label', updateLabel('0.80.5'), '0.80');
 check('newest first is this version', whatsnew[0].version, (await import('../app/js/version.js')).VERSION);
+check('changelog is newest first for timeline reversal', whatsnew.slice(1).every((release, i) => newer(whatsnew[i].version, release.version)), true);
 for (const release of whatsnew) {
   check(release.version + ' date', /^\d{4}-\d{2}-\d{2}$/.test(release.date), true);
   for (const lang of ['en', 'pl']) {

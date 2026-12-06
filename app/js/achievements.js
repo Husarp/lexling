@@ -1,4 +1,10 @@
-import { stats, saveStats, counts, setupPractice } from './store.js';
+import { stats, saveStats, counts, isPractice, setupPractice, achievementHistory, trackAchievements } from './store.js';
+import { feedback } from './letters.js';
+import { BOARDS, sizeOf, premiums, usedPremiums, letterSet, outOf } from './tiles.js';
+
+const HOUR_MS = 3600000;
+const boardSizes = new Set(Object.keys(BOARDS).map(sizeOf));
+export const tilesSizesNeeded = Math.min(4, boardSizes.size);
 
 export const TIERS = ['common', 'rare', 'epic', 'legendary', 'mythical'];
 export const TIERED = [
@@ -11,45 +17,159 @@ export const TIERED = [
 TIERED.push(
   { id: 'connect.boards', game: 'connect', th: [10, 30, 75, 200, 500] },
   { id: 'connect.bonus', game: 'connect', th: [10, 50, 150, 500, 1500] },
+  { id: 'general.time', th: [1, 5, 15, 50, 200] },
+  { id: 'general.days', th: [3, 10, 30, 100, 365] },
+  { id: 'letters.green', game: 'letters', th: [25, 75, 200, 500, 1000] },
+  { id: 'connect.bonusBoard', game: 'connect', th: [3, 6, 10, 15, 20] },
+  { id: 'tiles.bestMove', game: 'tiles', th: [50, 60, 70, 85, 100] },
 );
 export const CHALLENGES = [
   'tiles.bingo', 'tiles.len8', 'tiles.len10', 'tiles.triple', 'tiles.rare1', 'tiles.multi3', 'tiles.beatHard', 'tiles.beatExpert', 'tiles.photoFinish',
+  'tiles.topLetter', 'tiles.boardSizes', 'tiles.twoBlanks', 'tiles.smallTriple',
 ].map(id => ({ id, game: 'tiles' }));
 
-for (const game of ['guess', 'letters', 'connect']) {
-  const ids = { guess: [], letters: ['longHaul', 'everyLength'], connect: ['hardBoard'] }[game];
+for (const game of ['letters', 'connect']) {
+  const ids = {
+    letters: ['longHaul', 'everyLength', 'fast', 'lastTry', 'yellowRow', 'newGreens'],
+    connect: ['hardBoard'],
+  }[game];
   CHALLENGES.push(...ids.map(id => ({ id: `${game}.${id}`, game })));
 }
 
-// Live ledger: keep earned tiers; migrate renamed ladders without startup notifications.
-stats.ach ??= { since: Date.now(), n: {}, got: {} };
-const ach = stats.ach;
-export const gotAt = key => ach.got[key] ?? null;
+export const gotAt = key => stats.ach.got[key] ?? null;
+const tierKeys = (def, value) => def.th.flatMap((th, i) => value >= th ? [`${def.id}#${i}`] : []);
+const keepBest = (a, id, n) => { a.n[id] = Math.max(a.n[id] ?? 0, n); };
+const earned = (ledger, keys, at) => { for (const key of keys) ledger.got[key] ??= at; };
+
+function localDay(at) {
+  if (!Number.isFinite(at) || at <= 0) return null;
+  const date = new Date(at);
+  return Number.isNaN(date.getTime()) ? null : `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+}
+
+function lettersWinAwards(g, tries) {
+  const keys = [];
+  if (g > 0 && g <= 2) keys.push('letters.fast');
+  if (Number.isInteger(tries) && tries > 0 && g === tries) keys.push('letters.lastTry');
+  return keys;
+}
+
+function letterRowAwards(marks, seen) {
+  const keys = [];
+  const green = marks.flatMap((mark, i) => mark === 'green' ? [i] : []);
+  if (!green.length && marks.filter(mark => mark === 'yellow').length >= 4) keys.push('letters.yellowRow');
+  if (green.filter(i => !seen.has(i)).length >= 4) keys.push('letters.newGreens');
+  green.forEach(i => seen.add(i));
+  return keys;
+}
+
+function tilesSizeAwards(a, size) {
+  if (boardSizes.has(size)) a.tilesSizes[size] = true;
+  return Object.keys(a.tilesSizes).length >= tilesSizesNeeded ? ['tiles.boardSizes'] : [];
+}
+
+function backfillE7(saved, history, at) {
+  const a = saved.ach, records = saved.rec ?? {}, greens = new Map();
+  const award = keys => earned(a, keys, at);
+  const day = stamp => {
+    const key = localDay(stamp);
+    if (key) a.days[key] = true;
+  };
+  for (const [id, r] of Object.entries(records)) {
+    day(r.at);
+    if (r.end && r.end !== 'left') day(r.ea);
+    if (r.pr) continue;
+    if (r.m === 'letters') {
+      if (r.end === 'won') award(lettersWinAwards(r.g, r.tries));
+      if (Number.isFinite(r.gr)) greens.set(id, r.gr);
+    }
+    if (r.m === 'connect' && Number.isFinite(r.b)) keepBest(a, 'connect.bonusBoard', r.b);
+    if (r.m === 'tiles') {
+      if (Number.isFinite(r.ownBest?.score)) keepBest(a, 'tiles.bestMove', r.ownBest.score);
+      if (r.finished) award(tilesSizeAwards(a, r.boardSize));
+    }
+  }
+  for (const r of Object.values(saved.tl ?? {})) {
+    if (Number.isFinite(r.ownBest?.score)) keepBest(a, 'tiles.bestMove', r.ownBest.score);
+  }
+
+  for (const game of history) {
+    const mode = game.mode ?? 'guess', guesses = Array.isArray(game.guesses) ? game.guesses : [], S = game.state;
+    const historyMoves = S?.moves ?? [];
+    const moves = S?.pending ? historyMoves.slice(0, S.pending.before?.moves?.length ?? -1) : historyMoves;
+    const local = move => S.players?.[move.p] && !S.players[move.p].cpu && (!game.link || game.link.me === move.p);
+    if (records[game.id] || guesses.length || game.found?.length || game.bonus?.length || moves.some(local)) {
+      if (game.endedAt) day(game.endedAt);
+      // Old active saves without records carry only save timestamps.
+      else if (!records[game.id]) day(game.updated ?? game.created);
+    }
+    if (records[game.id]?.pr || isPractice(game)) continue;
+    if (mode === 'letters') {
+      if (game.status === 'won') award(lettersWinAwards(guesses.length, game.tries));
+      if (typeof game.secret !== 'string') continue;
+      const seen = new Set();
+      let total = 0;
+      for (const word of guesses) {
+        if (typeof word !== 'string') continue;
+        const marks = feedback(word, game.secret);
+        total += marks.filter(mark => mark === 'green').length;
+        award(letterRowAwards(marks, seen));
+      }
+      greens.set(game.id, Math.max(greens.get(game.id) ?? 0, total));
+    }
+    if (mode === 'connect' && game.bonus) keepBest(a, 'connect.bonusBoard', game.bonus.length);
+    if (mode === 'tiles' && S && Object.hasOwn(BOARDS, S.board)) {
+      if (['out', 'passes'].includes(S.over?.reason) && moves.some(m => local(m) && !outOf(S)[m.p])) {
+        award(tilesSizeAwards(a, sizeOf(S.board)));
+      }
+      for (const move of moves.filter(local)) {
+        if (move.kind !== 'play' || move.hinted || move.approved) continue;
+        if (Number.isFinite(move.score)) keepBest(a, 'tiles.bestMove', move.score);
+        award(tilesPlacementAwards(S, move));
+      }
+    }
+  }
+  keepBest(a, 'letters.green', [...greens.values()].reduce((sum, n) => sum + n, 0));
+}
 
 // Keep original keys and dates, including unknown/retired awards. Migration only adds data.
-export function migrateAchievements(saved) {
+export function migrateAchievements(saved, history = [], rescan = false) {
   const a = saved.ach ??= { since: Date.now(), n: {}, got: {} };
   a.n ??= {}; a.got ??= {};
-  if (a.fair === 1) return;
-  for (const [old, id] of [['guess.won', 'guess.finished'], ['letters.won', 'letters.finished']]) {
-    a.n[id] = Math.max(a.n[id] ?? 0, a.n[old] ?? 0);
-    TIERS.forEach((_, i) => {
-      if (a.got[`${old}#${i}`] != null && a.got[`${id}#${i}`] == null) a.got[`${id}#${i}`] = a.got[`${old}#${i}`];
-    });
+  if (a.fair !== 1) {
+    for (const [old, id] of [['guess.won', 'guess.finished'], ['letters.won', 'letters.finished']]) {
+      keepBest(a, id, a.n[old] ?? 0);
+      TIERS.forEach((_, i) => {
+        if (a.got[`${old}#${i}`] != null && a.got[`${id}#${i}`] == null) a.got[`${id}#${i}`] = a.got[`${old}#${i}`];
+      });
+    }
+    a.n['connect.bonus'] ??= (saved.cn?.bonus ?? 0) + Object.values(saved.rec ?? {}).filter(r => !r.pr && r.m === 'connect').reduce((n, r) => n + (r.b || 0), 0);
+    a.n['tiles.letters'] ??= 0;
+    a.fair = 1;
   }
-  a.n['connect.bonus'] ??= (saved.cn?.bonus ?? 0) + Object.values(saved.rec ?? {}).filter(r => !r.pr && r.m === 'connect').reduce((n, r) => n + (r.b || 0), 0);
-  a.n['tiles.letters'] ??= 0;
-  a.fair = 1;
+  a.days ??= {};
+  a.tilesSizes ??= {};
+  const at = Date.now();
+  if (a.e7 !== 1 || rescan) backfillE7(saved, history, at);
+  a.e7 = 1;
+  keepBest(a, 'general.time', Math.floor((saved.timeMs || 0) / HOUR_MS));
+  keepBest(a, 'general.days', Object.keys(a.days).length);
+  earned(a, tilesSizeAwards(a), at);
+  for (const def of TIERED) earned(a, tierKeys(def, a.n[def.id] ?? 0), at);
 }
-migrateAchievements(stats);
-for (const def of TIERED) {
-  def.th.forEach((th, i) => {
-    const key = `${def.id}#${i}`;
-    if ((ach.n[def.id] ?? 0) >= th && gotAt(key) === null) ach.got[key] = Date.now();
-  });
+
+function tilesPlacementAwards(state, move) {
+  const keys = [], placed = move.placed ?? [];
+  const values = ['pl', 'en'].includes(state.lang) ? letterSet(state.lang).values : {};
+  const top = Math.max(...Object.values(values));
+  const n = sizeOf(state.board), squares = premiums(state.board);
+  if (placed.some(t => !t.blank && values[t.ch] === top && squares[t.r * n + t.c] === 't')) keys.push('tiles.topLetter');
+  if (placed.filter(t => t.blank).length >= 2) keys.push('tiles.twoBlanks');
+  if (Number.isFinite(move.score) && move.score < 10 && usedPremiums(state, move).includes('T')) keys.push('tiles.smallTriple');
+  return keys;
 }
-saveStats();
-export function playChallenges(move, { rarePct = null } = {}) {
+
+export function playChallenges(move, { rarePct = null, state } = {}) {
   if (move.kind !== 'play' || move.hinted || move.approved) return [];
   const words = (move.words ?? []).map(x => [...x.w]);
   const keys = [];
@@ -63,6 +183,7 @@ export function playChallenges(move, { rarePct = null } = {}) {
   // Outside the frequency list does not count as a rare-word challenge (owner, 2026-11-14).
   if (Number.isFinite(rarePct) && rarePct >= 0 && rarePct <= 1) keys.push('tiles.rare1');
   if (words.length >= 3) keys.push('tiles.multi3');
+  if (state && Object.hasOwn(BOARDS, state.board)) keys.push(...tilesPlacementAwards(state, move));
   return keys;
 }
 
@@ -92,7 +213,7 @@ export function gameChallenges(state, mine) {
 function unlock(keys, game) {
   keys = keys.filter(key => gotAt(key) === null);
   const at = Date.now();
-  for (const key of keys) ach.got[key] = at;
+  earned(stats.ach, keys, at);
   saveStats();
   if (keys.length && typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('lexling:achievement', { detail: { keys, linked: !!game.link } }));
   return keys;
@@ -102,8 +223,17 @@ export function bump(id, by = 1, game) {
   if (!counts(game)) return [];
   const def = TIERED.find(d => d.id === id);
   if (!def || !Number.isFinite(by) || by <= 0) return [];
-  const value = ach.n[id] = (ach.n[id] ?? 0) + by;
-  return unlock(def.th.flatMap((th, i) => value >= th ? [`${id}#${i}`] : []), game);
+  const { n } = stats.ach;
+  n[id] = (n[id] ?? 0) + by;
+  return unlock(tierKeys(def, n[id]), game);
+}
+
+export function recordAchievementBest(id, value, game) {
+  if (!game || !Number.isFinite(value) || value <= (stats.ach.n[id] ?? 0)) return [];
+  const def = TIERED.find(d => d.id === id);
+  if (!def || (def.game && !counts(game))) return [];
+  stats.ach.n[id] = value;
+  return unlock(tierKeys(def, value), game);
 }
 
 export function grant(id, game) {
@@ -112,17 +242,20 @@ export function grant(id, game) {
 }
 
 export function progress(def) {
-  const value = ach.n[def.id] ?? 0, tiers = Math.max(def.th.filter(th => value >= th).length,
+  const saved = stats.ach.n[def.id] ?? 0;
+  const value = def.id === 'general.time' ? Math.max(saved, stats.timeMs / HOUR_MS) : saved;
+  const tiers = Math.max(def.th.filter(th => value >= th).length,
     ...def.th.map((_, i) => gotAt(`${def.id}#${i}`) === null ? 0 : i + 1));
   const next = def.th[tiers] ?? null;
   return { value, tiers, next, pct: next === null ? 100 : Math.round(Math.min(100, value / next * 100)) };
 }
 
 // Called only on a new terminal transition; reopening a finished save never counts it again.
-export function recordAchievementEnd(game, mode, difficulty = -1) {
+export function recordAchievementEnd(game, mode) {
   if (!counts(game)) return;
-  const won = game.status === 'won';
+  const won = game.status === 'won', ach = stats.ach;
   if (won && mode === 'letters') {
+    unlock(lettersWinAwards(game.guesses.length, game.tries), game);
     const length = [...game.secret].length;
     if (length >= 8) grant('letters.longHaul', game);
     ach.lengths ??= [];
@@ -137,4 +270,36 @@ export function recordAchievementEnd(game, mode, difficulty = -1) {
 }
 export function recordConnectBonus(game) {
   bump('connect.bonus', 1, game);
+  recordAchievementBest('connect.bonusBoard', game?.bonus?.length, game);
 }
+
+export function recordTilesBoardSize(game, size) {
+  if (counts(game)) unlock(tilesSizeAwards(stats.ach, size), game);
+}
+
+function recordLettersRow(game, marks) {
+  if (!counts(game)) return;
+  bump('letters.green', marks.filter(mark => mark === 'green').length, game);
+  const seen = new Set();
+  if (gotAt('letters.newGreens') === null) {
+    for (const word of game.guesses.slice(0, -1)) {
+      feedback(word, game.secret).forEach((mark, i) => { if (mark === 'green') seen.add(i); });
+    }
+  }
+  const keys = letterRowAwards(marks, seen).filter(key => gotAt(key) === null);
+  if (keys.length) unlock(keys, game);
+}
+
+migrateAchievements(stats, achievementHistory());
+saveStats();
+trackAchievements({
+  move(game) {
+    const day = localDay(Date.now()), { days } = stats.ach;
+    if (!day || days[day]) return;
+    days[day] = true;
+    recordAchievementBest('general.days', Object.keys(days).length, game);
+  },
+  clock(game) { recordAchievementBest('general.time', Math.floor(stats.timeMs / HOUR_MS), game); },
+  letters: recordLettersRow,
+  restore: migrateAchievements,
+});

@@ -115,10 +115,13 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
     setLang('pl');
     app.children[0].click();
     check('points popup: dialog title and styling', [dlg.getAttribute('aria-label'), dlg.className], ['Wyjaśnienie punktów', 'tl-points-dialog']);
-    check('points popup: ordered letters, base points and board bonus labels',
-      Array.from(dlg.querySelectorAll('.tl-calc-row .tl-calc-letter'), l => [l.classList[1] || '', ...Array.from(l.children, n => n.textContent)]),
-      [['w3', '2', 'K', '3S'], ['', '1', 'O'], ['', '1', 'S'], ['l3', '1×3', 'Z', '3L'],
-        ['', '2', 'Y'], ['l2', '2×2', 'K', '2L'], ['', '5', 'Ó'], ['w2', '1', 'W', '2S']]);
+    check('points popup: base points inside each tile and board bonus labels below',
+      Array.from(dlg.querySelectorAll('.tl-calc-row .tl-calc-letter'), l => [
+        l.classList[1] || '', l.querySelector('.tl-calc-face > span').textContent,
+        l.querySelector('.tl-calc-face > .tl-calc-value').textContent, l.querySelector('.tl-calc-bonus')?.textContent,
+      ]),
+      [['w3', 'K', '2', '3S'], ['', 'O', '1', undefined], ['', 'S', '1', undefined], ['l3', 'Z', '1', '3L'],
+        ['', 'Y', '2', undefined], ['l2', 'K', '2', '2L'], ['', 'Ó', '5', undefined], ['w2', 'W', '1', '2S']]);
     check('points popup: word calculation, bonus and total',
       ['row .tl-calc-result', 'bingo', 'total'].map(row => Array.from(dlg.querySelector(`.tl-calc-${row}`).children, el => el.textContent)),
       [['19 × 6', '114 pkt'], ['Premia za siedem płytek', '+50 pkt'], ['Suma', '164 pkt']]);
@@ -151,7 +154,7 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
     app.children[0].click();
     check('points popup: each crossword groups its tiles with its own score',
       Array.from(dlg.querySelectorAll('.tl-calc-row'), row => [
-        Array.from(row.querySelectorAll('.tl-calc-face'), tile => tile.textContent).join(''),
+        Array.from(row.querySelectorAll('.tl-calc-face > span'), tile => tile.textContent).join(''),
         row.querySelector('.tl-calc-result strong').textContent,
       ]), [['AT', '4 pkt'], ['AA', '2 pkt']]);
     check('points popup: crosswords share one total and omit the unearned bonus',
@@ -330,8 +333,8 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
     const arrived = runInNewContext(arrival, ctx);
     check(`${cpu}: frequency state is preserved until the arrival callback`, [ctx.lex === lex, repaints], [slow, 0]);
     resolveLex(lex); await arrived;
-    check(`${cpu}: arrival updates rank data and both move cards and open History`, [ctx.lex === lex, repaints], [true, 2]);
-    ctx.S.over = { reason: 'out' }; repaints = 0;
+    check(`${cpu}: arrival repaints move cards and History when rank data is new`, [ctx.lex === lex, repaints], [true, slow ? 0 : 2]);
+    ctx.S.over = { reason: 'out' }; ctx.lex = null; repaints = 0;
     await runInNewContext(arrival, ctx);
     check(`${cpu}: arrival refreshes the final move while its board is still visible`, repaints, 2);
     ctx.say.isConnected = false; repaints = 0;
@@ -1512,6 +1515,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       check(`${lang}/${kind}: Veto stays outside the records warning`, $('.help-warn').hidden, true);
       check(`${lang}/${kind}: Veto alone does not make own rules`, $('.tl-rules .state').textContent, t('tiles.rules.standard'));
       check(`${lang}/${kind}: Start is available`, $('.tl-setup-footer [type=submit]').disabled, false);
+      check(`${lang}/${kind}: Start follows Rules in the form`, $('form > .tl-setup-rules').nextElementSibling === $('.tl-setup-footer'), true);
       check(`${lang}/${kind}: Look has a translated heading`, $('#colours summary').textContent.trim(), t('tiles.visual'));
       if (expected) {
         check(`${lang}/${kind}: Veto has its translated help`, assists.textContent.includes(t('tiles.r.vetoHelp')), true);

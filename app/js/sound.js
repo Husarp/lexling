@@ -3,12 +3,16 @@ import { settings } from './store.js';
 // Event presets from the sound mockup (owner, 2026-11-26).
 const marimba = { wave: 'sine', length: .23, step: .11, attack: true, gain: .085, partials: [[4, .42, .35], [6.3, .15, .48]] };
 const ticks = { wave: 'triangle', length: .035, step: .072, attack: true, gain: .052, partials: [] };
+const score = { wave: 'sine', length: .04, step: .04, attack: true, gain: .018, partials: [] };
 const wood = { wave: 'sine', length: .085, step: .10, attack: true, gain: .11, partials: [[2.7, .25, .24], [4.2, .12, .15]] };
 const current = { wave: 'triangle', length: .06, step: .09, gain: .06, partials: [] };
 const cues = {
   turn: [marimba, [659, 988]],
   move: [marimba, [587, 494]],
   tile: [ticks, [360]],
+  scorePoint: [score, [585]],
+  scoreFly: [{ ...score, length: .055 }, [494, 659]],
+  scoreCount: [{ ...score, length: .05 }, [659, 784, 880]],
   tap: [current, [520]],
   accepted: [marimba, [523, 659, 784]],
   rejected: [marimba, [311, 294]],

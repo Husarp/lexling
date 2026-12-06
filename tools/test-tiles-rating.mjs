@@ -105,8 +105,8 @@ setLang('en');
 {
   const review = part('    // Render saved ratings immediately', '    }, 60);') + '    }, 60);';
   const display = part('  function paintEndRatings(', '  // V1 text tabs');
-  const { window } = new JSDOM('<section><details class="tl-summary-rating" hidden><ul class="tl-evals"></ul>' +
-    '<div class="tl-hsw" hidden><button class="toggle on" aria-checked="true"></button></div></details><div class="moves"></div></section>');
+  const { window } = new JSDOM('<section><section class="tl-summary-rating" hidden><ul class="tl-evals"></ul>' +
+    '<div class="tl-hsw" hidden><button class="toggle on" aria-checked="true"></button></div></section><div class="moves"></div></section>');
   const summary = window.document.querySelector('section');
   const plays = [39, 20, 38].map((score, i) => ({ p: i === 2 ? 1 : 0, kind: 'play', score,
     words: [{ w: 'cat', score }], ...(i === 1 ? { hinted: 'small' } : {}) }));

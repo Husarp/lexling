@@ -30,6 +30,7 @@ function open(screen, mode, middle) {
   assert.equal($('#game-name').closest('details').open, false);
   const start = $('.tl-setup-footer button');
   assert.equal(start.form, $('form'));
+  assert.equal(sections.at(-1).nextElementSibling, start.parentElement);
 }
 
 async function start() {
@@ -131,4 +132,4 @@ assert.equal(connect.diff, 'easy');
 assert.equal(connect.two, true);
 assert.equal(connect.name, 'Circle');
 
-console.log('3 New game setups submit from the sticky footer, 2 category pickers cover overlay placement, dismissal and selection');
+console.log('3 New game setups submit after Rules, 2 category pickers cover overlay placement, dismissal and selection');

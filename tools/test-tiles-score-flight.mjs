@@ -51,8 +51,9 @@ function run(breakdown, lanes, timing = SCORE_TIMING) {
   const cardDuration = bonus ? T.bingoCard : T.card;
 
   let gained, finished = false, enabled = true;
+  const cues = [];
   const cancel = animateScoreFlight($('#motion'), $('#board'), $('#grid'), 15, breakdown, false, () => $('#score'),
-    value => { gained = value; }, () => { finished = true; cancel(); }, () => enabled, { timing });
+    value => { gained = value; }, () => { finished = true; cancel(); }, () => enabled, { timing, cue: name => cues.push(name) });
   function step(ms) {
     const [[id, fn]] = frames;
     frames.delete(id);
@@ -62,8 +63,9 @@ function run(breakdown, lanes, timing = SCORE_TIMING) {
   const build = ms => step(ms / T.buildSpeed / T.speed);
   const finish = ms => step((buildDuration + ms * T.finishDuration) / T.speed);
   return {
-    arrival, build, finish, bonusStart, bingoFlight, bingoCount, wordsReady, land,
+    arrival, build, finish, bonusStart, bingoFlight, bingoCount, wordsReady, land, cues,
     beforeFly: () => finish(ready + Math.min(flyWait / 2, T.mergeAppear)),
+    flying: () => finish(ready + flyWait + 1),
     tally: () => finish(cardStart + cardDuration / 2),
     end: () => finish(cardStart + cardDuration + 1),
     get finished() { return finished; },
@@ -78,12 +80,14 @@ const premiumStart = crazy.arrival(0, 0) - T.premium.span;
 check(crazy.build(premiumStart + T.premium.reveal / 2), 0);
 check(words(), [0]);
 check(spark(), ['+3']);
+check(crazy.cues, []);
 crazy.build(premiumStart + (T.premium.reveal + T.premium.release) / 2);
 check(spark(), ['3×2']);
 crazy.build(premiumStart + T.premium.release + (T.premium.span - T.premium.release) / 4);
 check(spark().includes('+6'), true);
 crazy.build(crazy.bonusStart - T.bonusWait / 2);
 check(words(), [22]);
+check(crazy.cues, ['scorePoint']);
 check(factor().style.opacity, '0');
 crazy.build(crazy.bonusStart + T.factorAppear);
 check(factor().textContent, '×2');
@@ -93,8 +97,12 @@ check(words()[0] > 22 && words()[0] < 44, true);
 crazy.beforeFly();
 check(factor().style.opacity, '0');
 check($('.tl-score-value').textContent, '+44');
+crazy.flying();
+check(crazy.cues, ['scorePoint', 'scorePoint', 'scoreFly']);
 const middle = crazy.tally();
 check(middle > 0 && middle < 44, true);
+crazy.tally();
+check(crazy.cues, ['scorePoint', 'scorePoint', 'scoreFly', 'scoreCount']);
 crazy.end();
 check([crazy.finished, frames.size, $('.tl-score-flight')], [true, 0, null]);
 

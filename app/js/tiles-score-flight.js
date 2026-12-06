@@ -44,7 +44,7 @@ function position(node, point, scale, opacity) {
 }
 
 export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTiles, scoreText, count, finish, motionOn,
-  { timing: T = SCORE_TIMING } = {}) {
+  { timing: T = SCORE_TIMING, cue } = {}) {
   const quick = T.finishDuration;
   const multi = breakdown.words.length > 1, bingo = breakdown.bonus || 0;
   const main = breakdown.words[0], anchors = [];
@@ -125,6 +125,7 @@ export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTil
   const merge = { x: limit(main.c + (main.across ? (main.letters.length - 1) / 2 + .5 : 2), 1, n - 2),
     y: limit(main.r + (main.across ? (words[0].anchor.y > main.r ? -5.15 : 5.15) : (main.letters.length - 1) / 2 - 3), 1, n - 2) };
   let layout;
+  let previousBuild = -Infinity, previousFinish = -Infinity, lastPointCue = -Infinity;
 
   function measure() {
     const bounds = motion.getBoundingClientRect(), box = grid.getBoundingClientRect();
@@ -189,6 +190,7 @@ export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTil
     const goal = layout.anchor(multi ? merge : words[0].anchor);
     const bingoProgress = bingo ? easeOut(progress(finishTime, bingoCountStart, T.bingoCount)) : 0;
     const bingoHit = bingo ? pulse(finishTime, bingoCountStart, T.bingoCount) : 0;
+    let pointsAdded = bingo > 0 && previousFinish < bingoCountStart && finishTime >= bingoCountStart;
     const plus = value => value > 0 ? '+' + value : '';   // no 0 before the first points arrive; '+' from the start
     const appear = progress(time, 0, T.wordAppear);
     for (const word of words) {
@@ -196,7 +198,11 @@ export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTil
       let value = 0, bounce = 0, factorAlpha = 0;
       for (const letter of word.letters) {
         renderLetter(letter, word, target, time);
-        if (letter.hitAt || time >= letter.arrival) value += letter.points;
+        const arrival = letter.hitAt || letter.arrival;
+        if (time >= arrival) {
+          value += letter.points;
+          if (letter.points > 0 && previousBuild < arrival) pointsAdded = true;
+        }
         // Branch numbers start pulsing as the spark disappears and its points count.
         const hitAt = (multi && letter.hitAt) || letter.arrival;
         bounce = Math.max(bounce, pulse(time, hitAt, T.letterHit));
@@ -204,6 +210,8 @@ export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTil
       if (word.multiplier > 1 && time >= bonusStart) {
         const age = time - bonusStart, countDelay = Math.min(T.bonusCountDelay, bonusDuration);
         const countSpan = bonusDuration - countDelay - T.bonusCountTail;
+        const countStart = bonusStart + countDelay;
+        if (previousBuild < countStart && time >= countStart && word.score > word.base) pointsAdded = true;
         value = finishTime >= 0 ? word.score : Math.floor(mix(word.base, word.score, easeOut(progress(age, countDelay, countSpan))));
         factorAlpha = finishTime >= 0 ? 0 : progress(age, 0, T.factorAppear)
           * (1 - progress(age, bonusDuration - T.factorFade, T.factorFade));
@@ -229,7 +237,10 @@ export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTil
         const bend = around(blend(target, goal, .35), (target.x - goal.x) * .18, -layout.pitch * .65);
         const point = curve(target, bend, goal, accelerate(travel));
         const shown = appear * progress(distance(point, goal), 24, 18);
-        if (travel >= .85) word.inside = true;
+        if (travel >= .85 && !word.inside) {
+          word.inside = true;
+          pointsAdded = true;
+        }
         position(word.node, point, mix(restScale, .73, travel), shown);
       } else {
         const rise = easeOut(progress(finishTime, promoteStart, T.promote));
@@ -255,6 +266,14 @@ export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTil
         alpha * progress(distance(point, target), 26, 16));
     }
     count(Math.floor(breakdown.score * easeOut(progress(finishTime, cardStart, cardDuration))));
+    if (previousFinish < cardStart && finishTime >= cardStart) cue?.('scoreCount');
+    else if (previousFinish < flyStart && finishTime >= flyStart) cue?.('scoreFly');
+    else if (pointsAdded && elapsed - lastPointCue >= 60 * T.speed) {
+      cue?.('scorePoint');
+      lastPointCue = elapsed;
+    }
+    previousBuild = time;
+    previousFinish = finishTime;
   }
 
   const started = performance.now() + delay / T.speed;

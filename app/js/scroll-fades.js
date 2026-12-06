@@ -20,19 +20,34 @@ function scrollport(el) {
 
 export function watchScrollFades(page) {
   const fades = new Map();
+  const styles = new WeakMap();
   let frame = 0;
   let previousTopbarHeight;
+  let candidates;
   const schedule = () => { if (!frame) frame = requestAnimationFrame(paint); };
-  const resize = new ResizeObserver(schedule);
+  const rescan = () => { candidates = undefined; schedule(); };
+  const resize = new ResizeObserver(rescan);
   const watched = new Set();
+
+  function watchScrollers(topbar, entry, footer) {
+    candidates = new Set([page, ...document.querySelectorAll(SCROLLERS)]);
+    const nextWatched = new Set([document.body, topbar, entry, footer, ...candidates].filter(Boolean));
+    // Content can grow without changing its scroll box (expanded settings, loaded history).
+    for (const el of candidates) {
+      const child = el.firstElementChild;
+      if (child && !child.classList.contains('scroll-fade')) nextWatched.add(child);
+    }
+    for (const el of watched) if (!nextWatched.has(el)) { resize.unobserve(el); watched.delete(el); }
+    for (const el of nextWatched) if (!watched.has(el)) { resize.observe(el); watched.add(el); }
+  }
 
   function paint() {
     frame = 0;
     const safe = scrollport(page);
-    const candidates = new Set([page, ...document.querySelectorAll(SCROLLERS)]);
     const topbar = page.querySelector('.topbar');
     const entry = page.querySelector('#entry');
     const footer = page.querySelector('.tl-setup-footer');
+    if (!candidates) watchScrollers(topbar, entry, footer);
     const sticky = el => el && getComputedStyle(el).position === 'sticky';
     const topbarHeight = sticky(topbar) ? topbar.getBoundingClientRect().height : 0;
     const pageBounds = { ...safe, top: safe.top + topbarHeight };
@@ -45,15 +60,6 @@ export function watchScrollFades(page) {
       if (rect.bottom >= safe.bottom - 1) pageBounds.bottom = Math.min(safe.bottom, rect.top);
     }
 
-    const nextWatched = new Set([document.body, topbar, entry, footer, ...candidates].filter(Boolean));
-    // Content can grow without changing its scroll box (expanded settings, loaded history).
-    for (const el of candidates) {
-      const child = el.firstElementChild;
-      if (child && !child.classList.contains('scroll-fade')) nextWatched.add(child);
-    }
-    for (const el of watched) if (!nextWatched.has(el)) { resize.unobserve(el); watched.delete(el); }
-    for (const el of nextWatched) if (!watched.has(el)) { resize.observe(el); watched.add(el); }
-
     // Read the scrollports before updating the fixed decorations.
     const updates = [];
     for (const el of candidates) {
@@ -62,6 +68,8 @@ export function watchScrollFades(page) {
       if (verticalOverflow <= 1 && horizontalOverflow <= 1) continue;
       const css = getComputedStyle(el);
       if (css.visibility === 'hidden') continue;
+      // Content of a closed <details> is laid out but not shown: no fade for it.
+      if (el.checkVisibility && !el.checkVisibility()) continue;
       const vertical = verticalOverflow > 1 && scrollable(css.overflowY);
       const horizontal = horizontalOverflow > 1 && scrollable(css.overflowX);
       const top = vertical && el.scrollTop > 0;
@@ -120,7 +128,11 @@ export function watchScrollFades(page) {
           group[edge] = fade;
         }
         if (fade.parentElement !== layer) layer.append(fade);
-        fade.style.cssText = `left:${x}px;top:${y}px;width:${width}px;height:${height}px;z-index:${z};--fade-surface:${surface}`;
+        const style = `left:${x}px;top:${y}px;width:${width}px;height:${height}px;z-index:${z};--fade-surface:${surface}`;
+        if (styles.get(fade) !== style) {
+          fade.style.cssText = style;
+          styles.set(fade, style);
+        }
         fade.hidden = false;
         visible.add(fade);
       }
@@ -137,7 +149,7 @@ export function watchScrollFades(page) {
 
   // Ignore our own decorations; otherwise adding a fade would schedule another scan.
   const mutations = new MutationObserver(records => {
-    if (records.some(r => !r.target.classList?.contains('scroll-fade') && (r.type !== 'childList' || [...r.addedNodes, ...r.removedNodes].some(n => n.nodeType !== 1 || !n.classList.contains('scroll-fade'))))) schedule();
+    if (records.some(r => !r.target.classList?.contains('scroll-fade') && (r.type !== 'childList' || [...r.addedNodes, ...r.removedNodes].some(n => n.nodeType !== 1 || !n.classList.contains('scroll-fade'))))) rescan();
   });
   mutations.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden', 'open'] });
   mutations.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette', 'data-kb'] });

@@ -1,7 +1,7 @@
 // Settings, saved games and lifetime stats. Everything lives in localStorage; the desktop/Android
 // wrappers pin the WebView's storage folder outside the install dir so updates never touch it.
 import { t } from './i18n.js';
-import { results, premiums, sizeOf } from './tiles.js';
+import { results, usedPremiums, sizeOf } from './tiles.js';
 import { feedback } from './letters.js';
 import { BACKUP_SECTIONS, backupPreferences, restoreBackupSections } from './backup-data.js';
 import { boardBonusPreference, boardMaterialPreference } from './board-material.js';
@@ -81,9 +81,6 @@ const defaultStats = {
   // hints used, and the games counted since hints were (0.29.0) - for "per game" - Guess, then Letters below
   hints: 0, hintGames: 0,
   hardest: null,    // { w, lang, score, guesses } - the toughest secret beaten so far
-  hardWins: 0,      // wins on a word of difficulty 70 or higher
-  wonPools: {},     // category key (or "all") -> true: the categories-won statistic
-  wonLang: {},      // language -> wins
   unique: [], gameNo: 0,
   // Letters keeps its own numbers: everything above except letters, timeMs and gameNo is the Guess
   // mode's. wonLen = word length -> wins, for the wins-by-length strip.
@@ -97,6 +94,8 @@ const defaultStats = {
 export const stats = read('wg.stats', defaultStats);
 const unique = new Set(stats.unique);
 export const saveStats = () => { stats.unique = [...unique]; write('wg.stats', stats); };
+let achievementTracking;
+export const trackAchievements = tracking => { achievementTracking = tracking; };
 
 // ── A record per game (owner, 2026-09-28: "stats saved live", every mode by language and level, help left out of
 // quality records and averages) ── made at the game's first move (a game nobody moved in does not count - not even when the
@@ -109,7 +108,7 @@ export const saveStats = () => { stats.unique = [...unique]; write('wg.stats', s
 //                 ea (when it ended), ms (active time), pr (practice; excluded from quality stats)
 //   Guess: g (guesses), ch (letters typed), h (hints), cat, fr (a friend chose the word); at the end dif (the word's
 //          difficulty) and w (the word, when won)
-//   Letters: g (tries), len, ch (typed letters), gr (green), yl (yellow)
+//   Letters: g (tries used), tries (limit), len, ch (typed letters), gr (green), yl (yellow)
 //   Connect: f (words found without a hinted letter), fh (with one), b (bonus words), h (hints), long, gn (the game's name)
 //   Tiles: device-owned settled placements and tiles, natural completion, boardSize, plus historical result fields;
 //          wc (words formed), wp (word points, without rack bonus), bw / long ({ w, score, at }), seven,
@@ -148,10 +147,12 @@ export function setupPractice(game) {
   return !!(r.undo || r.open || r.wordsVote || r.rating === true ||
     (r.hints && ['small', 'big', 'master'].some(k => r.hintMax?.[k] == null || r.hintMax[k] > 0)));
 }
+export const isPractice = game => !!(game.practice || setupPractice(game) ||
+  (game.mode === 'connect' && (game.hints || game.shown?.length)) ||
+  ((game.mode ?? 'guess') === 'guess' && game.guesses?.some(g => g.hint)));
 export function counts(game) {
   if (!game) return false;
-  if (!game.practice && (setupPractice(game) || (game.mode === 'connect' && (game.hints || game.shown?.length)) ||
-    ((game.mode ?? 'guess') === 'guess' && game.guesses?.some(g => g.hint)))) {
+  if (!game.practice && isPractice(game)) {
     game.practice = true;
     game.practiceAt = Date.now();
   }
@@ -165,20 +166,28 @@ export function markPractice(game) {
   putSave(game);
 }
 
-// a counted move: the game's record, made at the first one
-export function recordMove(game, fields) {
+function updateRecord(game, fields) {
   const fair = counts(game);
   const r = stats.rec[game.id] ??= { m: game.mode ?? 'guess', lang: game.lang, lv: game.diff ?? 'normal', at: Date.now(), end: null };
   if (fair) Object.assign(r, fields);
   else r.pr = 1;
   r.ms = game.timeMs || 0;
+}
+// A local move makes its game count and records the day it was played.
+export function recordMove(game, fields) {
+  updateRecord(game, fields);
+  achievementTracking?.move(game);
   saveStats();
 }
 // Guess: the fewest guesses a win took - a record, so without hints, a category, or a word a friend chose
 export const bestGuessWin = () => Object.values(stats.rec).filter(r => !r.pr && r.m === 'guess' && r.end === 'won' && !r.h && !r.fr && r.cat === 'all')
   .reduce((a, r) => !a || r.g < a ? r.g : a, 0);
 // anything else that changes a record (a hint, the computer's move): only once the game counts
-export function noteMove(game, fields) { if (stats.rec[game.id]) recordMove(game, fields); }
+export function noteMove(game, fields) {
+  if (!stats.rec[game.id]) return;
+  updateRecord(game, fields);
+  saveStats();
+}
 function closeRecord(game, end, fields = {}) {
   const fair = counts(game);
   const r = stats.rec[game.id];
@@ -273,11 +282,12 @@ function resultSnapshot(game) {
   const result = pick(game, [...common, ...fields[game.mode ?? 'guess']]);
   if (game.mode === 'tiles') {
     const S = game.state, rated = S.rules?.rating !== false;
-    // Preserve the final board and history, with the action log only where end ratings replay it (owner, 2026-11-26).
+    // End ratings replay the full action log. Other results only need removals and bot search counts.
     // Owner 2026-12-02: the result lists which tiles were left on each rack.
     result.state = {
       ...pick(S, ['lang', 'board', 'players', 'rules', 'scores', 'over', 'out', 'cells', 'racks', 'clock', 'hints', 'moves', 'words']),
-      ...(rated ? pick(S, ['start', 'log']) : { log: S.log.filter(a => a.type === 'resign' && a.removed) }),
+      ...(rated ? pick(S, ['start', 'log']) : { log: S.log.filter(a => a.botSearch || (a.type === 'resign' && a.removed))
+        .map(a => pick(a, ['type', 'p', 'removed', 'botSearch'])) }),
     };
     if (rated && game.evals) result.evals = game.evals.map(ev => ev && {
       ...pick(ev, ['word', 'best', 'reference']),
@@ -308,6 +318,7 @@ function keepFinished(game, status, fields = {}) {
 }
 
 export const listSaves = () => [...saves].sort((a, b) => b.updated - a.updated);
+export const achievementHistory = () => [...saves, ...finished, ...listKept()];
 
 export function backupData(sections = BACKUP_SECTIONS) {
   const { ach, col, colFrom, ...statistics } = stats;
@@ -327,6 +338,11 @@ export function restoreBackup(data, mode) {
   const restored = {
     ...defaultStats, rec: {}, ...next.stats, ach: next.achievements, col: next.collection.words, colFrom: next.collection.from,
   };
+  const checkAchievements = achievementTracking && (data.stats || data.achievements || data.games);
+  if (checkAchievements) {
+    restored.ach = JSON.parse(JSON.stringify(restored.ach));
+    achievementTracking.restore(restored, [...active, ...recent, ...kept], !!(data.stats || data.games));
+  }
   if (data.stats || data.games) {
     for (const list of [active, recent, kept]) for (const game of list) {
       restored.gameNo = Math.max(restored.gameNo, game.auto || 0);
@@ -334,7 +350,7 @@ export function restoreBackup(data, mode) {
   }
   const writes = [];
   const queue = (key, value) => writes.push({ key, prev: localStorage.getItem(key), raw: JSON.stringify(value) });
-  if (data.stats || data.achievements || data.collection || restored.gameNo !== stats.gameNo) queue('wg.stats', restored);
+  if (checkAchievements || data.stats || data.achievements || data.collection || restored.gameNo !== stats.gameNo) queue('wg.stats', restored);
   if (data.games) {
     queue('wg.saves', active);
     queue('wg.finished', recent);
@@ -358,10 +374,6 @@ export function restoreBackup(data, mode) {
     for (const key of Object.keys(stats)) if (!(key in restored)) delete stats[key];
     unique.clear();
     for (const word of restored.unique) unique.add(word);
-  }
-  if (data.achievements && stats.ach && stats.ach !== next.achievements) {
-    for (const key of Object.keys(stats.ach)) if (!(key in next.achievements)) delete stats.ach[key];
-    restored.ach = Object.assign(stats.ach, next.achievements);
   }
   if (data.collection) colSets.clear();
   Object.assign(stats, restored);
@@ -428,9 +440,10 @@ export function recordGuess(game, word, typed) {
 // Count submitted rows, including repeated letters, using the board's own colours (owner, 2026-11-20).
 export function recordLettersMove(game, word) {
   const r = stats.rec[game.id], marks = feedback(word, game.secret);
-  recordMove(game, { g: game.guesses.length, len: game.len, cat: game.cat,
+  recordMove(game, { g: game.guesses.length, tries: game.tries, len: game.len, cat: game.cat,
     ch: (r?.ch || 0) + marks.length, gr: (r?.gr || 0) + marks.filter(x => x === 'green').length,
     yl: (r?.yl || 0) + marks.filter(x => x === 'yellow').length });
+  achievementTracking?.letters(game, marks);
 }
 
 // What a win counts toward depends on how much help the player had:
@@ -446,7 +459,7 @@ export function recordEnd(game, won, difficulty = -1) {
 
 // A Letters game ends won, lost (out of tries) or given up. Only a win keeps the streak going.
 export function recordLettersEnd(game) {
-  closeRecord(game, game.status === 'won' ? 'won' : game.status === 'lost' ? 'lost' : 'gave', { g: game.guesses.length });
+  closeRecord(game, game.status === 'won' ? 'won' : game.status === 'lost' ? 'lost' : 'gave', { g: game.guesses.length, tries: game.tries });
   keepFinished(game, game.status === 'won' || game.status === 'lost' ? game.status : 'gaveup');
   deleteSave(game.id);
 }
@@ -461,6 +474,7 @@ export function recordTilesEnd(game, only, help) {
   closeRecord(game, 'done', { finished, bestGame, boardSize, ...help });
   if (game.state.over) keepFinished(game, 'over');
   deleteSave(game.id);
+  return { finished, boardSize };
 }
 // a Tiles game's record: its numbers for this device's people (tiles.js results)
 export const tilesRecord = (state, only) => { const r = results(state, only); return { ...r, lv: r.level, boardSize: sizeOf(state.board) }; };
@@ -484,13 +498,7 @@ export function tilesProgress(game, only = -1) {
       if (!quality.bw || word.score > quality.bw.score) quality.bw = word;
       if (!quality.long || [...word.w].length > [...quality.long.w].length) quality.long = word;
     }
-    const n = sizeOf(state.board), prem = premiums(state.board);
-    const used = new Set((m.placed ?? []).map(t => t.r * n + t.c));
-    if (state.rules?.premiums === 'always') for (const w of m.words ?? []) {
-      if (w.r == null || w.c == null) continue;
-      [...w.w].forEach((_, k) => used.add((w.r + (w.across ? 0 : k)) * n + w.c + (w.across ? k : 0)));
-    }
-    for (const k of used) if (prem[k] in quality.bx) quality.bx[prem[k]]++;
+    for (const k of usedPremiums(state, m)) if (k in quality.bx) quality.bx[k]++;
   }
   return { ...tilesRecord(state, only), moves: (r?.moves || 0) + mine.length,
     tiles: (r?.tiles || 0) + mine.reduce((n, m) => n + (m.placed?.length ?? 0), 0), ...quality };
@@ -539,6 +547,7 @@ export function playClock(screen, game, canPlay = () => true, idleMs = IDLE_MS) 
     stats.timeMs += 1000;
     const r = stats.rec[game.id];
     if (r) r.ms = game.timeMs;
+    achievementTracking?.clock(game);
     if (++ticks % 10 === 0) persist();
   }, 1000);
   window.addEventListener('pagehide', persist);

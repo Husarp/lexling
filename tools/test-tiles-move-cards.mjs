@@ -18,9 +18,12 @@ const requests = [];
 globalThis.fetch = async path => {
   if (/^https:\/\/(en|pl)\.wiktionary\.org\//.test(path)) return new Promise(resolve => requests.push(resolve));
   if (path === 'data/index.json') return { json: async () => ({ counts: { pl: 1, en: 1 }, dims: 1 }) };
-  if (path.endsWith('/vocab.json')) return { json: async () => ({ words: [], hard: { idx: [], score: [] }, secret: [] }) };
+  if (path.endsWith('/vocab.json')) return { json: async () => ({
+    words: ['apple', 'quiz', 'cat'], hard: { idx: [], score: [] }, secret: [],
+  }) };
   if (path.endsWith('/pool.json')) return { json: async () => ({ drop: [] }) };
-  if (path.endsWith('/ac.bin')) return { arrayBuffer: async () => new ArrayBuffer(0) };
+  if (path.endsWith('/ac.txt')) return { text: async () => 'apple\ncat\nquiz' };
+  if (path.endsWith('/ac.bin')) return { arrayBuffer: async () => new Uint32Array([0, 2, 1]).buffer };
   if (path.endsWith('.txt')) return { text: async () => '' };
   assert.match(path, /^data\/(en|pl)\/tiles\.bin$/);
   const bytes = await readFile(new URL('../app/' + path, import.meta.url));
@@ -32,7 +35,8 @@ const { settingsScreen } = await import('../app/js/screens.js');
 const { ACCENTS, applyAccent, playerIcon } = await import('../app/js/ui.js');
 const { settings, newGame: save, getSave, recordTilesEnd } = await import('../app/js/store.js');
 const { apply, checkWord, loadTileWords, newGame, pass } = await import('../app/js/tiles.js');
-const { setLang } = await import('../app/js/i18n.js');
+const { findMoves } = await import('../app/js/tiles-moves.js');
+const { setLang, t, num, plural } = await import('../app/js/i18n.js');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 let cleanup, count = 0;
 const check = (actual, expected, name) => { assert.deepEqual(actual, expected, name); count++; };
@@ -309,7 +313,7 @@ try {
   const botMove = apply(botStart, oldAction, () => true);
   await start(botMove);
   root.querySelector('.mc.them .bot-level-icon').click();
-  check([[...dialogs()[0].querySelectorAll('.tl-calc-face')].map(l => l.textContent).join(''),
+  check([[...dialogs()[0].querySelectorAll('.tl-calc-face > span')].map(l => l.textContent).join(''),
     dialogs()[0].querySelector('.tl-calc-total strong').textContent], ['XY', '24 pts'], 'the computer avatar opens the played tile breakdown');
   dialogs()[0].querySelector('.gs-close').click();
   const challengeStart = newGame({ lang: 'en', players: [{}, {}], first: 0, seed: 1,
@@ -328,17 +332,22 @@ try {
   const replayState = apply({ ...state, racks: [[...'catsren'], state.racks[1]] },
     { type: 'place', placed: [{ r: 7, c: 7, ch: 'a' }, { r: 7, c: 8, ch: 't' }] }, () => true);
   const interval = globalThis.setInterval, timeout = globalThis.setTimeout, now = Date.now;
-  let clock;
+  let clock, searchBot, landBot, botGame, candidateCount;
   try {
-    globalThis.setTimeout = (fn, delay, ...args) => delay === 60 ? undefined : timeout(fn, delay, ...args);
+    globalThis.setTimeout = (fn, delay, ...args) => {
+      if (delay === 60) { searchBot = fn; return; }
+      if (delay === 0 && searchBot) { landBot = fn; return; }
+      return timeout(fn, delay, ...args);
+    };
     globalThis.setInterval = (fn, delay, ...args) => {
       if (delay === 1000) clock ??= fn;
       return interval(fn, delay, ...args);
     };
     const begun = now();
     Date.now = () => begun;
-    await start(newGame({ lang: 'en', players: [{ name: 'Ola' }, { name: 'Ada' }, { name: 'Bot', cpu: 'medium' }],
-      first: 2, seed: 1, rules: { open: true, rating: false } }));
+    const botState = newGame({ lang: 'en', players: [{ name: 'Ola' }, { name: 'Ada' }, { name: 'Bot', cpu: 'medium' }],
+      first: 2, seed: 1, rules: { open: true, rating: false } });
+    const botId = await start(botState);
     const botTimer = root.querySelector('.mc-thinking [role=timer]');
     const thinkingStatus = root.querySelector('.mc-thinking .mc-thinking-status');
     check([...thinkingStatus.children].map(el => el.className), ['msg', 'tl-dots', 'tl-thinking-time'],
@@ -348,6 +357,12 @@ try {
     clock();
     check([root.querySelector('.mc-thinking [role=timer]') === botTimer, botTimer.textContent], [true, '1:01'],
       'the computer timer uses elapsed turn time and updates in place');
+    candidateCount = findMoves(botState, await loadTileWords('en')).length;
+    searchBot();
+    globalThis.setTimeout = timeout;
+    landBot();
+    botGame = getSave(botId).state;
+    check(botGame.log.at(-1).botSearch, { p: 2, count: candidateCount }, 'the bot action stores its actual search size');
   } finally {
     globalThis.setInterval = interval;
     globalThis.setTimeout = timeout;
@@ -364,7 +379,7 @@ try {
   cleanup = await tilesGameScreen(root, done.id, true);
   check(variants(root.querySelectorAll('.tl-fs .player-star')), ['pc0', 'pc1'], 'the two-player result uses the same seat colours');
   root.querySelector('.tl-summary-words').click();
-  check([[...dialogs()[0].querySelectorAll('.tl-calc-face')].map(l => l.textContent).join(''),
+  check([[...dialogs()[0].querySelectorAll('.tl-calc-face > span')].map(l => l.textContent).join(''),
     dialogs()[0].querySelector('.tl-calc-total strong').textContent], ['AT', '4 pts'], 'the result history opens reconstructed tile points');
   dialogs()[0].querySelector('.gs-close').click();
   const step = key => root.querySelector(`[data-step=${key}]`).click();
@@ -377,6 +392,81 @@ try {
   reduced = true;
   step('next');
   check([replayTiles(), animations.length], [2, 2], 'reduced motion paints the same move without animations');
+  const archive = async state => {
+    cleanup();
+    const game = save({ mode: 'tiles', lang: 'en', state });
+    recordTilesEnd(game);
+    location.hash = '#/result/' + game.id;
+    cleanup = await tilesGameScreen(root, game.id, true);
+  };
+  const timeRows = () => [...root.querySelectorAll('.tl-time-rows li')].map(li =>
+    [li.querySelector('.tl-end-player').textContent.trim(), li.querySelector('div').textContent]);
+  const mixed = { ...apply(botGame, { type: 'end' }), clock: [9000, 0, 0] };
+  await archive(mixed);
+  check(timeRows(), [['Ola', '9 s'], ['Ada', '0 s'],
+    ['Bot', t('tiles.end.considered', { n: num(candidateCount), moves: plural(candidateCount, 'tiles.end.candidateMoves') })]],
+  'an unrated archive keeps human time and displays the saved bot search');
+  await archive({ ...mixed, log: [] });
+  check(timeRows(), [['Ola', '9 s'], ['Ada', '0 s']], 'an old result omits the bot time row');
+
+  setLang('pl');
+  const outcome = newGame({ lang: 'en', players: [{ name: 'Ola' }, { name: 'Bot', cpu: 'medium' }],
+    first: 0, seed: 1, rules: { rating: false, premiums: 'always' } });
+  const over = apply(outcome, { type: 'end' });
+  const scored = apply({ ...outcome, scores: [309, 321] }, { type: 'resign', p: 0 });
+  await start(scored);
+  const result = root.querySelector('.tl-result');
+  check([result.querySelector('h2').textContent, ...[...result.querySelectorAll('.tl-fs b')].map(el => el.textContent),
+    result.querySelector('.tl-fs .lose b').textContent, result.querySelector('.tl-fs .lv').textContent],
+  ['Wynik końcowy', '309', '321', '309', 'Średni'], 'the score card keeps seat order, winner emphasis and bot level');
+  const resultActions = [...result.querySelectorAll('.result-actions .btn')];
+  check(resultActions.map(el => el.textContent.trim()), ['Menu', 'Nowa gra →', 'Zapisz grę'],
+    'menu, new game and save share the result action row in that order');
+  check(resultActions.slice(0, 2).map(el => el.getAttribute('href')), ['#/', '#/new/tiles'], 'result actions link to the menu and Tiles setup');
+  resultActions[2].click();
+  check([resultActions[2].getAttribute('aria-pressed'), resultActions[2].textContent.trim()], ['true', 'Zapisano'],
+    'the result action saves the game');
+  const botStarts = newGame({ lang: 'en', players: [{}, { cpu: 'medium' }], first: 1, seed: 1, rules: { rating: false } });
+  await start(botStarts, { toasted: false, firstSet: true });
+  const starter = root.querySelector('.tl-starter[role=status]');
+  check([starter.querySelector('.eyebrow').textContent, starter.querySelector('strong').textContent,
+    !!starter.querySelector('.bot-level-icon')], ['Zaczyna', 'Komputer', true], 'the board card identifies the starting bot');
+  starter.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+  check(root.querySelector('.tl-starter'), null, 'the starter card dismisses on a tap');
+  const moves = [
+    { ...wordMove('play', 0, 'quiz'), score: 44, placed: [{ r: 7, c: 7 }], words: [{ w: 'quiz', score: 44, r: 7, c: 7, across: true }] },
+    { ...wordMove('play', 1, 'longword'), score: 12, placed: [{ r: 0, c: 0 }], words: [{ w: 'longword', score: 12, r: 6, c: 7, across: false }] },
+    { ...wordMove('vetoed', 0, 'vetoed'), placed: [{ r: 0, c: 0 }] },
+  ];
+  await archive({ ...over, moves,
+    log: [{ type: 'pass', botSearch: { p: 1, count: 1000 } }, { type: 'pass', botSearch: { p: 1, count: 240 } }] });
+  check(timeRows().at(-1), ['Bot', 'Rozważył 1\u00a0240 ruchów'], 'the Polish result totals and formats candidate counts per bot');
+  const highlights = () => [...root.querySelectorAll('.tl-highlights dl>div')].map(card => [
+    [...card.querySelectorAll('dt span')].map(el => el.textContent),
+    card.querySelector('.mt-row').getAttribute('aria-label'),
+    card.querySelector('.tl-end-player').textContent.trim(),
+    card.querySelector('.tl-highlight-meta strong').textContent,
+  ]);
+  const longest = [['Najdłuższe słowo', '8 liter'], 'LONGWORD', 'Bot', '12 pkt'];
+  const best = [['Najwyżej punktowane słowo'], 'QUIZ', 'Ola', '44 pkt'];
+  check(highlights(), [longest, best], 'two distinct plays get two cards with player and word points');
+  const extras = [wordMove('play', 0, 'apple'), wordMove('play', 1, 'cat'),
+    wordMove('play', 1, 'quiz'), { ...wordMove('play', 0, 'unranked'), words: [{ w: 'unranked', score: 2 }] }];
+  await archive({ ...over, moves: [...moves, ...extras] });
+  await settle();
+  check(highlights(), [longest, [['Najrzadsze słowo'], 'CAT', 'Bot', '5 pkt'], best],
+    'three cards use dictionary order for rarity, skip vetoes and unranked words for rarity, and keep the higher-scoring occurrence');
+  await archive({ ...over, moves: [moves[0], extras[2]] });
+  check(highlights(), [[['Najdłuższe słowo', '4 litery'], 'QUIZ', 'Ola', '44 pkt']], 'one distinct word gets one card');
+  await archive({ ...over, moves });
+  const bonusRows = () => [...root.querySelectorAll('.tl-bonus-rows li')].map(li => [li.querySelector('.tl-end-player').textContent.trim(),
+    ...[...li.querySelectorAll('li > div > span')].map(span => span.textContent)]);
+  check(bonusRows(),
+  [['Ola', '2× słowo 1', '3× słowo 0'], ['Bot', '2× słowo 1', '3× słowo 1']],
+  'per-player word bonuses include reused squares, count a square once per move and skip vetoes');
+  await archive({ ...over, moves, rules: { ...over.rules, premiums: 'once' } });
+  check(bonusRows(), [['Ola', '2× słowo 1', '3× słowo 0'], ['Bot', '2× słowo 0', '3× słowo 1']],
+    'standard premiums only count squares covered by a new tile');
   cleanup();
   cleanup = null;
   const star = () => document.documentElement.style.getPropertyValue('--player-star');

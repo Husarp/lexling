@@ -283,8 +283,8 @@ for(const lang of ['en','pl']) {
  setLang(lang);
  check(lang+' practice badge',practiceBadge(timed).includes(t('practice')),true);
  check(lang+' clean badge',practiceBadge(cleanGame()),'');
- check(lang+' exact hint warning',t('help.firstHint'),lang==='en'?'Using a hint turns this game into practice: games and time count, but word and score statistics and achievements do not.':'Podpowiedź zmienia tę grę w trening: gry i czas się liczą, ale statystyki słów i punktów oraz osiągnięcia nie.');
- check(lang+' exact setup warning',t('help.setupPractice'),lang==='en'?'With help on, this game is practice: games and time count, but word and score statistics and achievements do not.':'Z pomocą ta gra jest treningiem: gry i czas się liczą, ale statystyki słów i punktów oraz osiągnięcia nie.');
+ check(lang+' exact hint warning',t('help.firstHint'),lang==='en'?'Using a hint turns this game into practice: games and time count, but word and score statistics and game-specific achievements do not.':'Podpowiedź zmienia tę grę w trening: gry i czas się liczą, ale statystyki słów i punktów oraz osiągnięcia danej gry nie.');
+ check(lang+' exact setup warning',t('help.setupPractice'),lang==='en'?'With help on, this game is practice: games and time count, but word and score statistics and game-specific achievements do not.':'Z pomocą ta gra jest treningiem: gry i czas się liczą, ale statystyki słów i punktów oraz osiągnięcia danej gry nie.');
  statsScreen(screen,null,()=>{});
  for(const tab of ['general','guess','letters','connect','tiles']) {
   handlers[tab]();statsScreen(screen,null,()=>{});
@@ -316,8 +316,9 @@ for(const lang of ['en','pl']) {
 const { rec: previousRecords, timeMs: previousTime } = stats;
 stats.rec = {
   plGuess: { m: 'guess', lang: 'pl', end: 'won', ms: 10000 },
-  plTiles: { m: 'tiles', lang: 'pl', end: 'done', finished: 1, ms: 40000 },
-  enTiles: { m: 'tiles', lang: 'en', end: 'done', finished: 1, ms: 72000 },
+  plTiles: { m: 'tiles', lang: 'pl', end: 'done', finished: 1, ms: 40000, boardSize: 15, bestGame: 321 },
+  enTiles: { m: 'tiles', lang: 'en', end: 'done', finished: 1, ms: 72000, bestGame: 987,
+    bw: { w: 'quiz', score: 44 }, long: { w: 'longword', score: 12 } },
 };
 stats.timeMs = 180000;
 const refreshStats = () => statsScreen(screen, null, refreshStats);
@@ -332,6 +333,16 @@ check('Polish filters games and time across modes',metrics(),['2','2','50 s','25
 check('Polish filters each mode row',modeCounts(),[['guess',1],['letters',0],['connect',0],['tiles',1]]);
 handlers.tiles();
 check('the Tiles tab keeps its own language selection',screen.innerHTML.includes('data-f-lang="all" class="on"'),true);
+for (const [lang, unit] of [['en', 'pts'], ['pl', 'pkt']]) {
+ setLang(lang);
+ refreshStats();
+ check(lang+' Tiles word records show their individual points',
+  [...screen.innerHTML.matchAll(/<span class="num">(quiz|longword)<\/span><small class="sub">([^<]+)<\/small>/g)].map(([, w, score])=>[w, score]),
+  [['quiz', '44 '+unit], ['longword', '12 '+unit]]);
+ check(lang+' Tiles only shows best scores with known board sizes',
+  [metrics().includes('321'), metrics().includes('987')], [true, false]);
+}
+setLang('en');
 handlers.general();
 check('all games remembers the language on return',screen.innerHTML.includes('data-f-lang="pl" class="on"'),true);
 handlers.en();

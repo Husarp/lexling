@@ -1,6 +1,19 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
 // Owner 2026-12-03: the last three updates (0.80, 0.79, 0.78) with every fix between them, each as its own entry.
 export const whatsnew = [
+  { version: '0.81.0', date: '2026-12-06', en: [
+    '13 new achievements and a new General tab; clearer achievement names.',
+    'Tiles: a new end-of-game screen with three highlights and bonus stats.',
+    'Tiles: who starts is shown on the board; quiet sounds as points add up.',
+    'Game setup: Start is now below the rules.',
+    'Smoother app and small fixes.',
+  ], pl: [
+    '13 nowych osiągnięć i nowa zakładka Ogólne; jaśniejsze nazwy osiągnięć.',
+    'Kafelki: nowy ekran końca gry z trzema najciekawszymi momentami i statystyką premii.',
+    'Kafelki: kto zaczyna widać na planszy; ciche dźwięki przy liczeniu punktów.',
+    'Ustawienia gry: Start jest teraz pod zasadami.',
+    'Płynniejsza aplikacja i drobne poprawki.',
+  ] },
   { version: '0.80.8', date: '2026-12-05', en: [
     'Game setup: categories (Meaning, Letters, Tiles board) show only the chosen one - tap it to open the list right under it, nothing else on the screen moves.',
     'Letters setup: a new Phone keyboard switch.',
@@ -84,19 +97,6 @@ export const whatsnew = [
     'Gry na kilku telefonach: dołączanie kodem działa, każdy gracz ma swój kolor, reakcje pokazują, kto je wysłał, a czas namysłu tyka.',
     'Stuknij położoną płytkę, by ją cofnąć, komputer czeka na Twoje punkty, animacja tasowania i większe karty graczy.',
     'Imię ustawiasz raz, statystyki według języka, czytelniejsze ustawienia aktualizacji, nowe okno znaczenia i wiele poprawek.',
-  ] },
-  { version: '0.78.0', date: '2026-12-01', en: [
-    'Tiles: a Big 21 × 21 board with 200 tiles and games for up to 10 players.',
-    'New game screens redesigned: illustrated sections, a board window, add players in one tap, and the room code, QR and Start for games on several phones.',
-    'Join a game by scanning its QR code, and back up or restore your game data in Settings.',
-    'Score animation: +50 flies into its word, each word gets a framed ribbon, and the board always fills the screen width.',
-    'Clearer update settings, new back arrow, a "look it up" button for words without a meaning, and many fixes.',
-  ], pl: [
-    'Kafelki: Duża plansza 21 × 21 z 200 płytkami i gry nawet dla 10 graczy.',
-    'Nowe ekrany Nowej gry: ilustrowane sekcje, okno wyboru planszy, dodawanie graczy jednym dotknięciem oraz kod, QR i Start w grach na kilku telefonach.',
-    'Dołącz do gry, skanując jej kod QR, i zrób kopię zapasową danych gry w Ustawieniach.',
-    'Animacja punktów: +50 leci do swojego słowa, każde słowo ma wstążkę z ramką, a plansza zawsze wypełnia szerokość ekranu.',
-    'Czytelniejsze ustawienia aktualizacji, nowa strzałka wstecz, przycisk „Sprawdź, co to znaczy” dla słów bez znaczenia i wiele poprawek.',
   ] },
 ];
 

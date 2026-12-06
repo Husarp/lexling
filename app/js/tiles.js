@@ -679,6 +679,17 @@ export function unseen(state, p = state.turn) {
 }
 
 // ── Statistics ───────────────────────────────────────────────────────────────────────────────────
+// One use per square per move, even if the square contributes to two words.
+export function usedPremiums(state, move) {
+  const n = sizeOf(state.board), prem = premiums(state.board);
+  const used = new Set((move.placed ?? []).map(t => t.r * n + t.c));
+  if (state.rules?.premiums === 'always') for (const w of move.words ?? []) {
+    if (w.r == null || w.c == null) continue;
+    [...w.w].forEach((_, k) => used.add((w.r + (w.across ? 0 : k)) * n + w.c + (w.across ? k : 0)));
+  }
+  return [...used].map(i => prem[i]);
+}
+
 // Match highlights and running totals from the settled history (owner, 2026-11-26).
 export function matchSummary(state) {
   let best = null, longest = null;

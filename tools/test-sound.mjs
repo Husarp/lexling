@@ -46,6 +46,9 @@ settings.sound = true;
 for (const [event, wave, notes, length, step, peak, partials] of [
   ['tap', 'triangle', [520], .06, .09, .06, []],
   ['tile', 'triangle', [360], .035, .072, .052, []],
+  ['scorePoint', 'sine', [585], .04, .04, .018, []],
+  ['scoreFly', 'sine', [494, 659], .055, .04, .018, []],
+  ['scoreCount', 'sine', [659, 784, 880], .05, .04, .018, []],
   ['turn', 'sine', [659, 988], .23, .11, .085, [[4, .42, .35], [6.3, .15, .48]]],
   ['move', 'sine', [587, 494], .23, .11, .085, [[4, .42, .35], [6.3, .15, .48]]],
   ['accepted', 'sine', [523, 659, 784], .23, .11, .085, [[4, .42, .35], [6.3, .15, .48]]],
@@ -109,6 +112,7 @@ window.Capacitor = {
   Plugins: { GameVibration: { vibrate: async ({ pattern }) => native.push(pattern) } },
 };
 playCue('loss');
+for (const cue of ['scorePoint', 'scoreFly', 'scoreCount']) playCue(cue);
 assert.deepEqual(native, [[60]]);
 assert.deepEqual(haptics, []);
 assert.equal(oscillators.length, 0);
