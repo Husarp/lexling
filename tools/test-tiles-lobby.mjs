@@ -16,7 +16,8 @@ globalThis.fetch = async path => new Response(readFileSync(new URL('../app/' + p
 
 const { tilesNewScreen, tilesOnlineScreen } = await import('../app/js/screens.js');
 const { tilesGameScreen } = await import('../app/js/tiles-game.js');
-const { createGuest, PROTOCOL, seatOrder } = await import('../app/js/session.js');
+const { VERSION } = await import('../app/js/version.js');
+const { createGuest, PROTOCOL, MIN_VERSION, seatOrder } = await import('../app/js/session.js');
 const { joinPayload, joinQrSvg } = await import('../app/js/qr-join.js');
 const { settings, listSaves } = await import('../app/js/store.js');
 const { setLang, t } = await import('../app/js/i18n.js');
@@ -107,7 +108,7 @@ document.querySelector('.qr-fullscreen .gs-close').click();
 
 connect('older');
 send('older', { t: 'hello', v: PROTOCOL, big: true });
-check(messages.at(-1), { id: 'older', t: 'version' }, 'the update refusal is kept for older guests');
+check(messages.at(-1), { id: 'older', t: 'version', app: VERSION, min: MIN_VERSION }, 'the lobby refusal includes version details for guests that understand them');
 const ola = addGuest('one', 'Ola', undefined, undefined, { iconShape: 'mug', iconColor: 'red' });
 check([ola.room.players.length, ola.room.you, ola.game], [2, 1, undefined], 'a join before Start receives only setup');
 const appearance = ({ iconShape, iconColor }) => [iconShape, iconColor];

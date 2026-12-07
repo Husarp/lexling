@@ -20,7 +20,6 @@ TIERED.push(
   { id: 'general.time', th: [1, 5, 15, 50, 200] },
   { id: 'general.days', th: [3, 10, 30, 100, 365] },
   { id: 'letters.green', game: 'letters', th: [25, 75, 200, 500, 1000] },
-  { id: 'connect.bonusBoard', game: 'connect', th: [3, 6, 10, 15, 20] },
   { id: 'tiles.bestMove', game: 'tiles', th: [50, 60, 70, 85, 100] },
   { id: 'tiles.multiplayerWins', game: 'tiles', th: [1, 10, 25, 50] },
 );
@@ -37,6 +36,9 @@ for (const game of ['letters', 'connect']) {
   }[game];
   CHALLENGES.push(...ids.map(id => ({ id: `${game}.${id}`, game })));
 }
+
+const dotTabs = new Map([...TIERED, ...CHALLENGES].map(d => [d.id, d.game ?? 'all']));
+const currentDotTab = tab => tab === 'general' ? 'all' : tab;
 
 export const gotAt = key => stats.ach.got[key] ?? null;
 const tierKeys = (def, value) => def.th.flatMap((th, i) => value >= th ? [`${def.id}#${i}`] : []);
@@ -85,7 +87,6 @@ function backfillE7(saved, history, at) {
       if (r.end === 'won') award(lettersWinAwards(r.g, r.tries));
       if (Number.isFinite(r.gr)) greens.set(id, r.gr);
     }
-    if (r.m === 'connect' && Number.isFinite(r.b)) keepBest(a, 'connect.bonusBoard', r.b);
     if (r.m === 'tiles') {
       if (Number.isFinite(r.ownBest?.score)) keepBest(a, 'tiles.bestMove', r.ownBest.score);
       if (r.finished) award(tilesSizeAwards(a, r.boardSize));
@@ -119,7 +120,6 @@ function backfillE7(saved, history, at) {
       }
       greens.set(game.id, Math.max(greens.get(game.id) ?? 0, total));
     }
-    if (mode === 'connect' && game.bonus) keepBest(a, 'connect.bonusBoard', game.bonus.length);
     if (mode === 'tiles' && S && Object.hasOwn(BOARDS, S.board)) {
       if (['out', 'passes'].includes(S.over?.reason) && moves.some(m => local(m) && !outOf(S)[m.p])) {
         award(tilesSizeAwards(a, sizeOf(S.board)));
@@ -134,10 +134,17 @@ function backfillE7(saved, history, at) {
   keepBest(a, 'letters.green', [...greens.values()].reduce((sum, n) => sum + n, 0));
 }
 
-// Keep original keys and dates, including unknown/retired awards. Migration only adds data.
+// Preserve historical award keys and dates, including retired awards.
 export function migrateAchievements(saved, history = [], rescan = false) {
   const a = saved.ach ??= { since: Date.now(), n: {}, got: {} };
   a.n ??= {}; a.got ??= {};
+  const dots = a.dots;
+  if (dots?.ids?.some(id => !dotTabs.has(id))) {
+    dots.ids = dots.ids.filter(id => dotTabs.has(id));
+    const pendingTabs = new Set(dots.ids.map(id => dotTabs.get(id)));
+    dots.tabs = dots.tabs.filter(tab => pendingTabs.has(currentDotTab(tab)));
+    if (!dots.ids.length) dots.menu = false;
+  }
   if (a.fair !== 1) {
     for (const [old, id] of [['guess.won', 'guess.finished'], ['letters.won', 'letters.finished']]) {
       keepBest(a, id, a.n[old] ?? 0);
@@ -225,9 +232,8 @@ function unlock(keys, game) {
 }
 
 // New-achievement dots (owner 2026-12-06): the menu entry keeps its dot until the Achievements screen opens,
-// a game tab until it is opened, an achievement until it is tapped.
-const dotTab = id => [...TIERED, ...CHALLENGES].find(d => d.id === id)?.game ?? 'all';
-const currentDotTab = tab => tab === 'general' ? 'all' : tab;
+// a game tab until it is opened, an achievement until it is tapped. Viewing a notice
+// can also clear the tab and menu dots when no unread achievements remain for them.
 export function achievementDots() {
   const dots = stats.ach.dots ?? { menu: false, tabs: [], ids: [] };
   return { ...dots, tabs: [...new Set(dots.tabs.map(currentDotTab))] };
@@ -237,16 +243,26 @@ function markDots(keys) {
   dots.menu = true;
   for (const id of keys.map(key => key.split('#')[0])) {
     if (!dots.ids.includes(id)) dots.ids.push(id);
-    if (!dots.tabs.includes(dotTab(id))) dots.tabs.push(dotTab(id));
+    const tab = dotTabs.get(id);
+    if (!dots.tabs.includes(tab)) dots.tabs.push(tab);
   }
 }
-export function clearAchievementDot(kind, value) {
+export function clearAchievementDot(kind, value, clearParents = false) {
   const dots = stats.ach.dots;
   if (!dots) return;
   const before = JSON.stringify(dots);
   if (kind === 'menu') dots.menu = false;
   else if (kind === 'tabs') dots.tabs = dots.tabs.filter(tab => currentDotTab(tab) !== value);
-  else dots[kind] = dots[kind].filter(v => v !== value);
+  else if (dots.ids.includes(value)) {
+    dots.ids = dots.ids.filter(id => id !== value);
+    if (clearParents) {
+      const tab = dotTabs.get(value);
+      if (!dots.ids.some(id => dotTabs.get(id) === tab)) {
+        dots.tabs = dots.tabs.filter(pending => currentDotTab(pending) !== tab);
+      }
+      if (!dots.ids.length) dots.menu = false;
+    }
+  }
   if (JSON.stringify(dots) !== before) saveStats();
 }
 
@@ -301,7 +317,6 @@ export function recordAchievementEnd(game, mode) {
 }
 export function recordConnectBonus(game) {
   bump('connect.bonus', 1, game);
-  recordAchievementBest('connect.bonusBoard', game?.bonus?.length, game);
 }
 
 export function recordTilesBoardSize(game, size) {

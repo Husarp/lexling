@@ -390,8 +390,9 @@ for (const lang of ['en', 'pl']) {
     assert.deepEqual(times(), ['57 s', '57 s']);
   }
   assert.deepEqual([...root.querySelectorAll('.scell.word dd')].map(node => [
-    node.querySelector('.num').textContent, node.querySelector('.sub')?.textContent ?? null,
-  ]), [['test', `28 ${t('tiles.hist.pts')}`], ['testing', null]]);
+    [...node.querySelectorAll('.tl-calc-face span')].map(tile => tile.textContent).join(''),
+    node.querySelector('.sub')?.textContent ?? null,
+  ]), [['TEST', `28 ${t('tiles.hist.pts')}`], ['TESTING', null]]);
 }
 
 // Star from Recent and from a result, then reopen every mode after the reserve fills.

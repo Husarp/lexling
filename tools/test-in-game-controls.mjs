@@ -20,7 +20,7 @@ window.HTMLElement.prototype.setPointerCapture = () => {};
 window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event('close')); };
 
-const { newGame, putSave, getSave, settings } = await import('../app/js/store.js');
+const { newGame, putSave, getSave, recordConnectEnd, settings } = await import('../app/js/store.js');
 const { load, rankAll, pct } = await import('../app/js/engine.js');
 const { plural, setLang, t } = await import('../app/js/i18n.js');
 const { gameScreen } = await import('../app/js/game.js');
@@ -28,7 +28,7 @@ const { lettersGameScreen } = await import('../app/js/letters-game.js');
 const { connectGameScreen } = await import('../app/js/connect-game.js');
 const { tilesGameScreen } = await import('../app/js/tiles-game.js');
 const { newGame: newTiles, apply: tilesApply, resign } = await import('../app/js/tiles.js');
-const { newGameScreen, lettersNewScreen, settingsScreen, whatsnewScreen } = await import('../app/js/screens.js');
+const { games, newGameScreen, lettersNewScreen, settingsScreen, whatsnewScreen } = await import('../app/js/screens.js');
 settings.sound = false;
 setLang('en');
 
@@ -62,7 +62,11 @@ headerBack('#/games/guess', 'Back');
 setLang('pl');
 whatsnewScreen(root);
 headerBack('#/settings', 'Wróć');
-assert.equal(root.querySelector('.wn-feature .wn-fixes-title').textContent.split(' (')[0], 'Wydania');
+{ // The releases title appears only for an update with fixes (owner, 2026-12-07).
+  const title = root.querySelector('.wn-feature .wn-fixes-title');
+  if (title) assert.equal(title.textContent.split(' (')[0], 'Wydania');
+  else assert.ok(root.querySelector('.wn-feature .wn-single .wn-changes'));
+}
 setLang('en');
 whatsnewScreen(root);
 headerBack('#/settings', 'Back');
@@ -76,6 +80,11 @@ headerBack('#/settings', 'Back');
   for (const [index, panel] of panels.entries()) {
     const releases = whatsnew.filter(r => updateLabel(r.version) === labels[index]).reverse();
     const entries = [...panel.querySelectorAll('.wn-timeline .wn-fix')];
+    if (releases.length === 1) { // a single release shows its changes without the timeline
+      assert.equal(entries.length, 0);
+      assert.deepEqual([...panel.querySelectorAll('.wn-single .wn-changes li')].map(li => li.textContent), changesFor(releases[0], 'en'));
+      continue;
+    }
     assert.deepEqual(entries.map(entry => entry.querySelector('.wn-fix-version').textContent), releases.map(r => r.version));
     for (const [i, entry] of entries.entries()) {
       assert.equal(entry.open, index === 0 && i === entries.length - 1);
@@ -84,13 +93,68 @@ headerBack('#/settings', 'Back');
   }
 }
 
+function openGameOptions() {
+  const button = $('.status-actions .game-options-button');
+  assert.equal(button.getAttribute('aria-label'), t('tiles.options'));
+  assert.equal(button.querySelector('svg path').getAttribute('d'), 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01');
+  button.click();
+  const dialog = $('dialog.game-options[open]');
+  assert.ok(dialog);
+  return dialog;
+}
+
+function sharedOptions(mode) {
+  const dialog = openGameOptions();
+  const tabs = [...dialog.querySelectorAll('[role=tab]')];
+  assert.deepEqual(tabs.map(tab => tab.dataset.tab), ['look', 'sound']);
+  assert.deepEqual([...new Set([...dialog.querySelectorAll('#op-look [data-key]')].map(button => button.dataset.key))],
+    mode === 'letters' ? ['buttonSize', 'theme', 'phoneKb', 'lettersContrast'] : ['buttonSize', 'theme']);
+  const size = settings.buttonSize;
+  dialog.querySelector('[data-key=buttonSize][data-v="150"]').click();
+  assert.equal(document.documentElement.style.getPropertyValue('--button-scale'), '1.5');
+  assert.equal(JSON.parse(localStorage.getItem('wg.settings')).buttonSize, '150');
+  dialog.querySelector(`[data-key=buttonSize][data-v="${size}"]`).click();
+
+  tabs[0].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  assert.equal(document.activeElement, tabs[1]);
+  assert.equal(tabs[1].getAttribute('aria-selected'), 'true');
+  assert.ok(dialog.querySelector('#op-look').hidden);
+  assert.ok(!dialog.querySelector('#op-sound').hidden);
+  const sliders = [...dialog.querySelectorAll('[data-sound-volume]')];
+  assert.equal(sliders.length, 6);
+  assert.ok(sliders.every(slider => slider.disabled));
+  dialog.querySelector('[data-toggle=sound]').click();
+  assert.ok(sliders.every(slider => !slider.disabled));
+  const [master] = sliders;
+  const volume = master.value;
+  for (const value of ['45', volume]) {
+    master.value = value;
+    master.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert.equal(JSON.parse(localStorage.getItem('wg.settings')).volume, +value);
+  }
+  const vibration = dialog.querySelector('[data-toggle=vibration]');
+  const wasOn = settings.vibration;
+  vibration.click();
+  assert.equal(vibration.getAttribute('aria-checked'), String(!wasOn));
+  assert.equal(JSON.parse(localStorage.getItem('wg.settings')).vibration, !wasOn);
+  vibration.click();
+  dialog.querySelector('[data-toggle=sound]').click();
+
+  dialog.querySelector('.gs-close').click();
+  const reopened = openGameOptions();
+  assert.equal(reopened.querySelector('[aria-selected=true]').dataset.tab, 'sound');
+  reopened.querySelector('[data-tab=look]').click();
+  reopened.querySelector('.gs-close').click();
+}
+
 function guide(mode, board) {
   assert.equal($('.topbar'), null);
   const before = $(board), hash = location.hash;
   assert.equal($('.status-actions .save-exit').getAttribute('href'), '#/games/' + mode);
   assert.equal($('.status-actions .op-quit'), null);
-  $('.gs-open').click();
-  assert.equal($('dialog .gs-head').nextElementSibling, $('dialog .gs-row'));
+  sharedOptions(mode);
+  openGameOptions();
+  assert.equal($('dialog .gs-head').nextElementSibling, $('dialog [role=tablist]'));
   assert.equal($('dialog').lastElementChild, $('dialog .op-foot'));
   assert.equal($('dialog .op-how span').textContent, t('howto.title'));
   assert.ok($('dialog .op-how svg') && $('dialog .op-quit svg'));
@@ -175,7 +239,12 @@ $('#hint').click();
 assert.equal($('[data-use]').textContent, 'Use hint');
 $('[data-use]').click();
 assert.equal(hints.practice, true);
-assert.equal($('.status-actions .practice-badge').textContent, t('practice'));
+const badge = $('.status-actions .practice-badge');
+assert.equal(badge.textContent, '');
+assert.equal(badge.getAttribute('aria-label'), t('practice'));
+assert.equal(badge.getAttribute('title'), t('practice'));
+assert.equal(badge.innerHTML, $('#hint').innerHTML);
+assert.equal($('#hint-note').textContent, t('game.hintsUsed', { n: 1 }));
 assert.equal(hints.guesses.filter(g => g.hint).length, 1);
 assert.equal($('.empty-ranks'), null);
 $('#hint').click();
@@ -183,6 +252,10 @@ assert.equal($('dialog'), null);
 assert.equal(hints.guesses.filter(g => g.hint).length, 2);
 assert.equal(JSON.parse(localStorage.getItem('wg.saves')).find(g => g.id === hints.id).practice, true);
 stop();
+
+games(root, 'guess', () => {});
+const savedBadge = $('[data-id="guess-hints"] .save-name .practice-badge');
+assert.equal(savedBadge.outerHTML, badge.outerHTML);
 
 const letters = { ...base('letters'), len: 3, tries: 6, secret, guesses: [] };
 function openLettersSetup() {
@@ -203,7 +276,7 @@ assert.equal(JSON.parse(localStorage.getItem('wg.settings')).phoneKb, true);
 
 stop = await open(lettersGameScreen, letters);
 guide('letters', '.lt-board');
-$('.gs-open').click();
+$('.game-options-button').click();
 const gearPhoneKb = () => $('dialog [data-key="phoneKb"]');
 assert.equal(gearPhoneKb().getAttribute('aria-checked'), 'true');
 gearPhoneKb().click();
@@ -224,7 +297,24 @@ assert.equal(reopenedPhoneKb.getAttribute('aria-label'), 'Klawiatura telefonu');
 assert.equal(reopenedPhoneKb.getAttribute('aria-checked'), 'false');
 assert.equal(reopenedPhoneKb.classList.contains('on'), false);
 await settingsScreen(root, null, () => {});
-const otherSounds = $('.sound-kinds');
+const appearanceSection = () => $('[data-section="display"]');
+const soundSection = () => $('[data-section="sound"]');
+assert.equal(appearanceSection().nextElementSibling, soundSection());
+assert.equal(soundSection().querySelector('summary > span:nth-child(2)').textContent, 'Dźwięk');
+appearanceSection().open = true;
+appearanceSection().dispatchEvent(new window.Event('toggle'));
+await settingsScreen(root, null, () => {});
+assert.equal(appearanceSection().open, true);
+assert.equal(soundSection().open, false);
+appearanceSection().open = false;
+appearanceSection().dispatchEvent(new window.Event('toggle'));
+soundSection().open = true;
+soundSection().dispatchEvent(new window.Event('toggle'));
+await settingsScreen(root, null, () => {});
+assert.equal(appearanceSection().open, false);
+assert.equal(soundSection().open, true);
+assert.ok(soundSection().querySelector('[data-toggle="vibration"]'));
+const otherSounds = soundSection().querySelector('.sound-kinds');
 assert.equal(otherSounds.querySelector('summary').textContent, 'Pozostałe dźwięki');
 assert.equal(otherSounds.open, false);
 const soundSliders = [...root.querySelectorAll('[data-sound-volume]')];
@@ -235,7 +325,7 @@ assert.ok(soundSliders.every(input => input.type === 'range' && input.step === '
 assert.deepEqual(soundSliders.map(input => input.nextElementSibling.textContent),
   ['70%', '100%', '100%', '100%', '100%', '100%']);
 assert.ok(soundSliders.every(input => input.disabled));
-const soundSwitch = $('[data-toggle="sound"]');
+const soundSwitch = soundSection().querySelector('[data-toggle="sound"]');
 soundSwitch.click();
 assert.ok(soundSliders.every(input => !input.disabled));
 otherSounds.querySelector('summary').click();
@@ -265,16 +355,16 @@ for (const [i, firstNote] of [587, 659, 520, 523, 430].entries()) {
 soundSwitch.click();
 assert.ok(soundSliders.every(input => input.disabled));
 delete window.AudioContext;
-const displayContrast = $('[data-section="display"] [data-toggle="lettersContrast"]');
-assert.equal(displayContrast.getAttribute('aria-label'), 'Wysoki kontrast liter');
-assert.equal(displayContrast.getAttribute('aria-checked'), 'true');
-displayContrast.click();
-assert.equal(displayContrast.getAttribute('aria-checked'), 'false');
+const appearanceContrast = $('[data-section="display"] [data-toggle="lettersContrast"]');
+assert.equal(appearanceContrast.getAttribute('aria-label'), 'Wysoki kontrast liter');
+assert.equal(appearanceContrast.getAttribute('aria-checked'), 'true');
+appearanceContrast.click();
+assert.equal(appearanceContrast.getAttribute('aria-checked'), 'false');
 assert.equal(document.documentElement.dataset.lettersContrast, 'false');
 assert.equal(JSON.parse(localStorage.getItem('wg.settings')).lettersContrast, false);
 
 stop = await open(lettersGameScreen, letters);
-$('.gs-open').click();
+$('.game-options-button').click();
 assert.equal(contrast().getAttribute('aria-checked'), 'false');
 $('dialog .gs-close').click();
 $('.kb [data-k="c"]').click();
@@ -380,6 +470,17 @@ assert.equal($('.cn-pop .cn-bonus-art'), null);
 assert.equal($('.cn-pop .words').textContent, 'cast');
 stop();
 
+const practiceResult = { ...connect, id: 'connect-practice-result', status: 'gaveup',
+  practice: true, hints: 1, shown: ['4-1'] };
+recordConnectEnd(practiceResult, { h: 1 });
+location.hash = '#/result/' + practiceResult.id;
+await connectGameScreen(root, practiceResult.id, true);
+const resultBadge = $('.topbar .practice-badge');
+assert.equal(resultBadge.textContent, '');
+assert.equal(resultBadge.getAttribute('aria-label'), 'Trening');
+assert.equal(resultBadge.getAttribute('title'), 'Trening');
+assert.equal(resultBadge.innerHTML, badge.innerHTML);
+
 const tiles = newGame({ mode: 'tiles', lang: 'en', toasted: true,
   state: newTiles({ lang: 'en', players: [{}, { cpu: 'expert' }], first: 0, seed: 3, rules: { rating: false } }) });
 location.hash = '#/game/' + tiles.id;
@@ -387,6 +488,9 @@ stop = await tilesGameScreen(root, tiles.id);
 assert.equal($('.topbar'), null);
 assert.equal($('.tl-exit').getAttribute('href'), '#/games/tiles');
 assert.equal($('.tl-exit').textContent, 'Zapisz i wyjdź');
+const tilesOptions = openGameOptions();
+assert.deepEqual([...tilesOptions.querySelectorAll('[role=tab]')].map(tab => tab.dataset.tab), ['history', 'look', 'players', 'sound']);
+tilesOptions.querySelector('.gs-close').click();
 $('[data-open="hist"][data-who="0"]').click();
 assert.ok($('.tl-panel-head .tl-x.close-button svg'));
 $('.tl-x').click();
@@ -602,6 +706,45 @@ await screen('#/', 'menu');
 
 location.hash = '#/kept-games';
 await screen('#/last-games', 'last-games');
+arrow();
+await screen('#/', 'menu');
+
+// Resume a saved game from its own list, then save and exit and use the list's Back arrow.
+for (const game of [
+  { ...base('guess'), cat: 'all', secret, guesses: [] },
+  { ...base('letters'), len: 3, tries: 6, secret, guesses: [] },
+  { ...connect, found: [], shown: [], bonus: [], hints: 0 },
+  { ...base('tiles'), state: newTiles({ lang: 'en', players: [{ name: 'Player' }, { name: 'Opponent' }], first: 0, seed: 3 }) },
+]) {
+  game.id = 'save-exit-' + game.mode;
+  putSave(game);
+  const list = '#/games/' + game.mode;
+  location.hash = list;
+  await screen(list, 'games');
+  $(`.save[data-id="${game.id}"] .save-resume`).click();
+  await screen('#/game/' + game.id, game.mode === 'guess' ? 'game' : game.mode);
+  $('.save-exit, .tl-exit').click();
+  await screen(list, 'games');
+  assert.ok($(`.save[data-id="${game.id}"] .save-resume`));
+  arrow();
+  await screen('#/', 'menu');
+}
+
+location.hash = '#/game/save-exit-connect';
+await screen('#/game/save-exit-connect', 'connect');
+$('.save-exit').click();
+await screen('#/games/connect', 'games');
+hardwareBack();
+await screen('#/', 'menu');
+
+location.hash = '#/settings';
+await screen('#/settings', 'settings');
+location.hash = '#/games/connect';
+await screen('#/games/connect', 'games');
+$('.save[data-id="save-exit-connect"] .save-resume').click();
+await screen('#/game/save-exit-connect', 'connect');
+$('.save-exit').click();
+await screen('#/games/connect', 'games');
 arrow();
 await screen('#/', 'menu');
 

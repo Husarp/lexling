@@ -196,7 +196,7 @@ try {
   peer({ t: 'reaction', id: 'game', p: 0, icon: 'clap' }, 'other');
   check(live().length <= 3, true, 'never more than three reactions on screen');
   $('[data-act=options]').click();
-  const dlg = document.querySelector('.tl-options');
+  const dlg = document.querySelector('.game-options');
   dlg.querySelector('[data-tab=players]').click();
   const preference = dlg.querySelector('[data-key=tilesReactions]');
   preference.click();

@@ -33,9 +33,8 @@ const icons = {"guess.won": "detective", "letters.won": "letters", "connect.word
 drawings['connect.boards'] = '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18M15 9v12M9 15h12"/>'; icons['connect.boards'] = 'connect.boards';
 drawings['letters.longHaul'] = '<rect x="1" y="8" width="22" height="8" rx="1"/><path d="M6.5 8v8M12 8v8M17.5 8v8M3 20h18m-3-2 3 2-3 2"/>'; icons['letters.longHaul'] = 'letters.longHaul';
 drawings['letters.everyLength'] = '<path d="M4 5h4M4 10h7M4 15h10M4 20h13m-3-13 3 3 5-6"/>'; icons['letters.everyLength'] = 'letters.everyLength';
-drawings['connect.bonusHunter'] = '<path d="m12 2 3 6 6.6 1-4.8 4.7 1.1 6.6-5.9-3.1-5.9 3.1 1.1-6.6L2.4 9 9 8z"/>'; icons['connect.bonusHunter'] = 'connect.bonusHunter';
 drawings['connect.hardBoard'] = '<rect x="2.7" y="2.7" width="18.6" height="18.6" rx="3"/><path d="M7.7 16.3v-8H16"/><g fill="currentColor" stroke="none"><circle cx="7.7" cy="16.3" r="2.25"/><circle cx="7.7" cy="8.3" r="2.25"/><circle cx="16" cy="8.3" r="2.25"/><circle cx="16" cy="16.3" r="1.15"/></g>'; icons['connect.hardBoard'] = 'connect.hardBoard';
-Object.assign(icons, { 'tiles.photoFinish': 'finish', 'guess.finished': 'detective', 'letters.finished': 'letters', 'connect.bonus': 'connect.bonusHunter', 'tiles.letters': 'points' });
+Object.assign(icons, { 'tiles.photoFinish': 'finish', 'guess.finished': 'detective', 'letters.finished': 'letters', 'connect.bonus': 'bonusPlus', 'tiles.letters': 'points' });
 Object.assign(drawings, {
   'general.time': '<path d="M13.3 3.1A9 9 0 1 1 5.5 5.8m-2.6.9 2.6-.9-.5 3.3M8.3 9.2h3.5m2.8 0h1.8M8.3 12.3h7.5M8.3 15.4h4.1"/>',
   'general.days': '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7.5 2.5v5M16.5 2.5v5M3 10h18m-11 5.5 1.6 1.6 3.4-3.3"/>',
@@ -44,8 +43,8 @@ Object.assign(drawings, {
   'letters.yellowRow': '<path d="m7 3 4 4-4 4-4-4zm10 0 4 4-4 4-4-4zM7 13l4 4-4 4-4-4zm10 0 4 4-4 4-4-4z"/>',
   'letters.newGreens': '<rect x="2.5" y="2.5" width="8.5" height="8.5" rx="1.5"/><rect x="13" y="2.5" width="8.5" height="8.5" rx="1.5"/><rect x="2.5" y="13" width="8.5" height="8.5" rx="1.5"/><rect x="13" y="13" width="8.5" height="8.5" rx="1.5"/><path d="m4.8 6.9 1.4 1.4 2.6-2.6m6.5 1.2 1.4 1.4 2.6-2.6M4.8 17.4l1.4 1.4 2.6-2.6m6.5 1.2 1.4 1.4 2.6-2.6"/>',
   'letters.green': '<rect x="6" y="2" width="12" height="20" rx="4"/><circle cx="12" cy="7" r="1.35"/><circle cx="12" cy="12" r="1.35"/><path d="m10.2 17.2 1.2 1.2 2.4-2.3"/>',
-  'connect.bonusBoard': '<path d="M3 7h7M3 12h5m-5 5h7"/><path stroke-width="2.6" d="M17.5 6.5v10m-5-5h10"/>',
-  'tiles.bestMove': '<rect x="2.5" y="9.5" width="12" height="12" rx="2"/><path d="m5.8 18.5 2.7-6.5 2.7 6.5m-4.4-2.3h3.4M16.5 7.5l4-4M17 3.5h3.5V7"/>',
+  bonusPlus: '<path d="M3 7h7M3 12h5m-5 5h7"/><path stroke-width="2.6" d="M17.5 6.5v10m-5-5h10"/>',
+  'tiles.bestMove': '<g transform="rotate(-10 12 12)"><rect x="3.3" y="3.3" width="17.4" height="17.4" rx="2"/><path fill="currentColor" stroke="none" d="M12.1 5.6 7.4 13h3.7l-.7 5.4 6.2-8h-4l1.5-4.8Z"/></g>', // design 1E Błyskawica (owner 2026-12-07)
   'tiles.topLetter': '<rect x="2.5" y="3" width="19" height="18" rx="2"/><path d="m6 15 3-7 3 7m-5-2.5h4.1m4-1.5h2.5l-1.7 2.8c2.5-.2 2.7 3.2-.8 3.2"/>',
   'tiles.boardSizes': '<rect x="2.5" y="2.5" width="19" height="19" rx="1.6"/><path d="M6.5 21.5v-14a1 1 0 0 1 1-1h14M11 21.5V12a1 1 0 0 1 1-1h9.5"/>',
   'tiles.twoBlanks': '<rect x="2" y="8" width="9" height="12" rx="1.6" transform="rotate(-12 6.5 14)"/><rect x="13" y="8" width="9" height="12" rx="1.6" transform="rotate(12 17.5 14)"/><path d="M12 2v3m-5-2 1.2 2M17 3l-1.2 2"/>',

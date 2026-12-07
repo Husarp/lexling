@@ -5,7 +5,9 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { newGame, apply, voteFits } from '../app/js/tiles.js';
-import { createHost, createGuest, seatName, distinctSeatNames, nameJoinedSeat, PROTOCOL, QUIET, QUIET_AWAY, REACTION_WINDOW } from '../app/js/session.js';
+import { createHost, createGuest, seatName, distinctSeatNames, nameJoinedSeat, versionUpdate, PROTOCOL, MIN_VERSION, QUIET, QUIET_AWAY, REACTION_WINDOW } from '../app/js/session.js';
+
+import { VERSION } from '../app/js/version.js';
 
 let pass = 0, fail = 0;
 const check = (name, got, want) => {
@@ -66,7 +68,7 @@ function table(players = 3, rules = {}, board = 'classic', saved) {
       here: m => { p.here = m.here; },
       names: m => { if (p.S) p.S = { ...p.S, players: p.S.players.map((x, i) => ({ ...x, name: m.names[i] })) }; },
       moveRejected: reason => p.events.push(reason),
-      refused: () => p.events.push('refused'), full: () => p.events.push('full'), version: () => p.events.push('version'), end: m => p.events.push('end:' + m.why),
+      refused: () => p.events.push('refused'), full: () => p.events.push('full'), version: m => { p.versionRefusal = m; p.events.push('version'); }, end: m => p.events.push('end:' + m.why),
       saveConflict: () => p.events.push('saveConflict'), differentGame: () => p.events.push('differentGame'),
     } });
     p.move = a => p.guest.move(p.S.log.length, a);
@@ -157,7 +159,26 @@ function table(players = 3, rules = {}, board = 'classic', saved) {
   z.guest.connected();
   h.session.message('c8', JSON.stringify({ t: 'hello', v: PROTOCOL + 1, name: '' }));
   h.run();
-  check('another version: told so', z.events.includes('version'), true);
+  check('game host includes its version and minimum in the refusal', z.versionRefusal,
+    { t: 'version', app: VERSION, min: MIN_VERSION });
+}
+// Version refusals from newer, older and legacy hosts.
+{
+  const sent = [], updates = [];
+  const guest = createGuest({ send: text => sent.push(JSON.parse(text)),
+    on: { version: m => updates.push(versionUpdate(m)) } });
+  guest.connected();
+  check('guest hello advertises the app version', sent[0].app, VERSION);
+  const [major] = VERSION.split('.').map(Number);
+  const newer = `${major + 1}.0.0`, older = '0.9.0';
+  guest.message(JSON.stringify({ t: 'version', app: newer, min: newer }));
+  check('a newer host tells the guest to update this phone', updates.at(-1),
+    { key: 'net.updateThisPhone', vars: { host: newer, you: VERSION } });
+  guest.message(JSON.stringify({ t: 'version', app: older, min: older }));
+  check('an older host needs the update', updates.at(-1),
+    { key: 'net.updateHostPhone', vars: { host: older, you: VERSION } });
+  guest.message(JSON.stringify({ t: 'version' }));
+  check('a legacy refusal falls back to the original message', updates.at(-1), null);
 }
 // ── quiet phones are let go; the end reaches everyone ──
 {

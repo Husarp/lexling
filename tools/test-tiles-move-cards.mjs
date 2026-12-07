@@ -107,15 +107,15 @@ try {
   check(scoreDetail(), [['EXAMPLE'], '5 pts'], 'the history row opens the same points window');
   dialogs()[0].querySelector('.gs-close').click();
   root.querySelector('.ps[data-who="0"]').click();
-  root.querySelector('.tl-opts').click();
+  root.querySelector('.game-options-button').click();
   check(icons(dialogs()[0].querySelectorAll('.tl-hist .who .player-icon')), [players[1], players[0]], 'all-player History keeps the player icons');
   dialogs()[0].querySelector('.tl-hist [data-points="1"]').click();
   check(scoreDetail(), [['EMPTY'], '5 pts'], 'the Options history score opens its own points window');
   dialogs().at(-1).querySelector('.gs-close').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  check(dialogs().map(d => d.classList.contains('tl-options')), [true], 'Escape closes the points window above Options');
+  check(dialogs().map(d => d.classList.contains('game-options')), [true], 'Escape closes the points window above Options');
   dialogs()[0].querySelector('.gs-close').click();
 
-  const openOptions = () => { root.querySelector('.tl-opts').click(); return dialogs()[0]; };
+  const openOptions = () => { root.querySelector('.game-options-button').click(); return dialogs()[0]; };
   const selectedTab = dialog => dialog.querySelector('[aria-selected=true]').dataset.tab;
   let options = openOptions();
   const keyTab = key => options.querySelector('[aria-selected=true]').dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));

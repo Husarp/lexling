@@ -2,13 +2,27 @@
 // A returning phone presents its saved history so the host can check for divergence and recover missing moves.
 //
 //   host → phone: lobby {board, lang, rules, players, host, you}, welcome {seat, seatKey, id, title, setup, log, here, paused},
-//                 act {id, n, a}, here {here, paused}, names {names, appearances?}, reject {id, n}, refused, full, version, started,
+//                 act {id, n, a}, here {here, paused}, names {names, appearances?}, reject {id, n}, refused, full, version {app, min}, started,
 //                 badCode, saveConflict, differentGame, end {why}, draft {id, n, placing}, reaction {id, p, icon}, ping, pong
-//   phone → host: hello {v, name, iconShape?, iconColor?, big, lobby, code, resume?}, move {id, n, a}, app {open}, draft {id, n, placing}, reaction {id, icon}, ping, pong, bye
+//   phone → host: hello {v, app, name, iconShape?, iconColor?, big, lobby, code, resume?}, move {id, n, a}, app {open}, draft {id, n, placing}, reaction {id, icon}, ping, pong, bye
 import { boardPlayerLimit, STANDARD } from './tiles.js';
 import { playerAppearance } from './player-icons.js';
+import { VERSION } from './version.js';
 
+// Raise PROTOCOL and MIN_VERSION together only when multiplayer messages or game rules change. Leave both alone for looks-only releases.
 export const PROTOCOL = 2;
+export const MIN_VERSION = '0.78.0';
+
+const refusal = t => t === 'version' ? { t, app: VERSION, min: MIN_VERSION } : { t };
+
+export function versionUpdate({ app, min }) {
+  const valid = value => typeof value === 'string' && /^\d+\.\d+\.\d+$/.test(value);
+  if (!valid(app) || !valid(min)) return null;
+  const order = app.localeCompare(VERSION, 'en', { numeric: true });
+  if (!order) return null;
+  return { key: order > 0 ? 'net.updateThisPhone' : 'net.updateHostPhone', vars: { host: app, you: VERSION } };
+}
+
 export const QUIET = 15000;   // nothing heard for this long: the connection counts as gone
 // a phone showing another app: Android may pause Lexling there, so its pings can stop - only a closed connection counts
 export const QUIET_AWAY = 300000;
@@ -96,7 +110,7 @@ export function createLobbyHost({ code, snapshot, canJoin, starting = () => fals
   }
   function refuse(id, t) {
     pending.delete(id);
-    say(id, { t });
+    say(id, refusal(t));
     drop(id);
   }
   return {
@@ -216,7 +230,7 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
   function turnAway(conn, t) {
     waiting.delete(conn);
     if (asking === conn) asking = null;
-    say(conn, { t });
+    say(conn, refusal(t));
     drop(conn);
   }
   function resume(conn, saved, seat, seated = false) {
@@ -355,7 +369,7 @@ export function createGuest({ name, iconShape, iconColor, code, saved = () => nu
   const sync = () => {
     if (!up || syncAt !== null) return;
     syncAt = Date.now();
-    say({ t: 'hello', v: PROTOCOL, name, ...playerAppearance({ iconShape, iconColor }), big: true, lobby: true,
+    say({ t: 'hello', v: PROTOCOL, app: VERSION, name, ...playerAppearance({ iconShape, iconColor }), big: true, lobby: true,
       code, ...(resuming ? { resume: resuming } : {}) });
     if (on.sync) on.sync();
   };

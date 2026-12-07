@@ -8,7 +8,7 @@ import { achievementInk, achievementState, achievementPips, achievementBar, achi
 import { t, plural, esc, num, duration, ago, dateTime, checkTime, setLang, getLang, LANG_NAMES, languageName } from './i18n.js';
 import { deviceLanguage, settings, saveSettings, stats, listSaves, listKept, listRecentFinished, getSave, putSave, deleteSave, newGame, gameName, collected, totals, setupPractice } from './store.js';
 import { net, netKinds, netReady, nearbyHere, openLocation, hostPlayerLimit, advertisedCode, KINDS } from './net.js';
-import { createGuest, createLobbyHost, seatName, distinctSeatNames, seatOrder } from './session.js';
+import { createGuest, createLobbyHost, seatName, distinctSeatNames, seatOrder, MIN_VERSION, versionUpdate } from './session.js';
 import { lobbyLink } from './tiles-lobby.js';
 import { joinPayload, joinQrSvg, scanJoinQr, showQrFullscreen } from './qr-join.js';
 import { has } from './dawg.js';
@@ -19,7 +19,7 @@ import { load, loadWords, preload, resolve, pickSecret, secretPool, secretWords,
 import { feedback, pool, pick, LEN_MIN, LEN_MAX, TRIES_MAX } from './letters.js';
 import { makePuzzle, RANGE, RING_MIN, RING_MAX, WORD_MIN, visible, isDone } from './connect.js';
 import { BOARDS, STANDARD, LEVEL_ORDER, levelKey, boardPlayerLimit, sizeOf, newGame as tilesGame, apply as tilesApply, loadTileWords, valueOf, fullBag } from './tiles.js';
-import { nameOf, topics, LABEL, readinessText, boardBonusPicker, wireBoardBonus, BONUS_MARKS, bonusMarksSeg, boardStyleSeg, boardMaterialPicker, wireBoardMaterial, tileSeg, applyTileLook } from './tiles-game.js';
+import { nameOf, topics, LABEL, readinessText, boardBonusPicker, wireBoardBonus, BONUS_MARKS, bonusMarksSeg, boardStyleSeg, boardMaterialPicker, wireBoardMaterial, tileSeg, applyTileLook, pointsLettersHtml } from './tiles-game.js';
 import { botLevelIcon } from './bot-level-icons.js';
 import { UI_ICONS, playerIcon, TILE_SETUP_ICONS, topbar, backLink, fillColor, applyTheme, applyAccent, applyButtonSize, applyTextSize, applyLettersContrast, ACCENTS, DARK_ACCENTS, PALETTES, GLYPH, modeTag, TILE, squares, remindBt, practiceBadge, openDialog, openDeleteDialog, openRules, KEEP_STAR, keepButton, wireKeep, resultHref, soundSettingRows, wireSoundSettingRows } from './ui.js';
 import { animateNotice } from './notice.js';
@@ -1588,7 +1588,7 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
 // devices support it")
 const devicesInfo = kinds => `<div class="card tl-hostinfo"><span class="eyebrow">${t('net.devices.title')}</span><ul>${
   ['android', 'version', 'near', 'bt'].filter(k => !['near', 'bt'].includes(k) || kinds.includes(k)).map(k =>
-    `<li>${t(k === 'android' && kinds.includes('web') ? 'net.devices.androidWeb' : 'net.devices.' + k, { v: VERSION })}</li>`).join('')}</ul></div>`;
+    `<li>${t(k === 'android' && kinds.includes('web') ? 'net.devices.androidWeb' : 'net.devices.' + k, { min: MIN_VERSION, v: VERSION })}</li>`).join('')}</ul></div>`;
 export function tilesOnlineScreen(root, showUnavailable = false) {
   const kinds = netKinds();
   if (!kinds.length) {
@@ -1785,7 +1785,7 @@ export function tilesJoinScreen(root, chosen, invite) {
     party = null;
     if (close) return close().catch(() => {});
   }
-  function fail(key) {
+  function fail(key, vars) {
     closeConnection();
     room = null;
     welcome = null;
@@ -1794,7 +1794,7 @@ export function tilesJoinScreen(root, chosen, invite) {
     wanted = '';
     busy = false;
     paint();
-    note(key, { name: esc((found.get(address) || {}).name || address) });
+    note(key, { name: esc((found.get(address) || {}).name || address), ...vars });
     searchTimer = setTimeout(search, 2500);
   }
   function lost() {
@@ -1891,7 +1891,10 @@ export function tilesJoinScreen(root, chosen, invite) {
     const current = conn;
     party = createGuest({ name: settings.myName || '', ...playerAppearance(settings), code, send: text => { wire.send(current, text).catch(() => {}); }, on: {
       lobby: showRoom, welcome: began, end: () => fail('net.roomClosed'), refused: () => fail('tiles.bt.refused'),
-      full: () => fail('net.full'), started: () => fail('net.alreadyStarted'), version: () => fail('tiles.bt.version'), badCode: () => fail('net.wrongCode'),
+      full: () => fail('net.full'), started: () => fail('net.alreadyStarted'), version: m => {
+        const update = versionUpdate(m);
+        fail(update?.key ?? 'tiles.bt.version', update?.vars);
+      }, badCode: () => fail('net.wrongCode'),
     } });
     if (!room) note('tiles.bt.letInWait', { name }, true);
     handshake = setTimeout(() => room ? lost() : fail('tiles.bt.noGame'), room ? 15000 : 120000);
@@ -2036,7 +2039,9 @@ export function statsScreen(root, _, refresh) {
   const f = statFilter[statsTab] ??= { lang: 'all' };
   const values = statsTab === 'general' ? Object.fromEntries(MODES.map(m => [m, totals(m, f.lang)])) : null;
   const cell = (key, value, icon, sub = '', cls = '') => {
-    return `<div class="scell ${cls}"><dt class="lbl">${STAT_ICONS[icon]}<span>${t(key)}</span></dt><dd><span class="num">${value == null ? '—' : typeof value === 'number' ? num(value) : value}</span>${sub ? `<small class="sub">${sub}</small>` : ''}</dd></div>`;
+    const content = cls === 'word' && value != null ? value
+      : `<span class="num">${value == null ? '—' : typeof value === 'number' ? num(value) : value}</span>`;
+    return `<div class="scell ${cls}"><dt class="lbl">${STAT_ICONS[icon]}<span>${t(key)}</span></dt><dd>${content}${sub ? `<small class="sub">${sub}</small>` : ''}</dd></div>`;
   };
   const group = (key, cells) => `<section class="st-panel"><h2>${t(key)}</h2><dl class="scells">${cells}</dl></section>`;
   const games = cells => group('stats.g.games', cells);
@@ -2074,17 +2079,27 @@ export function statsScreen(root, _, refresh) {
         break;
       case 'tiles': {
         const best = value.bestWord, bestWithBonus = value.bestWordWithBonus, longest = value.longest;
-        const wordPoints = word => Number.isFinite(word?.score) ? `${num(word.score)} ${t('tiles.hist.pts')}` : '';
+        const wordCard = (key, word, icon) => {
+          if (!word) return cell(key, null, icon, '', 'word');
+          const lang = ['en', 'pl'].includes(word.lang) ? word.lang : getLang();
+          const letters = [...word.w].map((ch, i) => {
+            const value = word.v?.[i], premium = typeof word.p === 'string' ? word.p[i] : '';
+            return { ch, value: Number.isFinite(value) ? value : valueOf(lang, ch.toLowerCase()) ?? 0,
+              blank: value === 0, premium };
+          });
+          const points = Number.isFinite(word.score) ? `${num(word.score)} ${t('tiles.hist.pts')}` : '';
+          return cell(key, pointsLettersHtml(letters), icon, points, 'word');
+        };
         panel = games(played + finished)
           + group('stats.tiles.records', [...new Set(Object.keys(BOARDS).map(sizeOf))].sort((a, b) => a - b)
             .map(n => cell('stats.tiles.best', value.bestGames[n], 'star', `${n} × ${n}`)).join(''))
           + words(cell('stats.tiles.moves', value.words, 'words') + cell('stats.tilesPlaced', value.tiles, 'count')
             + cell('stats.tiles.wordsFormed', value.wordsFormed, 'words')
             + cell('stats.tiles.avgWordPoints', decimal(value.avgWordPoints), 'star')
-            + cell('stats.tiles.bestWord', best ? esc(best.w) : null, 'star', wordPoints(best), 'word')
+            + wordCard('stats.tiles.bestWord', best, 'star')
             + (best && bestWithBonus && bestWithBonus.score > best.score
-              ? cell('stats.tiles.bestWordWithBonus', esc(bestWithBonus.w), 'star', wordPoints(bestWithBonus), 'word') : '')
-            + cell('stats.longest', longest ? esc(longest.w) : null, 'longest', wordPoints(longest), 'word')
+              ? wordCard('stats.tiles.bestWordWithBonus', bestWithBonus, 'star') : '')
+            + wordCard('stats.longest', longest, 'longest')
             + cell('stats.tiles.seven', value.seven, 'count'))
           + group('stats.tiles.bonuses', ['d', 't', 'D', 'T'].map(k => cell('stats.tiles.bonus.' + k, value.bonuses[k], 'bonus')).join(''));
         break;
@@ -2293,8 +2308,10 @@ export async function settingsScreen(root, _, refresh) {
         <div class="palette-swatches">${Object.keys(PALETTES).map(id => `<button type="button" data-palette-choice="${id}" class="${on((settings.palette ?? 'classic') === id)}" aria-label="${t('palette.' + id)}" aria-pressed="${(settings.palette ?? 'classic') === id}"><span class="palette-preview" data-preview="${id}" aria-hidden="true"><i>Aa</i></span><span>${t('palette.' + id)}</span></button>`).join('')}</div></div><div class="row"><div class="row-text"><strong>${t('set.accent')}</strong><span>${t('set.accentDesc')}</span></div>
         <div class="swatches">${Object.entries(ACCENTS).map(([name, hex]) =>
     `<button type="button" data-accent="${name}" class="${on(settings.accent === name)}" style="--swatch:${hex};--swatch-dark:${DARK_ACCENTS[name] || hex}" aria-label="${t('accent.' + name)}" title="${t('accent.' + name)}" aria-pressed="${settings.accent === name}"></button>`).join('')}</div></div>
-      ${soundSettingRows()}
       <div class="row"><div class="row-text"><strong>${t('set.lettersContrast')}</strong></div><button type="button" class="toggle ${on(settings.lettersContrast)}" data-toggle="lettersContrast" role="switch" aria-checked="${!!settings.lettersContrast}" aria-label="${t('set.lettersContrast')}"></button></div>
+    </div></details>
+    <details class="settings-section" data-section="sound"${settingsSections.has('sound') ? ' open' : ''}><summary><span class="category-icon" aria-hidden="true">${UI_ICONS.sound}</span><span>${t('set.sound')}</span><span class="category-arrow" aria-hidden="true">⌄</span></summary><div class="section-content">
+      ${soundSettingRows()}
     </div></details>
     <details class="settings-section" data-section="time"${settingsSections.has('time') ? ' open' : ''}><summary><span class="category-icon" aria-hidden="true">${UI_ICONS.playTime}</span><span>${t('set.section.time')}</span><span class="category-arrow" aria-hidden="true">⌄</span></summary><div class="section-content">
 
@@ -2490,7 +2507,9 @@ export function whatsnewScreen(root) {
   const date = release => release.date ? `<time datetime="${esc(release.date)}">${esc(release.date)}</time>` : '';
   const meta = (group, tag) => `<${tag} class="wn-version">${esc(group.label)}</${tag}>`;
   const notes = release => `<ul class="wn-changes">${changesFor(release, getLang()).map(text => `<li>${esc(text)}</li>`).join('')}</ul>`;
-  const timeline = (group, openNewest) => `<div class="wn-fixes"><p class="wn-fixes-title">${t('wn.releases')} (${group.releases.length})</p>
+  // Owner 2026-12-07: an update without fixes shows its changes straight away; the release list starts with the first fix.
+  const timeline = (group, openNewest) => group.releases.length === 1 ? `<div class="wn-single">${date(group.releases[0])}${notes(group.releases[0])}</div>`
+    : `<div class="wn-fixes"><p class="wn-fixes-title">${t('wn.releases')} (${group.releases.length})</p>
     <ol class="wn-timeline">${[...group.releases].reverse().map((release, i) => `<li><details class="wn-fix"${openNewest && i === group.releases.length - 1 ? ' open' : ''}>
       <summary><span class="wn-fix-version">${esc(release.version)}</span>${date(release)}</summary>${notes(release)}</details></li>`).join('')}</ol></div>`;
   const [latest, ...earlier] = groups;

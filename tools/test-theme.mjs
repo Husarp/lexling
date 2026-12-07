@@ -59,11 +59,10 @@ const media = { matches: false, addEventListener(type, fn) { this.change = fn; }
 globalThis.matchMedia = () => media;
 globalThis.window = { addEventListener() {} };
 const html = new Element(), meta = {};
-let lastDialog;
 globalThis.document = { documentElement: html, querySelector: () => meta, addEventListener() {}, createRange: () => ({}),
-  createElement: () => (lastDialog = new Element()), body: { append() {} } };
+  createElement: () => new Element(), body: { append() {} } };
 const { settings } = await import('../app/js/store.js');
-const { ACCENTS, PALETTES, applyTheme, applyAccent, wireGear } = await import('../app/js/ui.js');
+const { ACCENTS, PALETTES, applyTheme, applyAccent, gameAppearanceRows, wireSettingRows } = await import('../app/js/ui.js');
 const { t, setLang } = await import('../app/js/i18n.js');
 check('old settings get Classic and retain the saved theme and accent', [settings.palette, settings.theme, settings.accent], ['classic', 'system', 'blue']);
 check('old settings get rating-only move details and default rarity limits', [settings.tilesUnder, settings.tilesRareTiers], ['rating', [1, 5, 20]]);
@@ -104,22 +103,20 @@ settings.theme = 'dark'; media.change();
 check('explicit dark ignores a light system', html.dataset.theme, 'dark');
 check('theme and palette switches preserve the accent', html.style['--accent'], accent);
 
-// The shared gear used by Guess, Letters and Connect: tap a real rendered choice and observe the callback.
-const game = new Element();
-game.innerHTML = '<button class="gs-open"></button>';
+// Tap the same theme choices rendered in every game's Look tab.
+const look = new Element();
+look.innerHTML = gameAppearanceRows();
 let changed;
-wireGear(game, 'guess', { onChange: key => { changed = [key, html.dataset.theme, meta.content]; } });
-game.fire(game.buttons[0]);
-const dlg = lastDialog;
-check('gear has Sound, then all three theme choices', dlg.buttons.filter(b => b.dataset.key).map(b => [b.dataset.key, b.dataset.v]),
-  [['sound', undefined], ['theme', 'dark'], ['theme', 'light'], ['theme', 'system']]);
+wireSettingRows(look, key => { changed = [key, html.dataset.theme, meta.content]; });
+check('Look renders all three theme choices', look.buttons.filter(b => b.dataset.key === 'theme').map(b => b.dataset.v),
+  ['dark', 'light', 'system']);
 for (const theme of ['light', 'dark', 'system']) {
-  const button = dlg.buttons.find(b => b.dataset.v === theme);
-  dlg.fire(button);
+  const button = look.buttons.find(b => b.dataset.v === theme);
+  look.fire(button);
   const effective = theme === 'system' ? 'light' : theme;
   check('theme is applied before the game callback', changed, ['theme', effective, PALETTES.forest[effective]]);
   check('in-game choice is saved', JSON.parse(stored.get('wg.settings')).theme, theme);
-  check('only the chosen theme is marked on', dlg.buttons.filter(b => b.dataset.key === 'theme' && b.classList.contains('on')).map(b => b.dataset.v), [theme]);
+  check('only the chosen theme is marked on', look.buttons.filter(b => b.dataset.key === 'theme' && b.classList.contains('on')).map(b => b.dataset.v), [theme]);
 }
 
 globalThis.fetch = async () => ({ json: async () => ({ counts: { pl: 60000, en: 41158 }, dims: 1 }) });

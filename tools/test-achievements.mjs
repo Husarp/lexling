@@ -27,7 +27,7 @@ const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8'
 const clean = { mode: 'guess', guesses: [] };
 const multiplayerWins = 'tiles.multiplayerWins';
 const multiplayerChallenges = ['tiles.winFour', 'tiles.winByHundred', 'tiles.fiveRivals'];
-check('thirteen ladders', TIERED.length, 13);
+check('twelve ladders', TIERED.length, 12);
 check('twenty-three challenges', CHALLENGES.length, 23);
 check('multiplayer wins end at legendary', def(multiplayerWins).th, [1, 10, 25, 50]);
 check('earlier ladders stay in place', TIERED.slice(0, 7).map(d => d.id), ['guess.finished','letters.finished','connect.words','tiles.words','tiles.letters','connect.boards','connect.bonus']);
@@ -37,7 +37,6 @@ const newLadders = {
   'general.time': [1, 5, 15, 50, 200],
   'general.days': [3, 10, 30, 100, 365],
   'letters.green': [25, 75, 200, 500, 1000],
-  'connect.bonusBoard': [3, 6, 10, 15, 20],
   'tiles.bestMove': [50, 60, 70, 85, 100],
 };
 for (const [id, thresholds] of Object.entries(newLadders)) check(id + ' thresholds', def(id).th, thresholds);
@@ -221,15 +220,6 @@ const freeRows = newGame({ mode:'letters', lang:'en', secret:'abcde', tries:0 })
 playRow(freeRows, 'abcde');
 check('practice guesses add no green fields', progress(def('letters.green')).value, 16);
 
-for (let i = 0; i < 4; i++) recordConnectBonus({ mode:'connect', bonus:['a', 'b'] });
-check('bonus-board best does not add across boards', progress(def('connect.bonusBoard')).value, 2);
-const bonusBoard = { mode:'connect', bonus:Array(6).fill('a') };
-recordConnectBonus(bonusBoard);
-recordConnectBonus({ mode:'connect', bonus:Array(8).fill('a'), hints:1 });
-recordConnectBonus({ mode:'connect', bonus:['a'] });
-check('bonus-board best survives smaller boards and ignores practice',
-  [progress(def('connect.bonusBoard')).value, progress(def('connect.bonusBoard')).tiers], [6, 2]);
-
 const move=(words=['cat'],fields={})=>({kind:'play',words:words.map(w=>({w})),score:20,placed:Array(3).fill({ch:'a'}),...fields});
 const placed = (ch, r = 0, c = 0, blank = false) => ({ ch, r, c, blank });
 const premiumMove = (lang, board, tiles, score = 20, options = {}) =>
@@ -380,8 +370,23 @@ check('old stats, saves and kept games load together', historical.status, 0);
 const migrated = JSON.parse(historical.stdout);
 check('startup backfill is silent', migrated.notices, 0);
 check('migration preserves previously earned tier dates', migrated.ach.got['connect.bonus#0'], 456);
-check('historical hours, days, greens, bonus board and best move',
-  Object.keys(newLadders).map(id => migrated.ach.n[id]), [16, 7, 28, 10, 60]);
+check('historical hours, days, greens and best move',
+  Object.keys(newLadders).map(id => migrated.ach.n[id]), [16, 7, 28, 60]);
+check('historical Connect boards never backfill retired progress',
+  [migrated.ach.n['connect.bonusBoard'], migrated.ach.got['connect.bonusBoard#0']], [undefined, undefined]);
+const retiredBonus = { ...oldStats, ach: {
+  ...oldStats.ach,
+  n: { ...oldStats.ach.n, 'connect.bonusBoard': 10 },
+  got: { ...oldStats.ach.got, 'connect.bonusBoard#0': 123 },
+  dots: { menu: true, tabs: ['connect'], ids: ['connect.bonusBoard'] },
+} };
+const retiredReload = JSON.parse(reload(retiredBonus, oldHistory).stdout).ach;
+check('retired bonus progress and award date survive reload',
+  [retiredReload.n['connect.bonusBoard'], retiredReload.got['connect.bonusBoard#0']], [10, 123]);
+check('a retired bonus board does not leave any new dots', retiredReload.dots, { menu: false, tabs: [], ids: [] });
+retiredBonus.ach.dots = { menu: true, tabs: ['connect', 'letters'], ids: ['connect.bonusBoard', 'letters.fast'] };
+check('reload preserves active unread achievements and their indicators',
+  JSON.parse(reload(retiredBonus, oldHistory).stdout).ach.dots, { menu: true, tabs: ['letters'], ids: ['letters.fast'] });
 for (const id of newChallenges) check('saved data backfills ' + id, Number.isFinite(migrated.ach.got[id]), true);
 check('historical hours award only reached tiers',
   TIERS.map((_, i) => Number.isFinite(migrated.ach.got['general.time#'+i])), [true, true, true, false, false]);
@@ -501,6 +506,7 @@ stats.ach.n['letters.finished']=5;stats.ach.got['letters.finished#0']=now;
 stats.ach.n[multiplayerWins] = 6;
 stats.ach.got[multiplayerWins + '#0'] = now;
 stats.ach.got['tiles.bingo']=now;stats.ach.got['tiles.points#0']=now-1;
+stats.ach.got['connect.bonusBoard#0'] = retiredReload.got['connect.bonusBoard#0'];
 // Render the actual screen and run the global notice listener against a tiny DOM stand-in.
 const listeners = new Map(), notices = [], timers = [];
 globalThis.window = { location: { hash: '#/' }, addEventListener() {} };
@@ -563,6 +569,9 @@ for (const lang of ['en', 'pl']) {
       /bez pomocy|niezależnie od wyniku|without (?:help|assists)|unassisted|win or lose/i.test(description)
       || description.includes(t('mode.' + d.game) + ' '), false);
   }
+  check(`${lang}: lifetime bonus name`, t('ach.connect.bonus'), lang === 'en' ? 'A little extra' : 'Na dokładkę');
+  check(`${lang}: retired bonus text is absent`,
+    ['ach.connect.bonusBoard', 'ach.connect.bonusBoard.d'].map(key => t(key)), ['ach.connect.bonusBoard', 'ach.connect.bonusBoard.d']);
   check(`${lang}: every-length description gives both bounds`, /\b3\b.*\b13\b/.test(t('ach.letters.everyLength.d')), true);
   check(`${lang}: final tier names`, TIERS.map(k => t('tier.' + k)), lang === 'en' ? ['Common','Rare','Epic','Legendary','Mythical'] : ['Zwykły','Rzadki','Epicki','Legendarny','Mityczny']);
   check(`${lang}: action language`, t('ach.see'), lang === 'en' ? 'See it' : 'Zobacz');
@@ -572,7 +581,7 @@ for (const lang of ['en', 'pl']) {
   check(`${lang}: every summary shape has a visible tier label`,
     [...html.matchAll(/class="ach-count"><span class="ach-count-pair"><b class="num">[^<]+<\/b><svg[^]*?<\/svg><\/span><small>([^<]+)<\/small>/g)].map(m => m[1]), TIERS.map(k => t('tier.' + k)));
   check(`${lang}: selected tab name is not repeated as a heading`, html.includes(`>${t('col.all')}</h2>`), false);
-  check(`${lang}: thirty-six achievement squares`, (html.match(/data-ach="/g) ?? []).length, 36);
+  check(`${lang}: thirty-five achievement squares`, (html.match(/data-ach="/g) ?? []).length, 35);
   const cards = [...html.matchAll(/<button[^>]*data-ach="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)];
   const winsCard = cards.find(([, id]) => id === multiplayerWins)[2];
   check(`${lang}: multiplayer wins show four pips`, (winsCard.match(/class="ach-shape"/g) ?? []).length, 4);
@@ -593,13 +602,13 @@ for (const lang of ['en', 'pl']) {
   check(`${lang}: earlier awards section is absent`, html.includes('earlier-ach'), false);
   check(`${lang}: retired award date is hidden`, html.includes(t('ach.got', { d: dateTime(now - 1) })), false);
   check(`${lang}: retired award has no active tile`, html.includes('data-ach="tiles.points"'), false);
-  check(`${lang}: thirteen progress bars`, (html.match(/role="progressbar"/g) ?? []).length, 13);
-  check(`${lang}: sixty-four tier pips plus summary`, (html.match(/class="ach-shape"/g) ?? []).length, 69);
+  check(`${lang}: twelve progress bars`, (html.match(/role="progressbar"/g) ?? []).length, 12);
+  check(`${lang}: fifty-nine tier pips plus summary`, (html.match(/class="ach-shape"/g) ?? []).length, 64);
   check(`${lang}: no challenge frames`, (html.match(/class="ach-frame"/g) ?? []).length, 0);
   check(`${lang}: locked and earned tiles`, html.includes('ach-tile locked') && html.includes('ach-tile earned'), true);
   check(`${lang}: no counted-since timestamp`, html.includes(t('ach.since', { d: dateTime(stats.ach.since) })), false);
   check(`${lang}: summary counts only milestone tiers`, html.includes(t('ach.tiers', {
-    a: num(TIERED.reduce((n, d) => n + d.th.filter((_, i) => gotAt(`${d.id}#${i}`) !== null).length, 0)), b: num(64),
+    a: num(2), b: num(59),
   })), true);
   for (const key of ['tiers', 'milestones', 'challenges', 'see', 'earned', 'detail']) check(`${lang}: translated ${key}`, t('ach.' + key) !== 'ach.' + key, true);
   statsScreen(root, null, () => {});
@@ -607,8 +616,9 @@ for (const lang of ['en', 'pl']) {
   check(`${lang}: Statistics has no achievements button`, root.innerHTML.includes('href="#/achievements"'), false);
 }
 const { achievementIcon, tierShape } = await import('../app/js/achievement-icons.js');
+check('lifetime Connect bonus uses the plus drawing', achievementIcon('connect.bonus').includes('M17.5 6.5v10m-5-5h10'), true);
 for (const d of [...TIERED, ...CHALLENGES]) check('drawing: ' + d.id, achievementIcon(d.id).includes('undefined'), false);
-const newIconIds = [...Object.keys(newLadders), ...newChallenges, multiplayerWins, ...multiplayerChallenges];
+const newIconIds = ['connect.bonus', ...Object.keys(newLadders), ...newChallenges, multiplayerWins, ...multiplayerChallenges];
 const newDrawings = newIconIds.map(achievementIcon);
 check('all seventeen new achievement drawings are distinct', new Set(newDrawings).size, 17);
 check('new drawings differ from every old achievement drawing', [...TIERED, ...CHALLENGES]
@@ -854,14 +864,31 @@ check('Letters row, speed and last-try awards show before the winning reveal end
   namesOf(['letters.green#0', 'letters.newGreens', 'letters.fast', 'letters.lastTry']));
 lettersLive.stop();
 
+stats.ach.dots = { menu: false, tabs: [], ids: [] };
+stats.ach.n['connect.bonus'] = 8;
 const connectLive = await openGame(connectGameScreen, { mode: 'connect', diff: 'normal', ring: 'scat',
   found: [], shown: [], bonus: ['cat', 'sat'], hints: 0,
   board: { rows: 4, cols: 4, words: [{ w: 'scat', r: 1, c: 1, d: 'a' }] } });
 type([...'act', 'Enter']);
-check('Connect bonus-board tier shows when the third bonus is submitted', await noticesNow(), namesOf(['connect.bonusBoard#0']));
+check('third Connect bonus adds lifetime progress without a per-board notice',
+  [stats.ach.n['connect.bonus'], await noticesNow()], [9, []]);
+type([...'cats', 'Enter']);
+check('the tenth lifetime bonus shows the renamed achievement',
+  query('.achievement-notice b')?.textContent, namesOf(['connect.bonus#0'])[0]);
+check('the lifetime bonus unlock marks the card, tab and menu',
+  achievementDots(), { menu: true, tabs: ['connect'], ids: ['connect.bonus'] });
+query('.achievement-notice [data-see]').click();
+check('Zobacz opens the lifetime bonus detail in the game',
+  [location.hash, query('.achievement-detail[open] h2')?.textContent], ['#/game/' + connectLive.game.id, 'Na dokładkę']);
+check('viewing the bonus clears the card, tab and menu dots',
+  achievementDots(), { menu: false, tabs: [], ids: [] });
+check('the cleared dots are saved', JSON.parse(storage.get('wg.stats')).ach.dots, achievementDots());
+query('.achievement-detail').close();
+await Promise.resolve();
 connectLive.stop();
 
 location.hash = '#/';
+stats.ach.dots = { menu: true, tabs: ['connect', 'tiles'], ids: ['tiles.twoBlanks', 'tiles.bingo', 'connect.hardBoard'] };
 announce(['tiles.twoBlanks']);
 const notice = query('.achievement-notice');
 check('the notice groups artwork and text beside its actions',
@@ -874,6 +901,8 @@ check('See it comes before Close', [...notice.querySelectorAll('.ach-notice-acti
 check('Close has a decorative × icon', notice.querySelector('[data-dismiss] svg').getAttribute('aria-hidden'), 'true');
 notice.querySelector('[data-see]').click();
 check('See it opens details in place outside linked games', [location.hash, !!query('.achievement-detail[open]')], ['#/', true]);
+check('See it keeps indicators for other unread achievements',
+  achievementDots(), { menu: true, tabs: ['connect', 'tiles'], ids: ['tiles.bingo', 'connect.hardBoard'] });
 query('.achievement-detail').close();
 await Promise.resolve();
 for (const target of ['[data-dismiss] path', '.ach-notice-text b']) {

@@ -7,7 +7,7 @@ import { t, esc, clock, duration, plural, num } from './i18n.js';
 import { BOARD_BONUS_LOOKS, BOARD_MATERIALS } from './board-material.js';
 import { playerAppearance } from './player-icons.js';
 import { counts, settings, saveSettings, getSave, getFinished, putSave, recordMove, noteMove, tilesProgress, recordTilesEnd, recordTilesRating, playClock, gameName, newGame as makeSave } from './store.js';
-import { createHost, createGuest, nameJoinedSeat, distinctSeatNames, REACTION_ICONS, REACTION_WINDOW } from './session.js';
+import { createHost, createGuest, nameJoinedSeat, distinctSeatNames, REACTION_ICONS, REACTION_WINDOW, versionUpdate } from './session.js';
 import { net, netReady, findLanHost } from './net.js';
 import { newCode } from './net-web.js';
 import { takeLobbyLink } from './tiles-lobby.js';
@@ -18,9 +18,9 @@ import { has } from './dawg.js';
 import { cleanTiers, moveRarity, listedPct } from './rarity.js';
 import { bump, grant, playChallenges, gameChallenges, recordAchievementBest, recordTilesBoardSize } from './achievements.js';
 import { sizeOf, centre, premiums, valueOf, letterSet, wordsMade, pointsBreakdown, checkMove, apply, canExchange, boardPlayerLimit,
-  unseen, undo, loadTileWords, checkWord, fullBag, hintCost, RACK, BLANK, STANDARD, newGame as startOf, outOf, levelKey, voteFits, voteStatus, canApprove, matchSummary, replayBoard, usedPremiums } from './tiles.js';
+  unseen, undo, loadTileWords, checkWord, fullBag, hintCost, RACK, BLANK, STANDARD, newGame as startOf, outOf, levelKey, voteFits, voteStatus, canApprove, matchSummary, replayBoard, usedPremiums, movePointsBreakdown } from './tiles.js';
 import { findMoves, evaluateMoves, hintLevels, sameMove, computerMove, lookBack, LEVELS, loadSpoken } from './tiles-moves.js';
-import { UI_ICONS, playerIcon, practiceBadge, confirmClick, confirmLeaveLinkedGame, openDialog, openRules, optionsFooter, settingRows, wireSettingRows, meaningButton, wordLink, remindBt, topbar, backToResults, keepButton, wireKeep, resultHref, gameTitle, gameExitLabel, resultBanner, soundSettingRows, wireSoundSettingRows } from './ui.js';
+import { UI_ICONS, playerIcon, practiceBadge, confirmClick, confirmLeaveLinkedGame, openDialog, openRules, gameOptionsButton, openGameOptions, gameOptionsHeading, gameAppearanceRows, gameSoundTab, settingRows, meaningButton, wordLink, remindBt, topbar, backToResults, keepButton, wireKeep, resultHref, gameTitle, gameExitLabel, resultBanner } from './ui.js';
 import { fitAll } from './fit.js';
 import { playCue, scheduleCues, tilesMoveCue } from './sound.js';
 import { shareTilesStory } from './tiles-share.js';
@@ -33,16 +33,8 @@ export { playerIcon } from './ui.js';
 
 function pointsHtml(detail) {
   const points = n => `<strong>${n} <small>${t('tiles.hist.pts')}</small></strong>`;
-  const bonusName = key => t('stats.tiles.bonus.' + key);
-  const tile = l => {
-    const bonus = LABEL[l.premium], letter = esc(l.ch.toUpperCase());
-    return `<div class="tl-calc-letter${bonus ? ' ' + bonus : ''}">
-      <b class="tl-calc-face"><span${l.blank ? ` aria-label="${letter} (${t('tiles.blankName')})"` : ''}>${letter}</span><small class="tl-calc-value">${l.value}</small></b>
-      ${bonus ? `<small class="tl-calc-bonus" role="img" aria-label="${bonusName(l.premium)}" title="${bonusName(l.premium)}">${premiumMark(bonus)}${settings.tilesBonusMarks === 'symbols' ? bonus[1] : ''}</small>` : ''}
-    </div>`;
-  };
   const words = detail.words.map(w => `<div class="tl-calc-row">
-    ${w.letters ? `<div class="tl-calc-letters">${w.letters.map(tile).join('')}</div>` : `<b class="tl-calc-word">${esc(w.w.toUpperCase())}</b>`}
+    ${w.letters ? pointsLettersHtml(w.letters) : `<b class="tl-calc-word">${esc(w.w.toUpperCase())}</b>`}
     ${w.score == null ? '' : `<div class="tl-calc-result">${w.multiplier > 1
       ? `<span>${w.score / w.multiplier} × ${w.multiplier}</span>` : ''}${points(w.score)}</div>`}
   </div>`);
@@ -51,6 +43,18 @@ function pointsHtml(detail) {
   return `<div class="tl-calculation"><div>${words.join('')}${detail.bonus
     ? `<div class="tl-calc-row tl-calc-bingo"><span>${t('tiles.sevenBonus')}</span>${points('+' + detail.bonus)}</div>` : ''}</div>
     <div class="tl-calc-total"><span>${t('tiles.pointsTotal')}</span>${points(detail.score)}</div></div>`;
+}
+
+export function pointsLettersHtml(letters) {
+  const tile = l => {
+    const bonus = LABEL[l.premium], letter = esc(l.ch.toUpperCase());
+    const bonusName = bonus ? t('stats.tiles.bonus.' + l.premium) : '';
+    return `<div class="tl-calc-letter${bonus ? ' ' + bonus : ''}">
+      <b class="tl-calc-face"><span${l.blank ? ` aria-label="${letter} (${t('tiles.blankName')})"` : ''}>${letter}</span><small class="tl-calc-value">${l.value}</small></b>
+      ${bonus ? `<small class="tl-calc-bonus" role="img" aria-label="${bonusName}" title="${bonusName}">${premiumMark(bonus)}${settings.tilesBonusMarks === 'symbols' ? bonus[1] : ''}</small>` : ''}
+    </div>`;
+  };
+  return `<div class="tl-calc-letters" style="--letters:${letters.length}">${letters.map(tile).join('')}</div>`;
 }
 
 const svg = paths => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
@@ -69,7 +73,6 @@ const ICON = {
   share: svg('<path d="M12 16V3m-4 4 4-4 4 4M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>'),
 };
 const FIND = svg('<circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path>');
-const LIST = svg('<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"></path>');
 const DOT = '<span class="dot">·</span>';
 const ERR = { line: 'tiles.err.line', gap: 'tiles.err.gap', alone: 'tiles.err.touch', centre: 'tiles.err.centre', single: 'tiles.err.single', long: 'tiles.check.long' };
 // Motion and zoom (design NOTES): the computer "thinks" 900 ms, who-starts shows 1200 ms;
@@ -637,6 +640,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   let hostingTask;
   let party = null, linkUp = false, linkNote = '', retry = 0, beat = 0, myPhone = '', myWifi = true, roomCode = '';
   let qrPayload = '', qrImage = '';
+  let updateNeeded = null;
   let asked = null, hereList = [], ended = '', frozenLive = null;   // host: a phone waiting to be let in; guest: who is there, why it ended
   let moveNotice = '', joining = false, hostStarting = false;
   let localOpen = true, nativePaused = false, pausedAt = 0;
@@ -890,7 +894,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     status.innerHTML = `<div class="ps-row${np > 2 ? ' many' : ''}">${S.players.map((_, p) => chip(p)).join('')}</div>
       <button class="ps-bag" type="button" data-open="unseen" aria-label="${t('tiles.unseen')}"><span class="nm">${t('tiles.bag')}</span><span class="sc">${S.bag.length}</span></button>
       ${open ? othersHtml() : ''}
-      <div class="status-actions"><a class="btn btn-ghost tl-exit" href="#/games/tiles">${UI_ICONS.saveExit}<span>${gameExitLabel(linked)}</span></a>${practiceBadge(game)}<button class="btn btn-ghost tl-find" type="button" data-open="check" aria-label="${t('tiles.check')}" title="${t('tiles.check')}">${FIND}</button>${['zoomIn', 'wholeBoard'].map(act => `<button class="btn btn-ghost tl-find" type="button" data-act="${act}" aria-label="${t('tiles.' + act)}" title="${t('tiles.' + act)}">${ICON[act]}</button>`).join('')}<button class="btn btn-ghost tl-opts" type="button" data-act="options">${LIST}<span>${t('tiles.options')}</span></button></div>`;
+      <div class="status-actions"><a class="btn btn-ghost tl-exit" href="#/games/tiles">${UI_ICONS.saveExit}<span>${gameExitLabel(linked)}</span></a>${practiceBadge(game)}<button class="btn btn-ghost tl-find" type="button" data-open="check" aria-label="${t('tiles.check')}" title="${t('tiles.check')}">${FIND}</button>${['zoomIn', 'wholeBoard'].map(act => `<button class="btn btn-ghost tl-find" type="button" data-act="${act}" aria-label="${t('tiles.' + act)}" title="${t('tiles.' + act)}">${ICON[act]}</button>`).join('')}${gameOptionsButton()}</div>`;
     paintClock();
     paintZoomTools();
     const row = status.querySelector('.ps-row.many');
@@ -1234,14 +1238,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     if (id === 'draft') detail = pointsBreakdown(S, placedOf());
     else {
       const i = Number(id), move = S.moves[i];
-      // Older saves can lack placements. Only show reconstructed tile values if they match the recorded move.
-      if (move.placed?.length && S.moves.slice(0, i).every(m => !['play', 'withdrawn'].includes(m.kind) || m.placed?.length)) {
-        const state = { ...S, cells: replayBoard(S, S.moves, i).cells };
-        const scored = pointsBreakdown(state, move.placed);
-        if (scored.score === move.score && (!move.words || (scored.words.length === move.words.length
-          && scored.words.every((w, j) => w.w === move.words[j].w && (move.words[j].score ?? w.score) === w.score)))) detail = scored;
-      }
-      detail ??= { words: move.words ?? [], score: move.score };
+      detail = movePointsBreakdown(S, i) ?? { words: move.words ?? [], score: move.score };
     }
     const title = t('tiles.pointsExplain');
     if (closePoints) closePoints();
@@ -1581,7 +1578,9 @@ export async function tilesGameScreen(root, id, archived = false) {
         gameExitLabel(linked)}</button></div></div>`;
     } else if (linked && !host && ended && !S.over) {
       const name = `<b>${esc(nameOf(S, hostSeat()))}</b>`;
-      html += `<div class="tl-hand tl-wait" role="dialog"><strong>${t('net.ended.' + ended, { name })}</strong><p class="help">${t('net.ended.' + ended + 'Help', { name })}</p>${waitingMove() ? `<p class="help">${t('net.moveUnconfirmed')}</p>` : ''}<div class="acts">${
+      const help = ended === 'version' && updateNeeded
+        ? t(updateNeeded.key, updateNeeded.vars) : t('net.ended.' + ended + 'Help', { name });
+      html += `<div class="tl-hand tl-wait" role="dialog"><strong>${t('net.ended.' + ended, { name })}</strong><p class="help">${help}</p>${waitingMove() ? `<p class="help">${t('net.moveUnconfirmed')}</p>` : ''}<div class="acts">${
         ended === 'lost' ? `<button class="btn btn-primary" type="button" data-act="netRetry">${t('tiles.bt.retry')}</button>` : ''}<button class="btn btn-ghost" type="button" data-act="netBack">${t('net.back')}</button></div></div>`;
     }
     if (handOver) {
@@ -2878,70 +2877,57 @@ export async function tilesGameScreen(root, id, archived = false) {
     box.hidden = false;
   }
 
-  // V1 text tabs (owner, 2026-11-20), with the last tab and scroll position kept for this game.
-  let optionsTab = 'history', optionsScroll = 0;
+  const optionsState = { tab: 'history', scroll: 0 };
 
   function openOptions() {
     if (S.over || closeOptions) return;
     let olderHistory;
-    const heading = (icon, label) => `<h2><span class="category-icon" aria-hidden="true">${UI_ICONS[icon]}</span>${t(label)}</h2>`;
-    const renderTab = {
-      history(restoreScroll) {
+    const tabs = [{
+      id: 'history', label: t('tiles.history'),
+      render(restoreScroll) {
         const history = histHtml(null, restoreScroll ? Infinity : firstHistoryRows);
         olderHistory = history.olderRows;
-        return `${heading('time', 'tiles.history')}
+        return `${gameOptionsHeading('time', 'tiles.history')}
           <div class="seg op-filter">
             <button type="button" data-filter="" aria-pressed="true" class="on"><span>${t('tiles.hist.all')}</span></button>
             ${S.players.map((_, p) => `<button type="button" data-filter="${p}" aria-pressed="false">${iconOf(p)}<span>${esc(nameOf(S, p))}</span></button>`).join('')}
           </div><div class="op-history-list">${history.html}</div>`;
       },
-      look() {
+      wire: panel => appendOlderHistory(panel, olderHistory),
+      refresh(panel) {
+        const value = panel.querySelector('[data-filter][aria-pressed=true]').dataset.filter;
+        panel.querySelector('.op-history-list').innerHTML = histHtml(value === '' ? null : +value).html;
+      },
+    }, {
+      id: 'look', label: t('tiles.visual'),
+      render() {
         const tile = (ch, colour = '') => `<span class="rt" aria-hidden="true"${colour ? ` style="--tl-tile:${colour}"` : ''}>${ch}<i class="p">1</i></span>`;
-        const items = [['buttonSize', t('set.buttonSize'), '', ['100', '115', '130', '150', '175'].map(v => [v, t('set.buttonSizePercent', { n: v })])],
-          ['theme', t('set.theme'), '', ['dark', 'light', 'system'].map(v => [v, t('theme.' + v)])],
+        const items = [
           ['tilesLast', t('tiles.last'), t('tiles.lastHelp')],
           ['tilesTile', t('tiles.tile'), t('tiles.tileHelp'), TILE_LOOKS.map(([k, c]) => [k, tile('A', c) + `<small>${t('tiles.tile.' + k)}</small>`, t('tiles.tile.' + k)])],
           ['tiles3d', t('tiles.raised'), t('tiles.raisedHelp')],
           ['tilesBonusMarks', t('tiles.bonusMarks'), '', BONUS_MARKS.map(v => [v, t('tiles.bonusMarks.' + v)])]];
         const colours = settingRows([['tilesBoardStyle', t('tiles.boardStyle'), t('tiles.boardStyleHelp'), ['classic', 'muted'].map(v => [v, t('tiles.boardStyle.' + v)])]]);
-        return `<div class="op-look-head">${heading('display', 'tiles.visual')}<div class="op-preview">${[...'TILES'].map(ch => tile(ch)).join('')}</div></div>
-          ${settingRows(items)}${boardMaterialPicker('gs-row col')}
+        return `<div class="op-look-head">${gameOptionsHeading('display', 'tiles.visual')}<div class="op-preview">${[...'TILES'].map(ch => tile(ch)).join('')}</div></div>
+          ${gameAppearanceRows(items)}${boardMaterialPicker('gs-row col')}
           ${boardBonusPicker('gs-row')}${settingRows([['tilesCb', t('tiles.cb'), t('tiles.cbHelp')]])}
           <div data-board-colours${settings.tilesBoardMaterial === 'plain' ? '' : ' hidden'}>${colours}</div>`;
       },
-      players() {
+      wire(panel) {
+        wireBoardMaterial(panel);
+        wireBoardBonus(panel, () => paintBoard());
+      },
+    }, {
+      id: 'players', label: t('net.players'),
+      render() {
         const items = [
           ...(S.rules.rating === false ? [] : [['tilesRate', t('tiles.rate.setting'), t('tiles.rate.settingHelp') + (S.rules.rating === 'score' ? ' ' + t('tiles.rate.fixed') : ' ' + t('help.bestNote')), RATE_LOOKS.map(([v, k]) => [v, t('tiles.rate.look.' + k)])]]),
           ['tilesUnder', t('tiles.under'), t('tiles.underHelp'), ['rating', 'rarity', 'both'].map(v => [v, t('tiles.under.' + v)])],
           ...(linked ? [['tilesReactions', t('tiles.reactions'), t('tiles.reactionsHelp')]] : [])];
         const people = host ? hostSection() : `<ul class="op-players">${S.players.map((_, p) => `<li><div class="op-who pc${p}"><i class="tl-player-icon" aria-hidden="true">${iconOf(p)}</i><span>${esc(nameOf(S, p))}</span></div></li>`).join('')}</ul>`;
-        return `${heading('online', 'net.players')}${people}${settingRows(items)}${host ? `<button class="btn btn-ghost btn-danger op-end" type="button">${t('net.endGame')}</button>` : ''}`;
+        return `${gameOptionsHeading('online', 'net.players')}${people}${settingRows(items)}${host ? `<button class="btn btn-ghost btn-danger op-end" type="button">${t('net.endGame')}</button>` : ''}`;
       },
-      sound: () => heading('general', 'set.sound') + soundSettingRows('gs-row', 'op-'),
-    };
-    const tabs = [['history', t('tiles.history')], ['look', t('tiles.visual')], ['players', t('net.players')], ['sound', t('set.sound')]];
-    const { dlg, close } = openDialog(t('tiles.options'), `<div class="op-tabs" role="tablist" aria-label="${t('tiles.options')}">${tabs.map(([id, label]) => `<button type="button" role="tab" id="op-tab-${id}" data-tab="${id}" aria-controls="op-${id}" aria-selected="${id === optionsTab}" tabindex="${id === optionsTab ? 0 : -1}">${label}</button>`).join('')}</div>
-      <div class="op-content">${tabs.map(([id]) => `<section id="op-${id}" role="tabpanel" aria-labelledby="op-tab-${id}"${id === optionsTab ? `>${renderTab[id](optionsScroll)}` : ' hidden>'}</section>`).join('')}</div>${optionsFooter()}`,
-    { className: 'tl-options', onClose: () => {
-      optionsScroll = content.scrollTop;
-      endPreview();
-      window.removeEventListener('keydown', tabKeys, true);
-      closeOptions = null;
-    } });
-    closeOptions = close;
-    dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
-    const content = dlg.querySelector('.op-content');
-    if (optionsScroll) content.scrollTop = optionsScroll;
-
-    function wireTab(id, panel) {
-      if (id === 'history') {
-        appendOlderHistory(panel, olderHistory);
-      } else if (id === 'look') {
-        wireBoardMaterial(panel);
-        wireBoardBonus(panel, () => paintBoard());
-      } else if (id === 'sound') {
-        wireSoundSettingRows(panel);
-      } else if (id === 'players') {
+      wire(panel, close) {
         // The host's rating rules can hide the best move even when the player usually sees it.
         const best = panel.querySelector('[data-key=tilesRate][data-v=true]');
         if (S.rules.rating === 'score' && best) {
@@ -2951,54 +2937,30 @@ export async function tilesGameScreen(root, id, archived = false) {
             panel.querySelector('[data-key=tilesRate][data-v=score]')?.classList.add('on');
           }
         }
-        const refitDialog = () => fitAll(dlg);
+        const refitDialog = () => fitAll(panel.closest('dialog'));
         const skipNow = panel.querySelector('[data-skipturn]');
         if (skipNow) confirmClick(skipNow, () => { close(); skipTurn(); }, refitDialog);
         panel.querySelectorAll('[data-remove]').forEach(b => confirmClick(b, () => { close(); removeSeat(+b.dataset.remove); }, refitDialog));
         const endAll = panel.querySelector('.op-end');
         if (endAll) confirmClick(endAll, () => { close(); thinking = false; act({ type: 'end' }, true); }, refitDialog);
-      }
-    }
-    wireTab(optionsTab, dlg.querySelector('#op-' + optionsTab));
-    const selectTab = id => {
-      optionsTab = id;
-      dlg.querySelectorAll('[data-tab]').forEach(b => { const on = b.dataset.tab === id; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
-      const panel = dlg.querySelector('#op-' + id);
-      const firstVisit = !panel.firstElementChild;
-      if (firstVisit) {
-        panel.innerHTML = renderTab[id]();
-        wireTab(id, panel);
-      } else if (id === 'history') {
-        const value = panel.querySelector('[data-filter][aria-pressed=true]').dataset.filter;
-        panel.querySelector('.op-history-list').innerHTML = histHtml(value === '' ? null : +value).html;
-      }
-      dlg.querySelectorAll('[role=tabpanel]').forEach(p => { p.hidden = p !== panel; });
-      content.scrollTop = 0;
-    };
-    const tabKeys = e => {
-      const tab = e.target.closest('[data-tab]');
-      if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-      e.preventDefault();
-      const i = tabs.findIndex(([id]) => id === tab.dataset.tab);
-      const step = e.key === 'ArrowRight' ? 1 : -1;
-      const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (i + step + tabs.length) % tabs.length;
-      selectTab(tabs[next][0]);
-      dlg.querySelector(`[data-tab="${tabs[next][0]}"]`).focus();
-    };
-    window.addEventListener('keydown', tabKeys, true);
+      },
+    }, gameSoundTab()];
+    const { dlg, close } = openGameOptions(tabs, optionsState, {
+      onChange: key => { if (key === 'tilesTile') applyTileLook(); repaint(); },
+      onGuide: () => openRules('tiles', topics(S.rules)),
+      onGiveUp: giveUp,
+      onClose: () => { endPreview(); closeOptions = null; },
+    });
+    closeOptions = close;
     dlg.addEventListener('click', e => {
       if (e.target.closest('[data-definition]')) return showMeaning(e);
       if (e.target.closest('[data-move-points]')) return showPoints(e);
-      const tab = e.target.closest('[data-tab]'), filter = e.target.closest('[data-filter]');
-      if (tab) selectTab(tab.dataset.tab);
+      const filter = e.target.closest('[data-filter]');
       if (filter) {
         dlg.querySelector('.op-history-list').innerHTML = histHtml(filter.dataset.filter === '' ? null : +filter.dataset.filter).html;
         dlg.querySelectorAll('[data-filter]').forEach(b => { b.classList.toggle('on', b === filter); b.setAttribute('aria-pressed', b === filter); });
       }
-      if (e.target.closest('[data-guide]')) { close(); openRules('tiles', topics(S.rules)); }
     });
-    wireSettingRows(dlg, key => { if (key === 'tilesTile') applyTileLook(); repaint(); });
-    confirmClick(dlg.querySelector('.op-quit'), () => { close(); giveUp(); });
 
     let hold, suppressClick = false;
     const page = document.documentElement;
@@ -3251,7 +3213,7 @@ export async function tilesGameScreen(root, id, archived = false) {
         refused: () => { ended = 'refused'; closeGuest(); },
         full: () => { ended = 'full'; closeGuest(); },
         started: () => { ended = 'started'; closeGuest(); },
-        version: () => { ended = 'version'; closeGuest(); },
+        version: m => { updateNeeded = versionUpdate(m); ended = 'version'; closeGuest(); },
         differentGame: () => { ended = 'differentGame'; closeGuest(); },
         saveConflict: () => { ended = 'saveConflict'; closeGuest(); },
       } });

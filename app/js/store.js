@@ -1,7 +1,7 @@
 // Settings, saved games and lifetime stats. Everything lives in localStorage; the desktop/Android
 // wrappers pin the WebView's storage folder outside the install dir so updates never touch it.
 import { t } from './i18n.js';
-import { BINGO, results, usedPremiums, sizeOf } from './tiles.js';
+import { BINGO, results, usedPremiums, sizeOf, movePointsBreakdown } from './tiles.js';
 import { feedback } from './letters.js';
 import { BACKUP_SECTIONS, backupPreferences, restoreBackupSections } from './backup-data.js';
 import { boardBonusPreference, boardMaterialPreference } from './board-material.js';
@@ -117,7 +117,8 @@ export const trackAchievements = tracking => { achievementTracking = tracking; }
 //   Connect: f (words found without a hinted letter), fh (with one), b (bonus words), h (hints), long, gn (the game's name)
 //   Tiles: device-owned settled placements and tiles, natural completion, boardSize, plus historical result fields;
 //          wc (words formed), wp (word points, without rack bonus), seven,
-//          bw (best word), bwb (best word with rack bonus), long (longest word), all { w, score, at },
+//          bw (best word), bwb (best word with rack bonus), long (longest word), all { w, score, at };
+//          v holds face values (0 for a blank), p holds the active premiums in letter order (. for none);
 //          bx (bonus-square uses, d / t = 2× / 3× letter, D / T = 2× / 3× word).
 stats.rec ??= {};
 if (!stats.before) {
@@ -494,31 +495,49 @@ export const tilesRecord = (state, only) => { const r = results(state, only); re
 export function tilesProgress(game, only = -1) {
   const state = game.state, r = stats.rec[game.id];
   const end = state.pending?.before?.moves?.length ?? state.moves.length;
-  const mine = state.moves.slice(game.statsDone ?? end, end).filter(m => m.kind === 'play' &&
+  const start = game.statsDone ?? end;
+  const mine = state.moves.slice(start, end).map((m, i) => ({ m, i: start + i })).filter(({ m }) => m.kind === 'play' &&
     !state.players[m.p]?.cpu && (only < 0 || m.p === only));
   game.statsDone = end;
   // New fields start with locally owned, settled moves; never backfill a remote seat (owner, 2026-11-20).
   const quality = { wc: r?.wc || 0, wp: r?.wp || 0, seven: r?.seven || 0,
     bw: r?.bw ?? null, bwb: r?.bwb ?? null, long: r?.long ?? null, bx: { d: 0, t: 0, D: 0, T: 0, ...r?.bx } };
   const bingoBonus = state.rules?.bingo ?? BINGO;
-  if (counts(game)) for (const m of mine.filter(m => !m.hinted && !m.approved)) {
+  if (counts(game)) for (const { m, i } of mine.filter(({ m }) => !m.hinted && !m.approved)) {
+    let detail;
+    const record = (w, j, score = w.score) => {
+      detail ??= movePointsBreakdown(state, i) ?? { words: [] };
+      const word = { w: w.w, score, at: Date.now() };
+      const letters = detail.words[j]?.letters;
+      if (letters) {
+        word.v = letters.map(l => l.value);
+        const premiums = letters.map(l => l.premium || '.').join('').replace(/\.+$/, '');
+        if (premiums) word.p = premiums;
+      }
+      return word;
+    };
     const main = m.words?.[0];
     if (m.bingo && bingoBonus > 0 && main) {
       const score = main.score + bingoBonus;
-      if (!quality.bwb || score > quality.bwb.score) quality.bwb = { w: main.w, score, at: Date.now() };
+      if (!quality.bwb || score > quality.bwb.score) quality.bwb = record(main, 0, score);
     }
-    for (const w of m.words ?? []) {
-      const word = { w: w.w, score: w.score, at: Date.now() };
+    for (const [j, w] of (m.words ?? []).entries()) {
       quality.wc++;
       quality.wp += w.score;
-      if ([...w.w].length === 7) quality.seven++;
-      if (!quality.bw || word.score > quality.bw.score) quality.bw = word;
-      if (!quality.long || [...word.w].length > [...quality.long.w].length) quality.long = word;
+      const length = [...w.w].length;
+      if (length === 7) quality.seven++;
+      const best = !quality.bw || w.score > quality.bw.score;
+      const longest = !quality.long || length > [...quality.long.w].length;
+      if (best || longest) {
+        const word = record(w, j);
+        if (best) quality.bw = word;
+        if (longest) quality.long = word;
+      }
     }
     for (const k of usedPremiums(state, m)) if (k in quality.bx) quality.bx[k]++;
   }
   return { ...tilesRecord(state, only), moves: (r?.moves || 0) + mine.length,
-    tiles: (r?.tiles || 0) + mine.reduce((n, m) => n + (m.placed?.length ?? 0), 0), ...quality };
+    tiles: (r?.tiles || 0) + mine.reduce((n, { m }) => n + (m.placed?.length ?? 0), 0), ...quality };
 }
 
 // Points credited for rated moves and the corresponding benchmarks, summed in the end review.
@@ -615,9 +634,9 @@ export function totals(mode, lang = 'all', saved = stats) {
   }
   const wordGames = fair.filter(r => Number.isFinite(r.wc) && Number.isFinite(r.wp));
   const wordsFormed = wordGames.reduce((n, r) => n + r.wc, 0), wordPoints = wordGames.reduce((n, r) => n + r.wp, 0);
-  const bestWord = fair.reduce((a, r) => r.bw && (!a || r.bw.score > a.score) ? r.bw : a, null);
-  const bestWordWithBonus = fair.reduce((a, r) => r.bwb && (!a || r.bwb.score > a.score) ? r.bwb : a, null);
-  const longest = fair.reduce((a, r) => r.long && (!a || [...r.long.w].length > [...a.w].length) ? r.long : a, null);
+  const bestWord = fair.reduce((a, r) => r.bw?.w && (!a || r.bw.score > a.score) ? { ...r.bw, lang: r.lang } : a, null);
+  const bestWordWithBonus = fair.reduce((a, r) => r.bwb?.w && (!a || r.bwb.score > a.score) ? { ...r.bwb, lang: r.lang } : a, null);
+  const longest = fair.reduce((a, r) => r.long?.w && (!a || [...r.long.w].length > [...a.w].length) ? { ...r.long, lang: r.lang } : a, null);
   const bestGames = {};
   const addBest = (size, score) => {
     if (Number.isFinite(score) && (bestGames[size] == null || score > bestGames[size])) bestGames[size] = score;

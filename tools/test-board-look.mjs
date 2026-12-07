@@ -20,7 +20,7 @@ const { newGame, sizeOf, premiums, apply } = await import('../app/js/tiles.js');
 const { BOARD_BONUS_LOOKS } = await import('../app/js/board-material.js');
 const { boardInner, boardBonusPicker, wireBoardBonus, boardStyleSeg, boardMaterialPicker, wireBoardMaterial, topics, LABEL, BONUS_MARKS, TILE_LOOKS, RATE_LOOKS, tileSwatch, applyTileLook, finalOrder, removedPlayer } = await import('../app/js/tiles-game.js');
 const { settingsScreen, tilesNewScreen } = await import('../app/js/screens.js');
-const { UI_ICONS, playerIcon, optionsFooter, settingRows, wireSettingRows, soundSettingRows, wireSoundSettingRows } = await import('../app/js/ui.js');
+const { playerIcon, openGameOptions, gameOptionsHeading, gameAppearanceRows, gameSoundTab, settingRows } = await import('../app/js/ui.js');
 const source = read('app/js/tiles-game.js');
 const materials = ['plain', 'oak', 'walnut', 'ebony', 'marble', 'felt'];
 check('A fresh save defaults to Plain with automatic bonuses',
@@ -289,15 +289,32 @@ settings.tilesCb = false;
 
 // Execute the real closed-over Options function, with a repaint counter and the real shared row wiring.
 const optionDom = new JSDOM();
-let dialog, repaints = 0, boardPaints = 0;
-const optionsStart = source.indexOf("  let optionsTab = 'history'");
+const optionDocument = optionDom.window.document;
+optionDom.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+optionDom.window.HTMLDialogElement.prototype.close = function () { this.open = false; };
+document.body = optionDocument.body;
+document.createElement = optionDocument.createElement.bind(optionDocument);
+let dialog, closeDialog, repaints = 0, boardPaints = 0;
+const guideActions = [];
+const optionsStart = source.indexOf('  const optionsState = ');
 const options = source.slice(optionsStart, source.indexOf('  // ── several phones', optionsStart));
-const context = { UI_ICONS, iconOf: p => playerIcon(context.S, p), S: { rules: {}, players: [{}, { cpu: true }] }, nameOf: (_, p) => p ? 'Computer' : 'You', esc: s => s,
+const context = { iconOf: p => playerIcon(context.S, p), S: { rules: {}, players: [{}, { cpu: true }] }, nameOf: (_, p) => p ? 'Computer' : 'You', esc: s => s,
   firstHistoryRows: 18, histHtml: () => ({ html: '<p>History rows</p>', olderRows: [] }), appendOlderHistory() {},
   host: false, linked: false, settings, t, BONUS_MARKS, TILE_LOOKS, RATE_LOOKS,
-  document, window: { addEventListener() {}, removeEventListener() {} }, optionsFooter, settingRows, wireSettingRows, soundSettingRows, wireSoundSettingRows, boardMaterialPicker, wireBoardMaterial, boardBonusPicker, wireBoardBonus, applyTileLook, paintBoard() { boardPaints++; }, repaint() { repaints++; }, confirmClick() {},
-  openDialog(title, html) { dialog = optionDom.window.document.createElement('dialog'); dialog.innerHTML = html; return { dlg: dialog, close() {} }; } };
-const openOptions = () => runInNewContext(`(() => { let closeOptions;\n${options}\nopenOptions(); })()`, context);
+  document, gameOptionsHeading, gameAppearanceRows, gameSoundTab, settingRows, boardMaterialPicker, wireBoardMaterial,
+  boardBonusPicker, wireBoardBonus, applyTileLook, paintBoard() { boardPaints++; }, repaint() { repaints++; }, confirmClick() {},
+  topics: rules => rules, openRules: (mode, rules) => guideActions.push([mode, rules === context.S.rules]), giveUp() {},
+  openGameOptions(tabs, state, callbacks) {
+    ({ dlg: dialog, close: closeDialog } = openGameOptions(tabs, state, {
+      ...callbacks, onClose: () => { guideActions.push('close'); callbacks.onClose(); },
+    }));
+    return { dlg: dialog, close: closeDialog };
+  },
+};
+const openOptions = () => {
+  if (dialog?.open) closeDialog();
+  runInNewContext(`(() => { let closeOptions;\n${options}\nopenOptions(); })()`, context);
+};
 const tab = id => dialog.querySelector(`[data-tab="${id}"]`).click();
 openOptions();
 check('Options has exactly four tabs with History selected', (dialog.innerHTML.match(/role="tab" /g) || []).length, 4);
@@ -312,10 +329,6 @@ check('Options uses real tiles for all colour choices', (dialog.innerHTML.match(
 check('Options has no Settings or Resume action', /tiles.opt.settings|data-go="hist"|op-sec|Resume/.test(dialog.innerHTML), false);
 check('Options places matching outline buttons on both sides of its footer',
   /<footer class="op-foot">\s*<button class="btn btn-outline op-how"[^>]*data-guide="">[\s\S]*?<\/button>\s*<button class="btn btn-outline btn-danger op-quit"/.test(dialog.innerHTML), true);
-const guideActions = [], makeDialog = context.openDialog;
-context.openDialog = (title, html) => ({ ...makeDialog(title, html), close() { guideActions.push('close'); } });
-context.topics = rules => rules;
-context.openRules = (mode, rules) => guideActions.push([mode, rules === context.S.rules]);
 for (const lang of ['en', 'pl']) {
   setLang(lang);
   openOptions();
@@ -327,6 +340,7 @@ for (const lang of ['en', 'pl']) {
   guide.click();
   check(`${lang}: How to play closes Options before opening the existing rules`, guideActions, ['close', ['tiles', true]]);
 }
+openOptions();
 tab('look');
 check('Options keeps bonus marks next to the other board looks',
   [...dialog.innerHTML.matchAll(/data-key="(tilesBonus|tilesBonusMarks|tilesBoardStyle|tilesCb)"/g)].map(m => m[1]).filter((k, i, keys) => i === keys.indexOf(k)),
@@ -370,10 +384,14 @@ context.confirmClick = button => confirmations.push(button);
 openOptions();
 tab('players');
 check('Host end game lives inside Players', /id="op-players"[\s\S]*class="btn btn-ghost btn-danger op-end"[\s\S]*<\/section>/.test(dialog.innerHTML), true);
-check('Host and own Give up retain confirmation wiring', confirmations.map(b => b.className || Object.keys(b.dataset)[0]),
-  ['btn btn-outline btn-danger op-quit', 'skipturn', 'remove', 'btn btn-ghost btn-danger op-end']);
+check('Host management retains confirmation wiring', confirmations.map(b => b.className || Object.keys(b.dataset)[0]),
+  ['skipturn', 'remove', 'btn btn-ghost btn-danger op-end']);
+const quit = dialog.querySelector('.op-quit');
+quit.click();
+check('Give up still asks for confirmation', quit.dataset.armed, '1');
 check('Host management is not collapsed inside the Players tab', !source.match(/function hostSection\(\)[\s\S]*?\n  \}/)[0].includes('<details'), true);
 context.host = false;
+closeDialog();
 optionDom.window.close();
 
 settings.tilesLast = true;

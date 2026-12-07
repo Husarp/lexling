@@ -3,7 +3,7 @@ import { replaceRoute } from './navigation.js';
 import { t, plural, esc, num, clock, languageName } from './i18n.js';
 import { counts, markPractice, settings, getSave, getFinished, putSave, recordGuess, recordEnd, noteMove, bestGuessWin, playClock } from './store.js';
 import { load, resolve, suggest, rankAll, pct, hint, HINT_FLOOR } from './engine.js';
-import { UI_ICONS, topbar, menuLink, backToResults, keepButton, wireKeep, resultHref, practiceBadge, fillColor, saveExitButton, outcome, gearButton, wireGear, meaningButton, wordLink, gameTitle, flashTap, openDialog } from './ui.js';
+import { UI_ICONS, topbar, menuLink, backToResults, keepButton, wireKeep, resultHref, practiceBadge, fillColor, saveExitButton, outcome, gameOptionsButton, wireGameOptions, meaningButton, wordLink, gameTitle, flashTap, confirmHint, openDialog } from './ui.js';
 import { fitAll } from './fit.js';
 import { playCue } from './sound.js';
 import { bump } from './achievements.js';
@@ -26,7 +26,7 @@ export async function gameScreen(root, id, archived = false) {
     <div id="board"></div>
   </main>
 </div>`;
-  if (!archived) wireGear(root, 'guess', { onGiveUp: () => playing() && finish(false) });
+  if (!archived) wireGameOptions(root, 'guess', { onGiveUp: () => playing() && finish(false) });
   const $ = sel => root.querySelector(sel);
   const board = $('#board');
   let input, ac, items = [], hl = 0, picked = false;
@@ -39,7 +39,7 @@ export async function gameScreen(root, id, archived = false) {
       + stat(t('game.category'), game.friend ? '—' : t('cat.' + game.cat))
       + stat(t('game.language'), languageName(game.lang))
       + (playing()
-        ? `<div class="status-actions">${saveExitButton('guess')}${practiceBadge(game)}${gearButton('gs-inrow')}</div>`
+        ? `<div class="status-actions">${saveExitButton('guess')}${practiceBadge(game)}${gameOptionsButton()}</div>`
         : stat(t('game.time'), clock(game.timeMs), false));
   }
 
@@ -137,11 +137,7 @@ export async function gameScreen(root, id, archived = false) {
     const found = hint(m, rank, secretIdx, { best: bestRank(), taken: game.guesses.map(g => g.w) });
     if (!found) return say(t(bestRank() && bestRank() <= HINT_FLOOR ? 'game.hintNone' : 'game.hintFail'));
     if (!counts(game)) return giveHint(found);
-    const { dlg, close } = openDialog(t('game.hint'), `<p class="help">${t('game.hintConfirm')}</p>
-      <div class="gs-acts"><button class="btn btn-ghost" type="button" data-keep autofocus>${t('game.keepPlaying')}</button><button class="btn btn-primary" type="button" data-use>${t('game.useHint')}</button></div>`,
-    { icon: UI_ICONS.hint, showClose: false });
-    dlg.querySelector('[data-keep]').addEventListener('click', close);
-    dlg.querySelector('[data-use]').addEventListener('click', () => { close(); giveHint(found); });
+    confirmHint('game.hintConfirm', () => giveHint(found));
   }
 
   // A hint lands in the list like a guess, but marked as one: it shows its rank, so it moves the game

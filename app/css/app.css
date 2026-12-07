@@ -242,7 +242,6 @@ input[type=range]{width:100%;accent-color:var(--accent);height:28px}
 [data-screen=game] .stat .num{font-size:clamp(24px,5vw,32px)}
 [data-screen=game] .status-actions{margin-left:auto;display:flex;gap:var(--space-1);flex-wrap:wrap}
 /* the settings in the row of Save & exit and Give up, on its right (owner, 2026-09-28) */
-.status-actions .gs-inrow{margin-left:auto;min-width:40px;padding:0 var(--space-2)}
 @media (max-width:400px){[data-screen=game] .status-actions{margin-left:0;width:100%}}
 [data-screen=game] .guess-input{position:relative}
 [data-screen=game] .guess-input .input{min-height:56px;font-size:clamp(18px,4.5vw,22px);padding-right:112px}
@@ -775,7 +774,6 @@ html:not([data-kb]) [data-screen=letters].fit.kbon .play{flex:1 1 auto;min-heigh
 .cn-entry{flex:none}
 .cn-tap-actions{display:flex;justify-content:center;gap:var(--space-2);margin-top:var(--space-1)}
 .cn-tap-actions[hidden]{display:flex!important;visibility:hidden}
-[data-screen=connect] .practice-hint[hidden]{display:block!important;visibility:hidden}
 .say .w{display:flex;gap:4px;justify-content:center}
 .say .w i{font-style:normal;width:30px;height:36px;display:grid;place-items:center;border-radius:6px;background:var(--accent);color:var(--on-accent);font:600 18px/1 var(--font-body);text-transform:uppercase}
 .say.bad .w i{background:var(--error);color:#fff}
@@ -804,7 +802,7 @@ html:not([data-kb]) [data-screen=letters].fit.kbon .play{flex:1 1 auto;min-heigh
 .cn-tool svg{flex:none;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .cn-tool .lbl{display:none}
 .dock .shuf{grid-column:1;grid-row:2;justify-self:start}
-.dock .hint-btn{grid-column:3;grid-row:2;justify-self:end}
+.dock .hint-btn{grid-column:3;grid-row:2;justify-self:end;width:48px;padding:0}
 .cn-bonus{grid-column:3;grid-row:1;justify-self:end;align-self:start;display:grid;justify-items:center;align-content:center;gap:3px;min-width:48px;min-height:48px;padding:6px 8px;border:1.5px solid var(--text-dim);border-radius:var(--radius-md);color:var(--text);transition:border-color var(--dur) var(--ease)}
 .cn-bonus:hover{border-color:var(--accent)}
 .cn-bonus .num{font-size:22px}
@@ -821,8 +819,7 @@ html:not([data-kb]) [data-screen=letters].fit.kbon .play{flex:1 1 auto;min-heigh
 }
 @keyframes cn-bump{0%,100%{transform:none}50%{transform:scale(1.18);border-color:var(--accent)}}
 .cn-bonus.bump{animation:cn-bump 150ms var(--ease) 300ms}
-/* labels appear once there's room: stacked under the icon on a half-screen phone (the side columns
-   are ~100px there — the Polish "Hint" fits at 10px), beside it on a computer */
+/* Show the Shuffle label below the icon when space allows, and beside it on larger screens. */
 @container (min-width:420px){.cn-tool{width:auto;min-width:max-content;height:auto;min-height:56px;padding:8px 10px;flex-direction:column;gap:5px}.cn-tool .lbl{display:block;font-size:10px;letter-spacing:.1em}.cn-bonus{min-width:64px;min-height:56px}}
 @container (min-width:560px){.cn-tool{flex-direction:row;gap:var(--space-2);min-height:48px;padding:0 var(--space-4)}.cn-tool .lbl{font-size:13px}}
 /* bonus words: a small list over the board, anchored to the counter; tap outside to close */
@@ -1442,9 +1439,6 @@ input,textarea{-webkit-user-select:text;user-select:text}
 /* the palette beside the magnifier: player colours on / off in one tap; lit while they are on */
 [data-screen=tiles] .status-actions .tl-find+.tl-find{margin-left:0}
 .tl-paint.on{color:var(--accent)}
-/* 0.39.0: the gear in a game's top bar and its small settings window (owner, 2026-09-26) */
-.gs-open{min-width:36px;min-height:36px;padding:0}
-.gs-open svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .topbar .side.end>.eyebrow{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .game-settings{margin:auto;width:min(400px,calc(100vw - 32px));padding:var(--space-4) var(--space-5);color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);box-shadow:var(--shadow-md)}
 .game-settings::backdrop{background:rgba(0,0,0,.55)}
@@ -1467,9 +1461,6 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .gs-row .row-text{display:grid;gap:4px}
 .gs-row strong{font-weight:600}
 .gs-row .row-text span{font-size:calc(13px * var(--text-scale));line-height:1.4;color:var(--text-muted)}
-/* on a narrow phone the game's name gives way to the gear (and Tiles' "?") - it is on the saved-games list anyway */
-.topbar .gs-open{flex:none}
-@media (max-width:374px){.topbar .side.end:has(.gs-open)>.eyebrow{display:none}}
 /* 0.40.0: what a word means (owner, 2026-09-26) - a button under a word, or the word itself as a link, opening the
    browser (sjp.pl, Wiktionary) */
 .btn.mean svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -1517,7 +1508,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .tb.cb .q.cur:is(.l2,.l3,.w2,.w3)::after{inset:auto;left:4%;bottom:4%;width:calc(var(--cs) * .24);height:calc(var(--cs) * .24)}
 .tl-legend{--cs:22px}
 .tl-legend.symbols > span{white-space:nowrap}
-/* a choice of three, on its own line under its label (History, the gear) */
+/* a choice of three, on its own line under its label (History, game options) */
 .tl-row.col,.gs-row.col{flex-direction:column;align-items:stretch;gap:var(--space-2)}
 .gs-row .seg button,.tl-row .seg button{min-height:38px;font-size:11px;padding:0 6px;letter-spacing:.03em;white-space:normal;line-height:1.15}
 #bonus-marks{margin-top:var(--space-2)}
@@ -1754,9 +1745,9 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .tl-moves .mc-bag b{color:var(--text);letter-spacing:.06em}
 @container (max-width:400px){.tl-moves .rate .bn{display:none}.tl-moves .w{font-size:17px}.tl-moves .pt{font-size:20px}}
 /* the row under the scores: Save and exit starts at the left (owner, 2026-11-26) */
-[data-screen=tiles] .status-actions .tl-exit,[data-screen=tiles] .status-actions .tl-opts{display:inline-flex;align-items:center;gap:6px}
+[data-screen=tiles] .status-actions .tl-exit{display:inline-flex;align-items:center;gap:6px}
 [data-screen=tiles] .status-actions .tl-exit{margin-right:auto;justify-content:flex-start;text-align:left}
-.tl-exit svg,.tl-opts svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tl-exit svg,.game-options-button svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 /* Options: History and How to play; Settings and Look, one open at a time; Give up */
 .op-quit,.op-end{width:100%;margin-top:10px}
 /* Undo and Redo beside Play, on its row */
@@ -1915,7 +1906,8 @@ dialog.qr-fullscreen{top:0;right:0;bottom:0;left:0;width:100%;height:100%;max-wi
 .st-panel .lbl svg:is(.app-icon,.glyph){flex:none;width:16px;height:16px;margin-top:1px}
 .st-panel dd{min-width:0;padding-inline-start:24px}
 .st-panel .num{display:block;font-size:24px;overflow-wrap:anywhere}
-.st-panel .word .num{text-transform:uppercase}
+.st-panel .scell.word{grid-column:1/-1}
+.st-panel .word dd{container-type:inline-size}
 .st-panel .sub{display:block;margin-top:4px;font-size:calc(11px * var(--text-scale));line-height:1.35;color:var(--text-muted);overflow-wrap:anywhere}
 
 /* ── Charts: one style, columns standing up ──
@@ -2322,6 +2314,13 @@ button.ach-tile>svg.glyph{position:absolute;left:6px;top:6px;width:16px;height:1
 .tl-calc-bonus{display:inline-flex;align-items:center;justify-content:center;gap:1px;min-width:18px;padding:1px 3px;border-radius:3px;background:var(--bonus);color:var(--bonus-ink);
   font:600 calc(9px * var(--text-scale))/1.2 var(--font-body)}
 .tl-calc-bonus > svg{display:block;width:calc(14px * var(--text-scale));height:calc(14px * var(--text-scale));margin:auto}
+.st-panel .word .tl-calc-letters{--tile-size:min(calc(26px * var(--text-scale)),calc((100cqi - (var(--letters) - 1) * 2px) / var(--letters)));
+  flex-wrap:nowrap;gap:2px;margin:0}
+.st-panel .word .tl-calc-letter{flex:none;width:var(--tile-size);margin:0}
+.st-panel .word .tl-calc-face{height:var(--tile-size);font-size:calc(var(--tile-size) * .65)}
+.st-panel .word .tl-calc-value{font-size:max(6px,calc(var(--tile-size) * .27))}
+.st-panel .word .tl-calc-bonus{min-width:min(18px,100%);padding-inline:1px;font-size:max(6px,calc(var(--tile-size) * .35))}
+.st-panel .word .tl-calc-bonus > svg{width:calc(var(--tile-size) * .54);height:calc(var(--tile-size) * .54)}
 .tl-calc-result,.tl-calc-bingo,.tl-calc-total{display:flex;justify-content:space-between;align-items:baseline;
   font:500 calc(11px * var(--text-scale))/1.4 var(--font-body);font-variant-numeric:tabular-nums}
 .tl-calc-result{margin:5px 0 0 auto;color:var(--text-muted);white-space:nowrap}
@@ -2420,7 +2419,8 @@ button.ach-tile>svg.glyph{position:absolute;left:6px;top:6px;width:16px;height:1
   [data-screen=tiles] .tl-rack-area{--rack-clearance:6px}
   [data-screen=tiles] .tl-bwrap{--move-error-height:26px}
 }
-.practice-badge{display:inline-block;font-size:.7rem;line-height:1.4;padding:.1rem .4rem;margin-inline-start:.4rem;border:1px solid var(--text-muted);border-radius:.4rem;color:var(--text-muted);white-space:nowrap}
+.practice-badge{display:inline-flex;vertical-align:middle;margin-inline-start:.4rem;color:var(--text-muted)}
+.practice-badge svg.app-icon{width:18px;height:18px}
 
 /* Owner 2026-12-01: round-2 beds and rims, with app lettering and tiles. */
 .tl-board{background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line)}
@@ -2572,9 +2572,7 @@ button.ach-tile>svg.glyph{position:absolute;left:6px;top:6px;width:16px;height:1
 [data-screen=tiles] .status-actions .btn.tl-find{margin-left:0;min-width:30px;width:30px;flex:none;padding:0}
 .tl-find svg{flex:none}
 [data-screen=tiles] .status-actions .tl-exit{font-size:12px;white-space:nowrap;gap:4px;min-width:0}
-[data-screen=tiles] .status-actions .tl-opts{width:30px;min-width:30px;flex:none;justify-content:center}
-[data-screen=tiles] .status-actions .tl-opts span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
-.status-actions .practice-badge{margin:0;font-size:9px;padding:1px 3px}
+.status-actions .practice-badge{margin:0}
 .tl-dock .play:not(:disabled):not(.off){background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
 .tl-dock .play:is(:disabled,.off){background:var(--surface-2);color:var(--text-muted);border-color:var(--line);opacity:1}
 .tl-tool:nth-child(1){--tool:#8cc8ea}.tl-tool:nth-child(2){--tool:#b99ae4}.tl-tool:nth-child(3){--tool:#f29b55}.tl-tool:nth-child(4){--tool:#91bf6a}
@@ -2674,8 +2672,7 @@ button.ach-tile>svg.glyph{position:absolute;left:6px;top:6px;width:16px;height:1
   [data-screen=tiles].compact-tiles .status{padding-bottom:0;border-bottom:0;gap:var(--space-1)}
   #root [data-screen=tiles].compact-tiles .status-actions .btn{min-height:calc(32px * var(--button-scale))}
   #root [data-screen=tiles].compact-tiles .status-actions .tl-exit{flex-basis:0}
-  #root [data-screen=tiles].compact-tiles .status-actions .tl-find,
-  #root [data-screen=tiles].compact-tiles .status-actions .tl-opts{width:calc(30px * var(--button-scale));min-width:calc(30px * var(--button-scale))}
+  #root [data-screen=tiles].compact-tiles .status-actions .tl-find{width:calc(30px * var(--button-scale));min-width:calc(30px * var(--button-scale))}
 
   [data-screen=tiles].compact-tiles .tl-bwrap{--move-error-height:22px}
   [data-screen=tiles].compact-tiles .tl-dock{margin-top:5px}
@@ -2722,13 +2719,13 @@ button.ach-tile>svg.glyph{position:absolute;left:6px;top:6px;width:16px;height:1
 .tl-mini .l2{background:#8cc8ea}.tl-mini .l3{background:#2f6fbf}.tl-mini .w2{background:#f29b55}.tl-mini .w3{background:#d23b35}
 .tl-bcard .meta{color:var(--accent)}
 /* Options V1: text tabs, a scrolling body, and Give up outside the scroll area. */
-.tl-options{display:flex;flex-direction:column;height:min(720px,calc(var(--safe-height) - 24px));overflow:auto}
+.game-options{display:flex;flex-direction:column;height:min(720px,calc(var(--safe-height) - 24px));overflow:auto}
 /* Keep the dialog in place so the held swatch continues to receive pointer events. */
-.tl-options,.tl-options::backdrop{transition:opacity 120ms var(--ease)}
-.tl-options.appearance-preview,.tl-options.appearance-preview::backdrop{opacity:0}
+.game-options,.game-options::backdrop{transition:opacity 120ms var(--ease)}
+.game-options.appearance-preview,.game-options.appearance-preview::backdrop{opacity:0}
 .tl-board.appearance-preview > .tb{transform:none!important}
-@media(prefers-reduced-motion:reduce){.tl-options,.tl-options::backdrop{transition:none}}
-.tl-options .gs-head{flex:none}
+@media(prefers-reduced-motion:reduce){.game-options,.game-options::backdrop{transition:none}}
+.game-options .gs-head{flex:none}
 .op-tabs{display:flex;gap:3px;padding:4px;background:var(--bg);border-radius:12px;flex:none}
 .op-tabs button{flex:1;min-width:0;min-height:44px;border-radius:8px;font:600 12px/1.3 var(--font-body);color:var(--text-muted)}
 .op-content{flex:1;min-height:0;overflow:auto;scrollbar-width:none;overscroll-behavior:contain;padding:8px 3px}
@@ -2746,33 +2743,33 @@ button.ach-tile>svg.glyph{position:absolute;left:6px;top:6px;width:16px;height:1
 .op-foot{flex:none;display:flex;justify-content:space-between;align-items:stretch;gap:12px;padding-top:12px}
 .op-foot .btn{width:auto;min-width:0;flex:0 1 auto;margin:0;min-height:42px;padding:8px 12px;white-space:normal;overflow-wrap:anywhere}
 .op-foot .op-quit{border-color:var(--error)}
-.tl-options .gs-row{border:0;padding:10px 0;gap:12px}
-.tl-options .gs-row strong{font-size:calc(12px * var(--text-scale))}
-.tl-options .gs-row .row-text span{font-size:calc(11px * var(--text-scale))}
-.tl-options #op-look .row-text span{display:none}
-.tl-options .seg{border:0;padding:0;background:transparent;gap:4px;flex-wrap:wrap}
-.tl-options .seg button{min-height:34px;padding:7px 6px;border-radius:7px;background:var(--surface-2);font-size:11px;letter-spacing:0;text-transform:none;line-height:1.3}
-.tl-options .seg button.on{background:var(--accent-soft);color:var(--text);box-shadow:inset 0 0 0 1px var(--accent)}
+.game-options .gs-row{border:0;padding:10px 0;gap:12px}
+.game-options .gs-row strong{font-size:calc(12px * var(--text-scale))}
+.game-options .gs-row .row-text span{font-size:calc(11px * var(--text-scale))}
+.game-options #op-look:has(.op-look-head) .row-text span,.game-options .row-text span:empty{display:none}
+.game-options .seg{border:0;padding:0;background:transparent;gap:4px;flex-wrap:wrap}
+.game-options .seg button{min-height:34px;padding:7px 6px;border-radius:7px;background:var(--surface-2);font-size:11px;letter-spacing:0;text-transform:none;line-height:1.3}
+.game-options .seg button.on{background:var(--accent-soft);color:var(--text);box-shadow:inset 0 0 0 1px var(--accent)}
 .op-look-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
 .op-look-head h2{margin:0}
 .op-preview{display:flex;gap:4px;padding:4px}
-.tl-options .rt{--rs:32px;cursor:default;touch-action:auto}
-.tl-options .seg:has([data-key=tilesTile]){justify-content:space-between;gap:4px}
-.tl-options .seg [data-key=tilesTile]{display:flex;flex-direction:column;align-items:center;gap:8px;flex:0 1 auto;background:none;padding:6px 3px;box-shadow:none!important}
-.tl-options .seg [data-key=tilesTile].on{background:none}
-.tl-options .seg [data-key=tilesTile] .rt{--rs:40px}
-.tl-options .seg [data-key=tilesTile].on .rt{outline:2px solid var(--accent);outline-offset:3px}
-.tl-options .seg [data-key=tilesTile] small{font-size:9px}
-.tl-options .op-players li{border:0;background:var(--surface-2)}
+.game-options .rt{--rs:32px;cursor:default;touch-action:auto}
+.game-options .seg:has([data-key=tilesTile]){justify-content:space-between;gap:4px}
+.game-options .seg [data-key=tilesTile]{display:flex;flex-direction:column;align-items:center;gap:8px;flex:0 1 auto;background:none;padding:6px 3px;box-shadow:none!important}
+.game-options .seg [data-key=tilesTile].on{background:none}
+.game-options .seg [data-key=tilesTile] .rt{--rs:40px}
+.game-options .seg [data-key=tilesTile].on .rt{outline:2px solid var(--accent);outline-offset:3px}
+.game-options .seg [data-key=tilesTile] small{font-size:9px}
+.game-options .op-players li{border:0;background:var(--surface-2)}
 .op-filter{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,96px),1fr));margin-bottom:24px}
-.tl-options .op-filter button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;font-size:calc(12px * var(--text-scale));overflow-wrap:anywhere}
+.game-options .op-filter button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;font-size:calc(12px * var(--text-scale));overflow-wrap:anywhere}
 .op-filter :is(.player-icon,.bot-level-icon){width:18px;height:18px}
 .tl-end-summary .seg button{flex:0 1 auto;max-width:100%;overflow-wrap:break-word}
-.tl-options .tl-hist{margin:0}
-.tl-options .tl-hist li{padding:16px 0;border:0}
-.tl-options .tl-hist li.head{padding:8px 0;border-bottom:1px solid var(--line-soft)}
-.tl-options .tl-hist .w{font-size:17px;color:var(--text)}
-.tl-options .tl-hist .quiet .w{font-size:12px;color:var(--text-muted)}
+.game-options .tl-hist{margin:0}
+.game-options .tl-hist li{padding:16px 0;border:0}
+.game-options .tl-hist li.head{padding:8px 0;border-bottom:1px solid var(--line-soft)}
+.game-options .tl-hist .w{font-size:17px;color:var(--text)}
+.game-options .tl-hist .quiet .w{font-size:12px;color:var(--text-muted)}
 .tl-panel{border-radius:4px;box-shadow:0 8px 32px #0005}
 .tl-panel .seg{border-radius:4px}
 .tl-panel .seg button.on{background:var(--text);color:var(--bg);border-radius:3px}
@@ -2802,12 +2799,14 @@ button.ach-tile>svg.glyph{position:absolute;left:6px;top:6px;width:16px;height:1
 .settings-section[data-section=support],.settings-section[data-section=general]{--icon-ink:#5CB6FF}
 .settings-section[data-section=tiles]{--icon-ink:#F3C237}
 .settings-section[data-section=display]{--icon-ink:#E297F4}
+.settings-section[data-section=sound]{--icon-ink:#A99BFF}
 .settings-section[data-section=time]{--icon-ink:#67D597}
 .settings-section[data-section=online]{--icon-ink:#57D3CE}
 .settings-section[data-section=updates],.settings-section[data-section=about],.settings-link{--icon-ink:#FF8B79}
 [data-theme=light] .settings-section[data-section=support],[data-theme=light] .settings-section[data-section=general]{--icon-ink:#276EA6}
 [data-theme=light] .settings-section[data-section=tiles]{--icon-ink:#896500}
 [data-theme=light] .settings-section[data-section=display]{--icon-ink:#913D9F}
+[data-theme=light] .settings-section[data-section=sound]{--icon-ink:#5B4BB8}
 [data-theme=light] .settings-section[data-section=time]{--icon-ink:#26784A}
 [data-theme=light] .settings-section[data-section=online]{--icon-ink:#207675}
 [data-theme=light] .settings-section[data-section=updates],[data-theme=light] .settings-section[data-section=about],[data-theme=light] .settings-link{--icon-ink:#AD4D3D}
@@ -2835,12 +2834,13 @@ details>summary :is(.arrow,.category-arrow){display:none}
 .settings-section .row>.seg,.settings-section .palette-swatches{width:100%;flex:none}
 .settings-section .seg[aria-labelledby=text-size-label]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-gap:4px}
 .settings-section .seg[aria-labelledby=text-size-label] button{padding-left:4px;padding-right:4px}
-.settings-section .sound-level,.tl-options .sound-level{display:grid;grid-template-columns:9.3em minmax(0,1fr) 4ch;gap:8px;padding:5px 0;font-size:14px}
+.settings-section .sound-level,.game-options .sound-level{display:grid;grid-template-columns:9.3em minmax(0,1fr) 4ch;gap:8px;padding:5px 0;font-size:14px}
 .sound-kinds>summary{min-height:44px;font-size:14px}
 .settings-section .sound-kinds>summary::after{color:var(--text-muted)}
 .settings-section .sound-kinds>.row:last-child{border-bottom:1px solid var(--line-soft)}
+/* drag handle: a plain white line, full bar height, at the end of the fill (owner 2026-12-07, design 1A without outline) */
 input[type=range][data-sound-volume]{
-  --volume-color:var(--accent);--volume-track:linear-gradient(to right,var(--volume-color) var(--volume-fill),var(--surface-2) var(--volume-fill));
+  --volume-color:var(--accent);--volume-track:linear-gradient(to right,var(--volume-color) max(0px,calc(var(--volume-fill) - 3px)),#fff max(0px,calc(var(--volume-fill) - 3px)) max(3px,var(--volume-fill)),var(--surface-2) max(3px,var(--volume-fill)));
   appearance:none;width:100%;min-width:0;height:44px;margin:0;border-radius:8px;background:transparent;cursor:pointer
 }
 [data-sound-volume]::-webkit-slider-runnable-track{height:28px;border-radius:8px;background:var(--volume-track)}
@@ -2936,7 +2936,7 @@ svg.glyph.guess,svg.glyph.letters,svg.glyph.connect,svg.glyph.tiles,svg.glyph.al
 /* Keep the original game colours readable on a neutral selected marker in either theme. */
 .op-tabs [aria-selected=true],.last-games-segments button[aria-pressed=true],
 .last-games-modes button[aria-pressed=true],.tl-end-summary .seg button[aria-pressed=true],
-.tl-options .op-filter button[aria-pressed=true]{background:var(--surface-2);color:var(--text);box-shadow:inset 0 0 0 2px var(--accent)}
+.game-options .op-filter button[aria-pressed=true]{background:var(--surface-2);color:var(--text);box-shadow:inset 0 0 0 2px var(--accent)}
 .seg.st-tabs button.on{background:var(--surface-2);color:var(--text);box-shadow:inset 0 0 0 2px #fff}
 /* "All" stays white in both themes and selection states. */
 .st-tabs svg.glyph.all [stroke]{stroke:#fff}
@@ -2954,10 +2954,19 @@ svg.glyph.guess,svg.glyph.letters,svg.glyph.connect,svg.glyph.tiles,svg.glyph.al
 [data-screen=games] .empty-art{width:300px;max-width:100%;max-height:350px;margin-bottom:4px}
 [data-screen=games] .empty-art-light,[data-theme=light] [data-screen=games] .empty-art:not(.empty-art-light){display:none}
 [data-theme=light] [data-screen=games] .empty-art-light{display:block}
-.scroll-fade{position:fixed;pointer-events:none;background:linear-gradient(var(--fade-direction,to bottom),transparent,var(--fade-surface,var(--surface)));transition:opacity .12s linear}
+.scroll-fade{position:fixed;pointer-events:none;transition:opacity .12s linear;--fade-overlap:1px}
+/* Keep the gradient's solid end past the scroll edge when the layers round to different device pixels. */
+.scroll-fade::before{
+  content:"";position:absolute;inset:0;
+  background:linear-gradient(var(--fade-direction,to bottom),transparent,var(--fade-surface,var(--surface)) calc(100% - var(--fade-overlap)));
+}
 .scroll-fade-top{--fade-direction:to top}
 .scroll-fade-left{--fade-direction:to left}
 .scroll-fade-right{--fade-direction:to right}
+.scroll-fade-top::before{top:calc(-1 * var(--fade-overlap))}
+.scroll-fade-bottom::before{bottom:calc(-1 * var(--fade-overlap))}
+.scroll-fade-left::before{left:calc(-1 * var(--fade-overlap))}
+.scroll-fade-right::before{right:calc(-1 * var(--fade-overlap))}
 
 /* Top-layer windows and body-level banners share the same viewport bounds as the app. */
 dialog{position:fixed;top:var(--safe-t);right:var(--safe-r);left:var(--safe-l);
@@ -2994,9 +3003,17 @@ dialog{position:fixed;top:var(--safe-t);right:var(--safe-r);left:var(--safe-l);
 #root [data-screen=tiles] .status-actions .tl-exit{flex:1 1 calc(90px * var(--button-scale));min-width:40px;font-size:calc(12px * var(--text-scale));padding:0 3px;gap:3px;white-space:nowrap;overflow-wrap:normal}
 #root [data-screen=tiles] .status-actions .tl-exit span{min-width:0}
 @media(max-width:430px){#root [data-screen=tiles] .status-actions .tl-exit{flex-basis:0}}
-#root [data-screen=tiles] .status-actions :is(.tl-find,.tl-opts){width:max(40px,calc(30px * var(--button-scale)));min-width:max(40px,calc(30px * var(--button-scale)));padding:0}
-#root .status-actions :is(.gs-open,.tl-find) svg{width:calc(20px * var(--button-scale));height:calc(20px * var(--button-scale));flex:none}
-#root .status-actions :is(.tl-exit,.tl-opts) svg{width:calc(18px * var(--button-scale));height:calc(18px * var(--button-scale));flex:none}
+#root [data-screen=tiles] .status-actions .tl-find{width:max(40px,calc(30px * var(--button-scale)));min-width:max(40px,calc(30px * var(--button-scale)));padding:0}
+#root .status-actions .tl-find svg{width:calc(20px * var(--button-scale));height:calc(20px * var(--button-scale));flex:none}
+#root div[data-screen] .status-actions .game-options-button.btn{
+  --options-height:40px;
+  flex:none;margin-left:auto;width:max(40px,calc(30px * var(--button-scale)));min-width:0;
+  min-height:max(40px,calc(var(--options-height) * var(--button-scale)));padding:0;
+  background:transparent;border-color:transparent;box-shadow:none
+}
+@media(max-width:480px){#root div[data-screen] .status-actions .game-options-button.btn{--options-height:36px}}
+#root div[data-screen] .status-actions .game-options-button.btn:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+#root .status-actions :is(.tl-exit,.game-options-button) svg{width:calc(18px * var(--button-scale));height:calc(18px * var(--button-scale));flex:none}
 
 /* Owner-picked place icons: inherit text colour and keep their proposal strokes. */
 svg.app-icon{display:inline-block;flex:none;width:20px;height:20px;vertical-align:middle}
@@ -3095,6 +3112,7 @@ svg.app-icon{display:inline-block;flex:none;width:20px;height:20px;vertical-alig
 .wn-fix>summary::after{width:18px;height:18px;align-self:center;color:var(--text-muted)}
 .wn-fix-version{font:700 15px/1 var(--font-display);font-variant-numeric:tabular-nums}
 .wn-fix .wn-changes{font-size:calc(13px * var(--text-scale));color:var(--text-muted);padding-bottom:6px}
+.wn-single time{display:block;margin-bottom:8px}
 .ota-banner[hidden],.ota-banner [hidden],.ota-settings [hidden],.ota-muted:empty,
 .ota-notice-body [data-ota-notice-action]:empty{display:none}
 

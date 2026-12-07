@@ -104,7 +104,7 @@ setLang('en');
 // Saved and replayed benchmarks populate the same game summary, including the hint switch.
 {
   const review = part('    // Render saved ratings immediately', '    }, 60);') + '    }, 60);';
-  const display = part('  function paintEndRatings(', '  // V1 text tabs');
+  const display = part('  function paintEndRatings(', '\n  }\n') + '\n  }\n';
   const { window } = new JSDOM('<section><section class="tl-summary-rating" hidden><ul class="tl-evals"></ul>' +
     '<div class="tl-hsw" hidden><button class="toggle on" aria-checked="true"></button></div></section><div class="moves"></div></section>');
   const summary = window.document.querySelector('section');

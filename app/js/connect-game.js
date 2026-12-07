@@ -6,7 +6,7 @@ import { counts, getSave, getFinished, putSave, recordMove, noteMove, recordConn
 import { loadWords } from './engine.js';
 import { WORD_MIN, cellsOf, visible, isDone, nextHint, judge } from './connect.js';
 import { isLetterKey } from './letters.js';
-import { topbar, menuLink, backToResults, keepButton, wireKeep, resultHref, practiceBadge, saveExitButton, outcome, gearButton, wireGear, wordLink, gameTitle, flashTap } from './ui.js';
+import { UI_ICONS, topbar, menuLink, backToResults, keepButton, wireKeep, resultHref, practiceBadge, saveExitButton, outcome, gameOptionsButton, wireGameOptions, wordLink, gameTitle, flashTap, confirmHint } from './ui.js';
 import { fitAll } from './fit.js';
 import { playCue } from './sound.js';
 import { bump, recordAchievementEnd, recordConnectBonus } from './achievements.js';
@@ -26,7 +26,6 @@ for (const n of [8, 9, 10]) POS[n] = Array.from({ length: n }, (_, i) => {
 const KEY = { 4: .28, 5: .26, 6: .24, 7: .215, 8: .2, 9: .185, 10: .17 };   // a letter's width as a share of the circle's (app.css .cn-ring.nN)
 const DOT = '<span class="dot">·</span>';
 const SHUFFLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 14 4 4-4 4"></path><path d="m18 2 4 4-4 4"></path><path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-7.6a4 4 0 0 1 3.3-1.7H22"></path><path d="M2 6h1.972a4 4 0 0 1 3.6 2.2"></path><path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45"></path></svg>';
-const BULB = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"></path><path d="M9 18h6"></path><path d="M10 22h4"></path></svg>';
 
 // Leave room for the 3px grid gaps on both axes.
 export function crosswordSize(cols, rows, width, height) {
@@ -69,7 +68,7 @@ export async function connectGameScreen(root, id, archived = false) {
   <main class="main"></main>
 </div>`;
   const app = root.firstElementChild, main = app.querySelector('main');
-  if (!archived) wireGear(root, 'connect', { onGiveUp: () => playing() && finish('gaveup') });
+  if (!archived) wireGameOptions(root, 'connect', { onGiveUp: () => playing() && finish('gaveup') });
   const $ = sel => main.querySelector(sel);
   const refit = () => fitAll(root);
   let cells = new Map(), ring, dock, bonusBtn, tapActions, tapSubmit, boardSize;
@@ -113,7 +112,7 @@ export async function connectGameScreen(root, id, archived = false) {
       + stat(t('cn.letters'), n, false)
       + stat(t('cn.level'), t('diff.' + (game.diffRandom ? 'random' : game.diff)))
       + stat(t('game.language'), languageName(game.lang))
-      + `<div class="status-actions">${saveExitButton('connect', game.link)}${practiceBadge(game)}${gearButton('gs-inrow')}</div>`;
+      + `<div class="status-actions">${saveExitButton('connect', game.link)}${practiceBadge(game)}${gameOptionsButton()}</div>`;
   }
 
   // ── the slot between the board and the circle: the word while dragging, the answer after ──
@@ -270,14 +269,23 @@ export async function connectGameScreen(root, id, archived = false) {
 
   // A hint: a random letter not showing yet (connect.js, nextHint) - in the chosen word if there is one -
   // and never more than half of any word's letters from hints.
+  let closeHint;
   function hint() {
-    if (!playing() || busy || !app.isConnected) return;
+    if (!playing() || busy || closeHint || !app.isConnected) return;
     const h = nextHint(board, game.found, game.shown, pick);
     if (!h) return;
     if (!h.cell) return sayText(pick ? t('cn.msg.wordCapped', { w: loud(pick) }) : t('cn.msg.noHints'));
     const cell = cells.get(h.cell);
     if (!cell || !main.contains(cell)) return;
 
+    if (counts(game)) {
+      closeHint = confirmHint('cn.hintConfirm', () => revealHint(h), () => { closeHint = null; });
+    } else {
+      revealHint(h);
+    }
+  }
+
+  function revealHint(h) {
     const revealed = [...game.shown, h.cell];
     const vis = visible(board, game.found, revealed);
     const finished = board.words.find(x => h.words.includes(x.w) && isDone(x, game.found, vis));
@@ -289,12 +297,10 @@ export async function connectGameScreen(root, id, archived = false) {
     game.hints++;
     putSave(game);   // counts() marks practice from the revealed letter and flags any existing record
     noteMove(game, connectRecord());
-    const warning = $('.practice-hint');
-    if (warning) warning.hidden = true;
     flashTap($('.hint-btn'));
     if (finished) sayText(t('cn.msg.byHints', { w: loud(finished.w) }));
     else if (chosen) sayText(t('cn.msg.hint', { k: cellsOf(chosen).filter(k => vis.has(k)).length, n: [...chosen.w].length }));
-    else sayText(t('cn.msg.hinted'));
+    else sayText();
 
     animate([h.cell], 'new-hint', 150);
     paintStatus();
@@ -355,10 +361,9 @@ export async function connectGameScreen(root, id, archived = false) {
         <div class="cn-ring n${n}"><svg class="cn-path" viewBox="0 0 100 100" aria-hidden="true"><polyline points=""></polyline></svg>${
           letters.map((ch, i) => `<button class="cn-key" type="button" data-i="${i}" aria-pressed="false">${esc(ch)}</button>`).join('')}</div>
         <button class="btn btn-ghost cn-tool shuf" type="button" aria-label="${t('cn.shuffle')}">${SHUFFLE}<span class="lbl">${t('cn.shuffle')}</span></button>
-        <button class="btn btn-ghost cn-tool hint-btn" type="button" aria-label="${t('cn.hint')}">${BULB}<span class="lbl">${t('cn.hint')}</span></button>
+        <button class="btn btn-ghost cn-tool hint-btn" type="button" aria-label="${t('cn.hint')}" title="${t('cn.hint')}">${UI_ICONS.hint}</button>
         <button class="cn-bonus" type="button" aria-label="${t('cn.bonusList')}"><span class="num">${game.bonus.length}</span><small>${t('cn.bonus')}</small></button>
       </div>
-      ${counts(game) ? `<p class="help practice-hint">${t('help.firstHintCn')}</p>` : ''}
       ${desk ? `<p class="cn-keys">${t('cn.keys')}</p>` : ''}
     </div>`;
     const wrap = $('.cw-wrap'), grid = $('.cw');
@@ -514,6 +519,7 @@ export async function connectGameScreen(root, id, archived = false) {
   document.addEventListener('click', onDocClick);
   const stop = playClock(app, game, () => !dock.querySelector('.cn-pop'));
   return () => {
+    closeHint?.();
     if (boardSize) boardSize.disconnect();
     document.removeEventListener('keydown', onKey, true);
     document.removeEventListener('click', onDocClick);

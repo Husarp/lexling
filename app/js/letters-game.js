@@ -6,7 +6,7 @@ import { t, plural, esc, languageName } from './i18n.js';
 import { settings, getSave, getFinished, putSave, recordLettersMove, recordLettersEnd, playClock, collect } from './store.js';
 import { loadWords, resolve } from './engine.js';
 import { feedback, typeLetter, eraseLetter, skipTile, keyStates, MARKED, isLetterKey } from './letters.js';
-import { UI_ICONS, topbar, menuLink, backToResults, keepButton, wireKeep, resultHref, practiceBadge, saveExitButton, TILE, outcome, gearButton, wireGear, meaningButton, gameTitle } from './ui.js';
+import { UI_ICONS, topbar, menuLink, backToResults, keepButton, wireKeep, resultHref, practiceBadge, saveExitButton, TILE, outcome, gameOptionsButton, wireGameOptions, meaningButton, gameTitle } from './ui.js';
 import { fitAll } from './fit.js';
 import { playCue } from './sound.js';
 import { offensive } from './offensive.js';
@@ -42,9 +42,9 @@ export async function lettersGameScreen(root, id, archived = false) {
   <main class="main"></main>
 </div>`;
   const app = root.firstElementChild, main = app.querySelector('main');
-  // the phone's own keyboard: a Letters choice, so in its gear (owner, 2026-09-26) - read at each tap, nothing to repaint
-  if (!archived) wireGear(root, 'letters', {
-    extra: [['phoneKb', t('set.phoneKb'), t('set.phoneKbDesc')], ['lettersContrast', t('set.lettersContrast'), '']],
+  // the phone's own keyboard: a Letters choice, so in its options (owner, 2026-09-26) - read at each tap, nothing to repaint
+  if (!archived) wireGameOptions(root, 'letters', {
+    lookExtras: [['phoneKb', t('set.phoneKb'), t('set.phoneKbDesc')], ['lettersContrast', t('set.lettersContrast'), '']],
     onGiveUp: () => playing() && finish('gaveup'),
   });
   const $ = sel => main.querySelector(sel);
@@ -124,7 +124,7 @@ export async function lettersGameScreen(root, id, archived = false) {
       + stat(t('lt.length'), n, false)
       + stat(t('game.category'), t('cat.' + game.cat))
       + stat(t('game.language'), languageName(game.lang))
-      + `<div class="status-actions">${saveExitButton('letters', game.link)}${practiceBadge(game)}${gearButton('gs-inrow')}</div>`;
+      + `<div class="status-actions">${saveExitButton('letters', game.link)}${practiceBadge(game)}${gameOptionsButton()}</div>`;
   }
 
   // ── typing: the keys on screen, a computer's keyboard, and (with the setting) the phone's own ──

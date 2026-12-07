@@ -1,6 +1,19 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
-// Owner 2026-12-03: the last three updates (0.80, 0.79, 0.78) with every fix between them, each as its own entry.
+// Owner 2026-12-03: the last three updates with every fix between them, each as its own entry.
 export const whatsnew = [
+  { version: '0.83.0', date: '2026-12-07', en: [
+    'Every game has the same options button as Tiles, with appearance and sound inside.',
+    'Connect: a lightbulb hint button that asks before your first hint; practice games show a lightbulb instead of a label.',
+    'Tiles stats show your best and longest words as tiles with their premiums.',
+    'Phones with Lexling 0.78 or newer can play together, and a refused phone is told which one needs an update.',
+    'Cleaner player icons, a new mug, sliders with a handle, Settings split into Appearance and Sound, and small fixes.',
+  ], pl: [
+    'Każda gra ma taki sam przycisk opcji jak Kafelki, z wyglądem i dźwiękiem w środku.',
+    'Połącz: podpowiedź pod żarówką pyta przed pierwszym użyciem; gry treningowe mają żarówkę zamiast napisu.',
+    'Statystyki Kafelków pokazują najlepsze i najdłuższe słowo jako płytki z premiami.',
+    'Telefony z Lexlingiem 0.78 lub nowszym grają razem, a odrzucony telefon wie, który trzeba zaktualizować.',
+    'Ładniejsze ikony graczy, nowy kubek, suwaki z uchwytem, Ustawienia podzielone na Wygląd i Dźwięk oraz drobne poprawki.',
+  ] },
   { version: '0.82.0', date: '2026-12-07', en: [
     'Pick your player icon: 12 shapes and 12 colours, in Settings and when joining a game.',
     'Multiplayer games are saved on every phone and can be finished later; 4 new achievements for them.',
@@ -26,77 +39,6 @@ export const whatsnew = [
     'Kafelki: kto zaczyna widać na planszy; ciche dźwięki przy liczeniu punktów.',
     'Ustawienia gry: Start jest teraz pod zasadami.',
     'Płynniejsza aplikacja i drobne poprawki.',
-  ] },
-  { version: '0.80.8', date: '2026-12-05', en: [
-    'Game setup: categories (Meaning, Letters, Tiles board) show only the chosen one - tap it to open the list right under it, nothing else on the screen moves.',
-    'Letters setup: a new Phone keyboard switch.',
-  ], pl: [
-    'Ustawienia gry: kategorie (Znaczenie, Litery, plansza Kafelków) pokazują tylko wybraną - stuknij, by rozwinąć listę tuż pod nią; reszta ekranu się nie przesuwa.',
-    'Ustawienia Literek: nowy przełącznik Klawiatura telefonu.',
-  ] },
-  { version: '0.80.7', date: '2026-12-03', en: [
-    'What\'s new: each update has its own section, with its fixes on a timeline at the bottom - tap a fix to open it.',
-  ], pl: [
-    'Co nowego: każda aktualizacja ma swoją sekcję, a jej poprawki są na osi czasu na dole - stuknij poprawkę, by ją rozwinąć.',
-  ] },
-  { version: '0.80.6', date: '2026-12-03', en: [
-    'Tiles options: tap a player card for that player\'s history, bigger History tabs with player icons, the options reopen where you left them, and holding a board or bonus style previews it on the board.',
-    'Raised tiles: the edge keeps the tile\'s own colour with soft shading; Engraved bonus squares lose the grey shadows.',
-    'The 20-second veto vote no longer uses the clock of the player who laid the word.',
-    'Light theme: the menu notices and the line under the top bar look the same as in the dark theme.',
-    'Download speed shows whole kilobytes (654 kB/s); What\'s new lists every fix of the last three updates.',
-  ], pl: [
-    'Opcje Kafelków: stuknij kartę gracza, by zobaczyć jego historię; większe zakładki Historii z ikonami graczy; opcje otwierają się tam, gdzie je zamknięto; przytrzymanie stylu planszy lub premii pokazuje go na planszy.',
-    'Wypukłe płytki: bok ma kolor płytki z miękkim cieniowaniem; pola premiowe Grawer bez szarych cieni.',
-    '20 sekund głosowania nad wetem nie zużywa już czasu gracza, który ułożył słowo.',
-    'Jasny motyw: powiadomienia w menu i linia pod górnym paskiem wyglądają jak w ciemnym motywie.',
-    'Prędkość pobierania pokazuje pełne kilobajty (654 kB/s); Co nowego pokazuje każdą poprawkę z ostatnich trzech aktualizacji.',
-  ] },
-  { version: '0.80.5', date: '2026-12-03', en: [
-    'Board styles: realistic oak, ebony, marble and navy cloth textures with a thinner frame.',
-    'End of game: new win, loss and draw banners, a score chart with one dot at the end, and the game rating shown open.',
-    'Tiles: move cards stay still, a word never covers its points, and the points total grows as it collects them.',
-    'Light theme: the game results, the menu cards and icons keep the game colours, and the menu shows its wallpaper.',
-  ], pl: [
-    'Style planszy: realistyczne tekstury dębu, hebanu, marmuru i granatowego sukna z cieńszą ramką.',
-    'Koniec gry: nowe banery wygranej, przegranej i remisu, wykres z kropką tylko na końcu, a ocena gry od razu rozwinięta.',
-    'Kafelki: karty ruchów nie skaczą, słowo nie zasłania swoich punktów, a suma punktów rośnie, gdy je zbiera.',
-    'Jasny motyw: wyniki gier, karty i ikony menu zachowują kolory gry, a menu ma swoją tapetę.',
-  ] },
-  { version: '0.80.4', date: '2026-12-02', en: [
-    'Tiles: a tile you tap onto the board now flies there from the rack, like taking it back in reverse.',
-  ], pl: [
-    'Kafelki: płytka położona stuknięciem leci teraz na planszę ze stojaka, jak przy zdejmowaniu, tylko odwrotnie.',
-  ] },
-  { version: '0.80.3', date: '2026-12-02', en: [
-    'The update notice now shows only after two weeks without internet; going online starts the two weeks again.',
-  ], pl: [
-    'Powiadomienie o aktualizacjach pojawia się dopiero po dwóch tygodniach bez internetu; połączenie z siecią liczy je od nowa.',
-  ] },
-  { version: '0.80.2', date: '2026-12-02', en: [
-    'Tiles: the turn passes to the next player only after the points finish counting up.',
-    'Update notices no longer pop up whenever you are offline: only after two weeks without internet.',
-  ], pl: [
-    'Kafelki: tura przechodzi na kolejnego gracza dopiero, gdy skończą liczyć się punkty.',
-    'Powiadomienie o aktualizacjach nie wyskakuje już za każdym razem bez internetu: dopiero po dwóch tygodniach bez sieci.',
-  ] },
-  { version: '0.80.1', date: '2026-12-02', en: [
-    'Tiles: opening the move history no longer shrinks the screen or pushes the rack down, and your last move card is never squeezed into a narrow strip.',
-  ], pl: [
-    'Kafelki: otwarcie historii ruchów nie zmniejsza już ekranu ani nie spycha stojaka w dół, a karta Twojego ostatniego ruchu nie ściska się w wąski pasek.',
-  ] },
-  { version: '0.80.0', date: '2026-12-02', en: [
-    'Tiles: tap a move card to see how its points were counted, and a swapped tile goes back to its own place in the rack.',
-    'Player cards: the clock sits next to the score with a clock icon, and names line up on the left.',
-    'Your games: new game cards in every game, and Resume reacts at once while the game loads.',
-    'Bonus squares: 3W always red, 2W orange, 2L light blue and 3L azure in every look, an even inlay and a full felt grid.',
-    'Fades at the top of scrolled lists too, and Settings opens on your chosen board style and bonus look.',
-  ], pl: [
-    'Kafelki: stuknij kartę ruchu, by zobaczyć, jak policzono punkty, a zamieniona płytka wraca na swoje miejsce na stojaku.',
-    'Karty graczy: zegar obok wyniku z ikoną zegara, a imiona wyrównane do lewej.',
-    'Twoje gry: nowe karty gier we wszystkich grach, a Wznów reaguje od razu, gdy gra się wczytuje.',
-    'Pola premiowe: 3S zawsze czerwone, 2S pomarańczowe, 2L jasnoniebieskie, 3L błękitne w każdym wyglądzie, równa intarsja i pełna siatka na filcu.',
-    'Zanikanie także u góry przewijanych list, a Ustawienia otwierają się na wybranym stylu planszy i wyglądzie pól.',
   ] },
 ];
 

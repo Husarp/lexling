@@ -249,7 +249,7 @@ globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
 globalThis.location = {};
 globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 const { newGame, settings, totals } = await import('../app/js/store.js');
-const { setLang, plural } = await import('../app/js/i18n.js');
+const { setLang, plural, t } = await import('../app/js/i18n.js');
 const { connectGameScreen, crosswordSize } = await import('../app/js/connect-game.js');
 settings.sound = false;
 check('small boards use the available height instead of the former 40px cap', crosswordSize(5, 4, 330, 230), 55);
@@ -278,22 +278,44 @@ for (const [lang, grid, ring, bonuses] of [
       check(label + ': unassisted bonus total', totals('connect', lang).bonus, bonusCount);
 
       const hint = root.querySelector('.hint-btn'), crossword = root.querySelector('.cw');
+      check(label + ': hint is an accessible icon without a warning note', [
+        hint.getAttribute('aria-label'), hint.getAttribute('title'), !!hint.querySelector('svg'),
+        hint.querySelector('.lbl'), root.querySelector('.practice-hint'),
+      ], [t('cn.hint'), t('cn.hint'), true, null, null]);
       const parent = crossword.parent;
       crossword.remove();
       hint.click();
       check(label + ': missing board leaves save and stats intact', [storedGame(game.id), storedRecord(game.id)], [before, record]);
+      check(label + ': missing board does not prompt', document.body.querySelector('dialog'), null);
       parent.append(crossword);
 
       hint.click();
+      check(label + ': first hint asks before spending it', [
+        document.body.querySelector('dialog')?.innerHTML.includes(t('cn.hintConfirm')), storedGame(game.id),
+      ], [true, before]);
+      document.body.querySelector('[data-keep]').click();
+      check(label + ': declining preserves the counted game', [
+        document.body.querySelector('dialog'), storedGame(game.id), storedRecord(game.id),
+      ], [null, before, record]);
+      hint.click();
+      document.body.querySelector('[data-use]').click();
       const saved = storedGame(game.id);
       check(label + ': hint saved with practice', [saved.hints, saved.shown.length, saved.practice], [1, 1, true]);
       const shown = crossword.querySelectorAll('[data-cell]').filter(cell => cell.textContent);
       const word = grid.words.find(w => cellsOf(w).includes(saved.shown[0]));
       check(label + ': exactly one correct letter visible', shown.map(cell => [cell.dataset.cell, cell.textContent]),
         [[saved.shown[0], [...word.w][cellsOf(word).indexOf(saved.shown[0])]]]);
-      check(label + ': practice badge shown and warning hidden in place', [!!root.querySelector('.status-actions .practice-badge'), root.querySelector('.practice-hint').hidden], [true, true]);
+      check(label + ': hint leaves the message slot empty', root.querySelector('.say').innerHTML, '');
+      const badge = root.querySelector('.status-actions .practice-badge');
+      check(label + ': practice badge uses the hint icon and localized label', [
+        badge.innerHTML, badge.getAttribute('role'), badge.getAttribute('aria-label'), badge.getAttribute('title'),
+      ], [hint.innerHTML, 'img', t('practice'), t('practice')]);
       check(label + ': stats flag earlier moves only', storedRecord(game.id), earlierMove ? { ...record, pr: 1 } : undefined);
-      const gear = root.querySelector('.gs-open');
+      hint.click();
+      check(label + ': second hint is applied without prompting', [
+        document.body.querySelector('dialog'), storedGame(game.id).hints,
+      ], [null, 2]);
+      const gear = root.querySelector('.game-options-button');
       root.firstElementChild.dispatchEvent(Object.defineProperty(new Event('click'), 'target', { value: gear }));
       const giveUp = document.body.querySelector('.op-quit');
       giveUp.click();
@@ -303,13 +325,25 @@ for (const [lang, grid, ring, bonuses] of [
       const result = root.querySelector('main').innerHTML;
       check(label + ': result counts bonus words and hints', [
         result.includes(`<b>${bonusCount}</b> ${plural(bonusCount, 'cn.bonusLow')}`),
-        result.includes(`<b>1</b> ${plural(1, 'cn.hintsLow')}`),
+        result.includes(`<b>2</b> ${plural(2, 'cn.hintsLow')}`),
       ], [true, true]);
       check(label + ': practice bonus words excluded from Statistics', [totals('connect', lang).bonus, totals('connect', lang).bonusPerGame], [0, null]);
     } finally {
       cleanup();
     }
   }
+}
+
+{
+  const game = newGame({ mode: 'connect', lang: 'pl', board, ring: 'karton', found: [], shown: [], bonus: [], hints: 0, practice: true });
+  location.hash = '#/game/' + game.id;
+  const root = new Element('root');
+  const cleanup = await connectGameScreen(root, game.id);
+  root.querySelector('.hint-btn').click();
+  check('a game already in practice applies its first hint immediately', [
+    document.body.querySelector('dialog'), storedGame(game.id).hints,
+  ], [null, 1]);
+  cleanup();
 }
 
 console.log(`all ${passed} Connect tests passed`);

@@ -95,14 +95,14 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
     const moves = [{ kind: 'play', placed: [letters[1]] }, { kind: 'play', placed, score: 164, words: [{ w: 'koszyków', score: 114 }] },
       { kind: 'play', placed: [{ ch: 'a', r: 7, c: 8 }] }];
     const context = {
-      app, t, esc, pointsBreakdown: T.pointsBreakdown, replayBoard: T.replayBoard,
+      app, t, esc, pointsBreakdown: T.pointsBreakdown, movePointsBreakdown: T.movePointsBreakdown,
       settings: { tilesBonusMarks: 'letters' },
       S: { ...start, ...T.replayBoard(start, moves, 1), moves },
       placedOf: () => placed,
       openDialog: (title, body, { className }) => { dlg.className = className; dlg.innerHTML = body; return { dlg }; },
     };
     runInNewContext(section('export const LABEL', 'export { playerIcon').replace('export ', '') +
-      section('function pointsHtml', 'const ICON =') +
+      section('function pointsHtml', 'const ICON =').replace('export ', '') +
       section('const LETTER_PREMIUM', 'export const boardStyleSeg') +
       section('  let closePoints;', '  // Online: the mover'), context);
     for (const level of T.LEVEL_ORDER) {

@@ -13,7 +13,7 @@ import { checkUpdate, cleanUpdate } from './update.js';
 import { otaSetupReady } from './ota.js';
 import { startPlaytime, paintClock } from './playtime.js';
 import { parseJoinRoute } from './qr-join.js';
-import { back, recordRoute, replaceRoute } from './navigation.js';
+import { back, exitGame, recordRoute, replaceRoute } from './navigation.js';
 
 // Routes name the mode where it matters: #/new is Guess, #/new/letters, #/new/connect, #/new/tiles the others,
 // and #/game/<id> takes the mode from the save itself.
@@ -125,6 +125,10 @@ root.addEventListener('click', e => {
   if (link.matches('.game-back')) {
     e.preventDefault();
     guardedBack(hash);
+  } else if (link.matches('.save-exit, .tl-exit')) {
+    e.preventDefault();
+    const leave = () => exitGame(hash);
+    if (!confirmLeaveLinkedGame(leave)) leave();
   } else if (hash !== location.hash && confirmLeaveLinkedGame(() => { location.hash = hash; })) {
     e.preventDefault();
   }
@@ -158,8 +162,8 @@ async function start() {
     } catch { /* nothing to go back to */ }
   }
   recordRoute(false);
-  window.addEventListener('hashchange', () => {
-    recordRoute(true);
+  window.addEventListener('hashchange', e => {
+    recordRoute(true, new URL(e.oldURL).hash);
     render();
   });
   await render();

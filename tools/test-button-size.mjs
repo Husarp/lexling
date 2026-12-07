@@ -58,8 +58,8 @@ for (const lang of ['en', 'pl']) {
   check('translated label', t('set.buttonSize'), lang === 'en' ? 'Button size' : 'Rozmiar przycisków');
   const root = new Element();
   await settingsScreen(root, null, () => {});
-  const display = root.innerHTML.split('data-section="display"')[1].split('</details>')[0];
-  check('Appearance offers the label and five steps', display.includes(t('set.buttonSize')) && root.querySelectorAll('[data-k="buttonSize"]').length === 5, true);
+  const appearance = root.innerHTML.split('data-section="display"')[1].split('</details>')[0];
+  check('Appearance offers the label and five steps', appearance.includes(lang === 'en' ? '>Appearance<' : '>Wygląd<') && appearance.includes(t('set.buttonSize')) && root.querySelectorAll('[data-k="buttonSize"]').length === 5, true);
   for (const size of ['100', '115', '130', '150', '175']) {
     root.querySelectorAll('[data-k="buttonSize"]').find(b => b.dataset.v === size).fire();
     check(`${lang}/${size}: Settings persists`, JSON.parse(stored.get('wg.settings')).buttonSize, size);

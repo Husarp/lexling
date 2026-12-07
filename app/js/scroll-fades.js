@@ -100,10 +100,10 @@ export function watchScrollFades(page) {
         }
       }
       if (transparent(surface) && onPage) surface = getComputedStyle(document.body).backgroundColor;
-      // Whole pixels, rounded outward: a fractional edge left a thin bright line under the fade.
+      if (endX <= x || endY <= y) continue;
+      // Round the visible box outward. The CSS gradient also bleeds past its solid edge.
       x = Math.floor(x); y = Math.floor(y); endX = Math.ceil(endX); endY = Math.ceil(endY);
       const width = endX - x, height = endY - y;
-      if (width <= 0 || height <= 0) continue;
       const depthY = Math.min(DEPTH, height / 2), depthX = Math.min(DEPTH, width / 2);
       // Modal dialogs live above the document's stacking contexts.
       const layer = dialog ?? document.body;

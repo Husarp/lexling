@@ -344,6 +344,16 @@ export function pointsBreakdown(state, placed) {
   return { words, bonus: placed.length === RACK ? state.rules?.bingo ?? BINGO : 0, score: made.score };
 }
 
+// Older moves can lack the placements needed to reconstruct the board and its scores.
+export function movePointsBreakdown(state, i) {
+  const move = state.moves[i];
+  if (!move.placed?.length || state.moves.slice(0, i).some(m =>
+    ['play', 'withdrawn'].includes(m.kind) && !m.placed?.length)) return;
+  const scored = pointsBreakdown({ ...state, cells: replayBoard(state, state.moves, i).cells }, move.placed);
+  if (scored.score === move.score && (!move.words || (scored.words.length === move.words.length
+    && scored.words.every((w, j) => w.w === move.words[j].w && (move.words[j].score ?? w.score) === w.score)))) return scored;
+}
+
 // The whole check of a move, as the screen shows it before the player commits: { error } for a placement
 // that breaks the rules, { error: 'word', bad: [...] } for words the game does not know, otherwise
 // { words, score }. `isWord` = the word list's membership test.

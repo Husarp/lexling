@@ -20,6 +20,7 @@ export const UI_ICONS = {
   download: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4"/></svg>',
   general: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></svg>',
   display: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/></svg>',
+  sound: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4zM15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg>',
   playTime: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
   online: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 21a8 8 0 0 0-16 0"/><circle cx="10" cy="8" r="5"/><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/></svg>',
   about: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
@@ -90,9 +91,9 @@ function showAchievement() {
     close();
     if (confirmLeaveLinkedGame(() => {
       location.hash = '#/achievements';
-      achievementDetail(id);
+      achievementDetail(id, { fromNotice: true });
     })) return;
-    achievementDetail(id);
+    achievementDetail(id, { fromNotice: true });
   });
   document.body.append(notice);
   animateNotice(notice, true);
@@ -124,7 +125,7 @@ document.addEventListener('lexling:save-evicted', () => {
 });
 
 // A game's name in its top bar (owner, 2026-09-26: "Name (Game 12)"): a long name gives way, its number always shows.
-export const practiceBadge = (g, archived = false) => (archived ? !g.practice : counts(g)) ? '' : `<span class="practice-badge">${t('practice')}</span>`;
+export const practiceBadge = (g, archived = false) => (archived ? !g.practice : counts(g)) ? '' : `<span class="practice-badge" role="img" aria-label="${t('practice')}" title="${t('practice')}">${UI_ICONS.hint}</span>`;
 export const gameTitle = (g, archived = false) => `<span class="eyebrow gname"><span class="nm">${esc(g.name || gameName(g))}</span>${
   g.name ? `<span class="no">(${t('games.defaultName', { n: g.auto ?? 1 })})</span>` : ''}</span>` + practiceBadge(g, archived);
 
@@ -155,14 +156,11 @@ document.addEventListener('click', e => {
 // a word link takes no focus: typing stays in the game's field (Guess)
 document.addEventListener('pointerdown', e => { if (e.target.closest?.('.mw')) e.preventDefault(); });
 
-// The gear in every game's top bar (owner, 2026-09-26: "a settings button, the usual icon only"): the settings that
-// matter while playing, in a small window over the game. The keys go to the window alone while it
-// is open (a game would otherwise type into itself, and Esc would leave the screen).
-const GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
-export const gearButton = (cls = '') => `<button class="btn btn-ghost gs-open${cls ? ' ' + cls : ''}" type="button" aria-label="${t('set.title')}" title="${t('set.title')}">${GEAR}</button>`;
+const OPTIONS_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"></path></svg>';
+export const gameOptionsButton = () => `<button class="btn btn-ghost game-options-button" type="button" data-act="options" aria-label="${t('tiles.options')}" title="${t('tiles.options')}">${OPTIONS_ICON}</button>`;
 export const gameExitLabel = linked => t(linked ? 'game.exit' : 'game.saveExit');
 export const saveExitButton = (mode, linked) => `<a class="btn btn-ghost save-exit" href="#/games/${mode}">${UI_ICONS.saveExit}<span>${gameExitLabel(linked)}</span></a>`;
-export const optionsFooter = () => `<footer class="op-foot">
+const optionsFooter = () => `<footer class="op-foot">
   <button class="btn btn-outline op-how" type="button" data-guide>${UI_ICONS.howTo}<span>${t('howto.title')}</span></button>
   <button class="btn btn-outline btn-danger op-quit" type="button" data-confirm-label>${UI_ICONS.giveUp}<span class="give-up-label"><span class="give-up-idle">${t('game.giveUp')}</span><span class="give-up-sure">${t('sure')}</span></span></button>
 </footer>`;
@@ -176,26 +174,85 @@ export function flashTap(el) {
   clearTimeout(el.flashTimer);
   el.flashTimer = setTimeout(() => el.classList.remove('tap-flash'), 500);
 }
-export function wireGear(root, mode, { extra = [], onChange, onGiveUp } = {}) {
-  const items = [['sound', t('set.sound'), t('set.soundDesc')],
-    // the same theme choice inside every game (owner, 2026-11-14)
-    ['theme', t('set.theme'), '', ['dark', 'light', 'system'].map(v => [v, t('theme.' + v)])], ...extra];
-  const screen = root.firstElementChild;
-  const openSettings = (returning = false) => {
-    const { dlg, close } = openDialog(t('set.title'),
-      `${settingRows(items)}${optionsFooter()}`);
-    wireSettingRows(dlg, onChange);
-    confirmClick(dlg.querySelector('.op-quit'), () => { close(); onGiveUp(); });
-    const guide = dlg.querySelector('.op-how');
-    if (returning) guide.focus();
-    // The guide replaces Settings and returns to it over the same draft (owner, 2026-11-26).
-    guide.addEventListener('click', () => {
-      close();
-      openRules(mode).dlg.addEventListener('close', () => { if (screen.isConnected) openSettings(true); }, { once: true });
+export const gameOptionsHeading = (icon, label) => `<h2><span class="category-icon" aria-hidden="true">${UI_ICONS[icon]}</span>${t(label)}</h2>`;
+export const gameAppearanceRows = (extra = []) => settingRows([
+  ['buttonSize', t('set.buttonSize'), '', ['100', '115', '130', '150', '175'].map(v => [v, t('set.buttonSizePercent', { n: v })])],
+  ['theme', t('set.theme'), '', ['dark', 'light', 'system'].map(v => [v, t('theme.' + v)])],
+  ...extra,
+]);
+export const gameSoundTab = () => ({
+  id: 'sound', label: t('set.sound'),
+  render: () => gameOptionsHeading('general', 'set.sound') + soundSettingRows('gs-row', 'op-'),
+  wire: wireSoundSettingRows,
+});
+
+export function openGameOptions(tabs, state, { onChange, onGiveUp, onGuide, onClose } = {}) {
+  const title = t('tiles.options');
+  const current = state.tab;
+  const { dlg, close } = openDialog(title,
+    `<div class="op-tabs" role="tablist" aria-label="${title}">${tabs.map(({ id, label }) => `<button type="button" role="tab" id="op-tab-${id}" data-tab="${id}" aria-controls="op-${id}" aria-selected="${id === current}" tabindex="${id === current ? 0 : -1}">${label}</button>`).join('')}</div>
+    <div class="op-content">${tabs.map(({ id, render }) => `<section id="op-${id}" role="tabpanel" aria-labelledby="op-tab-${id}"${id === current ? `>${render(state.scroll)}` : ' hidden>'}</section>`).join('')}</div>${optionsFooter()}`,
+    { className: 'game-options', onClose: () => {
+      state.scroll = content.scrollTop;
+      window.removeEventListener('keydown', tabKeys, true);
+      onClose?.();
+    } });
+  const content = dlg.querySelector('.op-content');
+  const buttons = [...dlg.querySelectorAll('[data-tab]')];
+  const panels = tabs.map(({ id }) => dlg.querySelector('#op-' + id));
+  const selectTab = index => {
+    const { id, render, wire, refresh } = tabs[index];
+    const panel = panels[index];
+    state.tab = id;
+    buttons.forEach((button, i) => {
+      button.setAttribute('aria-selected', i === index);
+      button.tabIndex = i === index ? 0 : -1;
     });
+    if (!panel.firstElementChild) {
+      panel.innerHTML = render();
+      wire?.(panel, close);
+    } else refresh?.(panel);
+    panels.forEach(p => { p.hidden = p !== panel; });
+    content.scrollTop = 0;
+  };
+  const tabKeys = e => {
+    const index = buttons.indexOf(e.target);
+    if (index < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const step = e.key === 'ArrowRight' ? 1 : -1;
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (index + step + tabs.length) % tabs.length;
+    selectTab(next);
+    buttons[next].focus();
+  };
+  const initial = tabs.findIndex(({ id }) => id === current);
+  if (state.scroll) content.scrollTop = state.scroll;
+  tabs[initial].wire?.(panels[initial], close);
+  buttons.forEach((button, index) => button.addEventListener('click', () => selectTab(index)));
+  window.addEventListener('keydown', tabKeys, true);
+  dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
+  wireSettingRows(dlg, onChange);
+  confirmClick(dlg.querySelector('.op-quit'), () => { close(); onGiveUp(); });
+  dlg.querySelector('.op-how').addEventListener('click', () => { close(); onGuide(); });
+  return { dlg, close };
+}
+
+export function wireGameOptions(root, mode, { lookExtras = [], onGiveUp } = {}) {
+  const screen = root.firstElementChild;
+  const state = { tab: 'look', scroll: 0 };
+  const open = (returning = false) => {
+    const tabs = [
+      { id: 'look', label: t('tiles.visual'), render: () => gameOptionsHeading('display', 'tiles.visual') + gameAppearanceRows(lookExtras) },
+      gameSoundTab(),
+    ];
+    const { dlg } = openGameOptions(tabs, state, {
+      onGiveUp,
+      // The guide returns to Options over the same draft.
+      onGuide: () => openRules(mode).dlg.addEventListener('close', () => { if (screen.isConnected) open(true); }, { once: true }),
+    });
+    if (returning) dlg.querySelector('.op-how').focus();
   };
   screen.addEventListener('click', e => {
-    if (e.target.closest('.gs-open')) openSettings();
+    if (e.target.closest('.game-options-button')) open();
   });
 }
 // Esc and the backdrop can dismiss the dialog even when its actions replace the close button.
@@ -219,6 +276,16 @@ export function openDialog(title, body, { icon = '', showClose = true, onClose, 
   dlg.showModal();
   return { dlg, close };
 }
+
+export function confirmHint(message, use, onClose) {
+  const { dlg, close } = openDialog(t('game.hint'), `<p class="help">${t(message)}</p>
+    <div class="gs-acts"><button class="btn btn-ghost" type="button" data-keep autofocus>${t('game.keepPlaying')}</button><button class="btn btn-primary" type="button" data-use>${t('game.useHint')}</button></div>`,
+  { icon: UI_ICONS.hint, showClose: false, onClose });
+  dlg.querySelector('[data-keep]').addEventListener('click', close);
+  dlg.querySelector('[data-use]').addEventListener('click', () => { close(); use(); });
+  return close;
+}
+
 // Return true when the linked-game dialog has taken over the requested navigation.
 export function confirmLeaveLinkedGame(leave) {
   if (!inLinkedGame()) return false;
@@ -284,7 +351,7 @@ export function applyTextSize() {
   applySize('--text-scale', settings.textSize, TEXT_SCALES, 1);
 }
 
-// One Letters display preference for Settings, the gear and the guide example (owner, 2026-11-26).
+// One Letters display preference for Settings, the game options and the guide example (owner, 2026-11-26).
 export function applyLettersContrast() {
   document.documentElement.dataset.lettersContrast = String(settings.lettersContrast === true);
 }

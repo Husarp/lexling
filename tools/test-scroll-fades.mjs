@@ -132,6 +132,11 @@ check([edge(dialog, 'top').hidden, optionsBottom.hidden], [true, true]);
 options.visibility = 'visible';
 options.overflow = 'hidden'; resized(); flush(); check(optionsBottom.hidden, true);
 options.overflow = 'auto'; options.clientHeight = 0; resized(); flush(); check(optionsBottom.hidden, true);
+options.clientHeight = 100;
+dialog.top = 60.25;
+options.top = 320.25; // Touches the dialog's fractional bottom edge without intersecting it.
+scroll();
+check([edge(dialog, 'top').hidden, optionsBottom.hidden], [true, true]);
 
 row.scrollWidth = row.clientWidth; resized(); flush();
 check([edge(body, 'left').hidden, edge(body, 'right').hidden], [true, true]);

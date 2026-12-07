@@ -1,4 +1,4 @@
-import { TIERS, TIERED, CHALLENGES, progress, gotAt, tilesSizesNeeded, clearAchievementDot } from './achievements.js';
+import { TIERS, TIERED, CHALLENGES, progress, gotAt, tilesSizesNeeded, achievementDots, clearAchievementDot } from './achievements.js';
 import { achievementIcon, achievementLock, tierShape } from './achievement-icons.js';
 import { t, num, decimal, dateTime } from './i18n.js';
 import { CLOSE_ICON } from './close-icon.js';
@@ -15,11 +15,17 @@ export function achievementBar(d) {
   const value = Math.min(p.value, max);
   return `<div class="ach-bar" role="progressbar" aria-label="${t('ach.' + d.id)}" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${value}"${d.id === 'general.time' ? ` aria-valuetext="${displayValue(d, value)}"` : ''}><i style="width:${p.pct}%"></i></div>`;
 }
-export function achievementDetail(id) {
+export function achievementDetail(id, { fromNotice = false } = {}) {
   const d = [...TIERED, ...CHALLENGES].find(d => d.id === id);
   if (!d) return;
-  clearAchievementDot('ids', id);
+  clearAchievementDot('ids', id, fromNotice);
   document.querySelectorAll(`[data-ach="${id}"] > .new-dot`).forEach(dot => dot.remove());
+  if (fromNotice) {
+    const { menu, tabs } = achievementDots();
+    const tab = d.game ?? 'all';
+    if (!menu) document.querySelector('a[href="#/achievements"] > .new-dot')?.remove();
+    if (!tabs.includes(tab)) document.querySelector(`[data-ach-tab="${tab}"] > .new-dot`)?.remove();
+  }
   document.querySelectorAll('.achievement-detail').forEach(d => { d.close(); d.remove(); });
   const dialog = document.createElement('dialog'), level = achievementState(d);
   const p = d.th ? progress(d) : null;
