@@ -1,4 +1,4 @@
-import { TIERS, TIERED, CHALLENGES, progress, gotAt, tilesSizesNeeded } from './achievements.js';
+import { TIERS, TIERED, CHALLENGES, progress, gotAt, tilesSizesNeeded, clearAchievementDot } from './achievements.js';
 import { achievementIcon, achievementLock, tierShape } from './achievement-icons.js';
 import { t, num, decimal, dateTime } from './i18n.js';
 import { CLOSE_ICON } from './close-icon.js';
@@ -7,7 +7,7 @@ export const achievementInk = level => level < 0 ? 'var(--text-muted)' : level =
 export function achievementState(d) {
   return d.th ? progress(d).tiers - 1 : gotAt(d.id) === null ? -1 : 5;
 }
-export const achievementPips = level => `<span class="ach-pips">${TIERS.map((_, i) => tierShape(i, i <= level)).join('')}</span>`;
+export const achievementPips = (def, level) => `<span class="ach-pips">${def.th.map((_, i) => tierShape(i, i <= level)).join('')}</span>`;
 const displayValue = (d, value) => d.id === 'general.time'
   ? t('stats.duration.h', { n: num(decimal(Math.floor(value * 100) / 100)) }) : num(value);
 export function achievementBar(d) {
@@ -18,6 +18,8 @@ export function achievementBar(d) {
 export function achievementDetail(id) {
   const d = [...TIERED, ...CHALLENGES].find(d => d.id === id);
   if (!d) return;
+  clearAchievementDot('ids', id);
+  document.querySelectorAll(`[data-ach="${id}"] > .new-dot`).forEach(dot => dot.remove());
   document.querySelectorAll('.achievement-detail').forEach(d => { d.close(); d.remove(); });
   const dialog = document.createElement('dialog'), level = achievementState(d);
   const p = d.th ? progress(d) : null;
@@ -26,8 +28,8 @@ export function achievementDetail(id) {
   dialog.style.setProperty('--ink', achievementInk(level));
   dialog.innerHTML = `<form method="dialog"><button class="close-button ach-close" type="submit" aria-label="${t('tiles.close')}">${CLOSE_ICON}</button></form>
     <div class="ach-hero">
-      <div class="ach-emblem">${achievementIcon(id)}${level < 0 ? achievementLock : ''}</div>
-      ${p ? achievementPips(level) : ''}
+      <div class="ach-emblem">${achievementIcon(id)}</div>
+      ${p ? achievementPips(d, level) : ''}
       <h2 id="ach-detail-title">${t('ach.' + id)}</h2>
       <p class="help">${t('ach.' + id + '.d', { n: tilesSizesNeeded })}</p>
       ${p ? `<b class="num">${displayValue(d, p.value)}</b>` : ''}

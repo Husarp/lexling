@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 
-const { window } = new JSDOM('<div id="root"></div>', { url: 'https://localhost/', pretendToBeVisual: true });
-globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+const { window } = new JSDOM('<meta name="theme-color"><div id="root"></div>', { url: 'https://localhost/', pretendToBeVisual: true });
+globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 const box = { left: 0, right: 100, top: 0, bottom: 100, width: 100, height: 100 };
 let reducedMotion = false;
 Object.assign(globalThis, { window, document: window.document, localStorage: window.localStorage,
@@ -20,20 +20,19 @@ window.HTMLElement.prototype.setPointerCapture = () => {};
 window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event('close')); };
 
-const { newGame, putSave, settings } = await import('../app/js/store.js');
+const { newGame, putSave, getSave, settings } = await import('../app/js/store.js');
 const { load, rankAll, pct } = await import('../app/js/engine.js');
 const { plural, setLang, t } = await import('../app/js/i18n.js');
 const { gameScreen } = await import('../app/js/game.js');
 const { lettersGameScreen } = await import('../app/js/letters-game.js');
 const { connectGameScreen } = await import('../app/js/connect-game.js');
 const { tilesGameScreen } = await import('../app/js/tiles-game.js');
-const { newGame: newTiles, resign } = await import('../app/js/tiles.js');
+const { newGame: newTiles, apply: tilesApply, resign } = await import('../app/js/tiles.js');
 const { newGameScreen, lettersNewScreen, settingsScreen, whatsnewScreen } = await import('../app/js/screens.js');
 settings.sound = false;
 setLang('en');
 
 const root = document.querySelector('#root');
-globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 const $ = sel => document.querySelector(sel);
 const typed = key => document.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 const base = mode => ({ id: mode, mode, status: 'playing', lang: 'en', diff: 'normal', timeMs: 0 });
@@ -62,11 +61,11 @@ newGameScreen(root, null, () => {});
 headerBack('#/games/guess', 'Back');
 setLang('pl');
 whatsnewScreen(root);
-headerBack('#/settings', 'Wróć do ustawień');
+headerBack('#/settings', 'Wróć');
 assert.equal(root.querySelector('.wn-feature .wn-fixes-title').textContent.split(' (')[0], 'Wydania');
 setLang('en');
 whatsnewScreen(root);
-headerBack('#/settings', 'Back to Settings');
+headerBack('#/settings', 'Back');
 { // Each group's notes live in its release timeline. Older groups start folded.
   const { whatsnew, updateLabel, changesFor } = await import('../app/js/whatsnew.js');
   const labels = [...new Set(whatsnew.map(r => updateLabel(r.version)))];
@@ -225,6 +224,47 @@ assert.equal(reopenedPhoneKb.getAttribute('aria-label'), 'Klawiatura telefonu');
 assert.equal(reopenedPhoneKb.getAttribute('aria-checked'), 'false');
 assert.equal(reopenedPhoneKb.classList.contains('on'), false);
 await settingsScreen(root, null, () => {});
+const otherSounds = $('.sound-kinds');
+assert.equal(otherSounds.querySelector('summary').textContent, 'Pozostałe dźwięki');
+assert.equal(otherSounds.open, false);
+const soundSliders = [...root.querySelectorAll('[data-sound-volume]')];
+assert.deepEqual(soundSliders.map(input => input.labels[0].textContent),
+  ['Głośność ogólna', 'Ruchy', 'Punkty', 'Przyciski', 'Wyniki', 'Osiągnięcia']);
+assert.deepEqual([...otherSounds.querySelectorAll('input[type=range]')], soundSliders.slice(1));
+assert.ok(soundSliders.every(input => input.type === 'range' && input.step === '5'));
+assert.deepEqual(soundSliders.map(input => input.nextElementSibling.textContent),
+  ['70%', '100%', '100%', '100%', '100%', '100%']);
+assert.ok(soundSliders.every(input => input.disabled));
+const soundSwitch = $('[data-toggle="sound"]');
+soundSwitch.click();
+assert.ok(soundSliders.every(input => !input.disabled));
+otherSounds.querySelector('summary').click();
+assert.equal(otherSounds.open, true);
+const previewNotes = [];
+window.AudioContext = class {
+  state = 'running';
+  currentTime = 0;
+  destination = {};
+  createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: target => target }; }
+  createOscillator() {
+    return { frequency: {}, connect: target => target, start() { previewNotes.push(this.frequency.value); }, stop() {} };
+  }
+};
+for (const [i, firstNote] of [587, 659, 520, 523, 430].entries()) {
+  const input = soundSliders[i + 1];
+  input.value = '55';
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal(JSON.parse(localStorage.getItem('wg.settings'))[input.dataset.soundVolume], 55);
+  assert.equal(input.nextElementSibling.textContent, '55%');
+  assert.equal(input.getAttribute('aria-valuetext'), '55%');
+  assert.equal(input.style.getPropertyValue('--volume-fill'), '55%');
+  assert.deepEqual(previewNotes, []);
+  input.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(previewNotes.splice(0)[0], firstNote);
+}
+soundSwitch.click();
+assert.ok(soundSliders.every(input => input.disabled));
+delete window.AudioContext;
 const displayContrast = $('[data-section="display"] [data-toggle="lettersContrast"]');
 assert.equal(displayContrast.getAttribute('aria-label'), 'Wysoki kontrast liter');
 assert.equal(displayContrast.getAttribute('aria-checked'), 'true');
@@ -346,6 +386,7 @@ location.hash = '#/game/' + tiles.id;
 stop = await tilesGameScreen(root, tiles.id);
 assert.equal($('.topbar'), null);
 assert.equal($('.tl-exit').getAttribute('href'), '#/games/tiles');
+assert.equal($('.tl-exit').textContent, 'Zapisz i wyjdź');
 $('[data-open="hist"][data-who="0"]').click();
 assert.ok($('.tl-panel-head .tl-x.close-button svg'));
 $('.tl-x').click();
@@ -487,8 +528,208 @@ for (const hints of [0, 1]) {
 assert.equal(intervals.size, 0);
 Object.assign(globalThis, { setInterval: realInterval, clearInterval: realClear });
 // Dismiss queued achievement notices before tearing down the document their callbacks use.
-while ($('.achievement-notice [data-close]')) $('.achievement-notice [data-close]').click();
+while ($('.achievement-notice')) $('.achievement-notice').click();
+
+// Use the real router and browser history, including Back after going Forward.
+const waitFor = async (condition, message) => {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (condition()) return;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.fail(message);
+};
+Object.assign(settings, { lang: 'en', langChosen: true, myName: 'Player', myNameAsked: true, updateCheck: false });
+Object.assign(globalThis, {
+  history: window.history,
+  MutationObserver: window.MutationObserver,
+  requestAnimationFrame: window.requestAnimationFrame.bind(window),
+  cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
+});
+document.fonts = { load: async () => {}, ready: Promise.resolve() };
+window.HTMLElement.prototype.animate = () => ({ cancel() {} });
+window.LXStartup = { step() {}, finish() {}, fail: error => { throw error; } };
+history.replaceState(null, '', '#/whatsnew');
+const originalSetInterval = globalThis.setInterval;
+globalThis.setInterval = (callback, delay) => window.setInterval(callback, delay);
+await import('../app/js/main.js');
+await waitFor(() => document.documentElement.dataset.ready, 'router starts');
+globalThis.setInterval = originalSetInterval;
+
+let navigationChecks = 0;
+const screen = async (hash, name) => {
+  await waitFor(() => location.hash === hash && root.firstElementChild?.dataset.screen === name,
+    `expected ${name} at ${hash}, got ${root.firstElementChild?.dataset.screen} at ${location.hash}`);
+  navigationChecks++;
+};
+const arrow = () => $('.topbar a.game-back').click();
+const hardwareBack = () => assert.equal(window.LXNavigationBack(), true);
+await screen('#/whatsnew', 'whatsnew');
+arrow();
+await screen('#/settings', 'settings');
+hardwareBack();
+await screen('#/', 'menu');
+assert.equal(window.LXNavigationBack(), false);
+navigationChecks++;
+
+settings.seenVersion = '0.65.0';
+window.dispatchEvent(new window.Event('lexling:update'));
+$('.upd-text[href="#/whatsnew"]').click();
+await screen('#/whatsnew', 'whatsnew');
+arrow();
+await screen('#/', 'menu');
+history.forward();
+await screen('#/whatsnew', 'whatsnew');
+hardwareBack();
+await screen('#/', 'menu');
+
+$('[data-icon="settings"]').click();
+await screen('#/settings', 'settings');
+$('[data-section="whatsnew"]').click();
+await screen('#/whatsnew', 'whatsnew');
+arrow();
+await screen('#/settings', 'settings');
+typed('Escape');
+await screen('#/', 'menu');
+
+$('[data-icon="achievements"]').click();
+await screen('#/achievements', 'achievements');
+location.hash = '#/settings';
+await screen('#/settings', 'settings');
+arrow();
+await screen('#/achievements', 'achievements');
+hardwareBack();
+await screen('#/', 'menu');
+
+location.hash = '#/kept-games';
+await screen('#/last-games', 'last-games');
+arrow();
+await screen('#/', 'menu');
+
+const dialog = () => $('.leave-linked-game[open]');
+function checkLeavePrompt(press, hash, language = 'en') {
+  const gameScreen = root.firstElementChild;
+  press();
+  assert.equal(location.hash, hash);
+  assert.equal(dialog().querySelector('.help').textContent, language === 'pl'
+    ? 'Opuścisz grę wieloosobową. Wyjść?' : 'You will leave the multiplayer game. Leave?');
+  const actions = [...dialog().querySelectorAll('.gs-acts .btn-ghost')];
+  assert.deepEqual(actions, [dialog().querySelector('[data-stay]'), dialog().querySelector('[data-leave]')]);
+  assert.equal(actions[1].textContent, language === 'pl' ? 'Wyjdź' : 'Leave');
+  assert.equal(dialog().querySelector('[data-stay]').textContent, language === 'pl' ? 'Zostań' : 'Stay');
+  dialog().querySelector('[data-stay]').click();
+  assert.equal(dialog(), null);
+  assert.equal(location.hash, hash);
+  assert.equal(root.firstElementChild, gameScreen);
+  navigationChecks++;
+}
+window.__netMock = { lan: {
+  state: async () => ({ supported: true, on: true }),
+  addListener: () => ({ remove() {} }),
+  host: async () => ({}),
+  close: async () => {},
+} };
+const tilesLink = { ...base('tiles'), id: 'linked-tiles', link: { kind: 'lan', role: 'host', me: 0, local: [0] },
+  state: newTiles({ lang: 'en', players: [{ name: 'Host' }, { name: 'Guest' }], first: 0, seed: 3 }) };
+tilesLink.link.id = tilesLink.id;
+putSave(tilesLink);
+const tilesHash = '#/game/' + tilesLink.id;
+location.hash = tilesHash;
+await screen(tilesHash, 'tiles');
+const tilesExit = () => $('.tl-exit').click();
+assert.equal($('.tl-exit').textContent, 'Exit');
+checkLeavePrompt(tilesExit, tilesHash);
+checkLeavePrompt(hardwareBack, tilesHash);
+const escBack = () => typed('Escape');
+checkLeavePrompt(escBack, tilesHash);
+escBack();
+escBack();
+assert.equal(dialog(), null);
+assert.equal(location.hash, tilesHash);
+const waitExit = () => $('[data-act="netLeave"]').click();
+assert.equal($('[data-act="netLeave"]').textContent, 'Exit');
+checkLeavePrompt(waitExit, tilesHash);
+assert.equal(getSave(tilesLink.id), tilesLink);
+waitExit();
+dialog().querySelector('[data-leave]').click();
+await screen('#/games/tiles', 'games');
+assert.equal(getSave(tilesLink.id), tilesLink);
+
+for (const [game, language] of [
+  [{ ...base('letters'), len: 3, tries: 6, secret, guesses: [] }, 'pl'],
+  [{ ...connect, ...base('connect'), found: [], shown: [], bonus: [] }, 'en'],
+]) {
+  setLang(language);
+  game.id = 'linked-' + game.mode;
+  game.link = { kind: 'bt', role: 'guest' };
+  putSave(game);
+  const hash = '#/game/' + game.id;
+  location.hash = hash;
+  await screen(hash, game.mode);
+  const exit = () => $('.save-exit').click();
+  assert.equal($('.save-exit').textContent, language === 'pl' ? 'Wyjdź' : 'Exit');
+  checkLeavePrompt(exit, hash, language);
+  if (game.mode === 'connect') {
+    // The native entry point follows history even when it differs from the exit link.
+    hardwareBack();
+    dialog().querySelector('[data-leave]').click();
+    await screen('#/games/letters', 'games');
+  } else {
+    exit();
+    dialog().querySelector('[data-leave]').click();
+    await screen('#/games/letters', 'games');
+  }
+}
+
+// Open a guest card through the real router. A restarted LAN host has a new port.
+{
+  const initial = newTiles({ lang: 'en', players: [{ name: 'Adam' }, { name: 'Tymon' }], first: 0, seed: 3, rules: { rating: false } });
+  const id = 'tiles-guest-resume', room = 'ABCDEF', key = 'saved-seat-key';
+  const guest = { ...base('tiles'), id, state: initial, link: { kind: 'lan', role: 'guest', id, me: 1, started: true, room, key,
+    hostAddress: '192.168.4.17:47123' } };
+  const address = '192.168.4.17:57192', sockets = new Map(), joins = [];
+  let welcomeLog = [{ type: 'pass', ms: 14 }];
+  window.__netMock.lan = {
+    state: async () => ({ on: true }),
+    search: async () => { sockets.get('found')({ name: 'Lexling ' + room, address }); },
+    stopSearch: async () => {},
+    addListener: (event, fn) => { sockets.set(event, fn); return { remove: () => sockets.delete(event) }; },
+    join: async ({ address }) => { joins.push(address); sockets.get('connected')({ id: 'guest', role: 'guest' }); },
+    send: async ({ text }) => {
+      const m = JSON.parse(text);
+      if (m.t !== 'hello') return;
+      assert.deepEqual([m.resume.id, m.resume.seat, m.resume.key], [id, 1, key]);
+      const { lang, board, players, start, words, rules } = initial;
+      sockets.get('message')({ id: 'guest', text: JSON.stringify({ t: 'welcome', id, seat: 1, host: 0, room,
+        setup: { lang, board, players, ...start, words, rules }, log: welcomeLog, here: [true, true], seatKey: key }) });
+    },
+    close: async () => {},
+  };
+  putSave(guest);
+  location.hash = '#/games/tiles';
+  await screen('#/games/tiles', 'games');
+  const resumeButton = () => $(`.save[data-id="${id}"] .save-resume`);
+  await waitFor(resumeButton, 'guest save is listed');
+  const resume = () => resumeButton().click();
+  resume();
+  await screen('#/game/' + id, 'tiles');
+  await waitFor(() => guest.state.log.length === 1, 'guest receives the missing move');
+  assert.deepEqual([joins, guest.state], [[address], tilesApply(initial, welcomeLog[0])]);
+  $('.tl-exit').click();
+  dialog().querySelector('[data-leave]').click();
+  await screen('#/games/tiles', 'games');
+  const stored = JSON.parse(localStorage.getItem('wg.saves')).find(g => g.id === id);
+  assert.deepEqual([stored.state.log, stored.link.conn], [welcomeLog, undefined]);
+  welcomeLog = [{ type: 'pass', ms: 20 }];
+  resume();
+  await screen('#/game/' + id, 'tiles');
+  await waitFor(() => $('.tl-wait strong')?.textContent === t('net.ended.saveConflict'), 'guest sees an incompatible-save message');
+  assert.deepEqual(guest.state.log, [{ type: 'pass', ms: 14 }]);
+  $('.tl-wait [data-act="netBack"]').click();
+  dialog().querySelector('[data-leave]').click();
+  await screen('#/games/tiles', 'games');
+}
+
 root.replaceChildren();
 window.close();
 
-console.log('in-game controls and Connect/Tiles play time passed');
+console.log(`in-game controls and Connect/Tiles play time passed, ${navigationChecks} navigation checks passed`);

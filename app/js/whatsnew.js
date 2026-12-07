@@ -1,6 +1,19 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
 // Owner 2026-12-03: the last three updates (0.80, 0.79, 0.78) with every fix between them, each as its own entry.
 export const whatsnew = [
+  { version: '0.82.0', date: '2026-12-07', en: [
+    'Pick your player icon: 12 shapes and 12 colours, in Settings and when joining a game.',
+    'Multiplayer games are saved on every phone and can be finished later; 4 new achievements for them.',
+    'Sound: one overall volume, with separate sliders for each kind of sound underneath.',
+    'Tiles: stats show your best word with the +50 bonus; Your games can be sorted and filtered.',
+    'Faster windows and small fixes.',
+  ], pl: [
+    'Wybierz ikonę gracza: 12 kształtów i 12 kolorów, w Ustawieniach i przy dołączaniu do gry.',
+    'Gry wieloosobowe zapisują się na każdym telefonie i można je dokończyć później; 4 nowe osiągnięcia dla nich.',
+    'Dźwięk: jedna głośność ogólna, a pod nią osobne suwaki dla rodzajów dźwięków.',
+    'Kafelki: statystyki pokazują najlepsze słowo z premią +50; Twoje gry można sortować i filtrować.',
+    'Szybsze okna i drobne poprawki.',
+  ] },
   { version: '0.81.0', date: '2026-12-06', en: [
     '13 new achievements and a new General tab; clearer achievement names.',
     'Tiles: a new end-of-game screen with three highlights and bonus stats.',
@@ -84,19 +97,6 @@ export const whatsnew = [
     'Twoje gry: nowe karty gier we wszystkich grach, a Wznów reaguje od razu, gdy gra się wczytuje.',
     'Pola premiowe: 3S zawsze czerwone, 2S pomarańczowe, 2L jasnoniebieskie, 3L błękitne w każdym wyglądzie, równa intarsja i pełna siatka na filcu.',
     'Zanikanie także u góry przewijanych list, a Ustawienia otwierają się na wybranym stylu planszy i wyglądzie pól.',
-  ] },
-  { version: '0.79.0', date: '2026-12-02', en: [
-    'Tiles: board styles (oak, walnut, ebony, marble, felt) with a choice of bonus squares, and a smoother, faster board.',
-    'A new end of game: one summary of all moves, a clearer score chart, highlights drawn in tiles and a result card with artwork.',
-    'Games on several phones: joining by code works, every player has their own colour, reactions show who sent them, and a ticking thinking time.',
-    'Tap a placed tile to take it back, the computer waits for your points, a shuffle animation and bigger player cards.',
-    'Your name is asked once, statistics by language, clearer update settings, a new meaning window and many fixes.',
-  ], pl: [
-    'Kafelki: style planszy (dąb, orzech, heban, marmur, filc) z wyborem wyglądu pól premiowych oraz płynniejsza, szybsza plansza.',
-    'Nowy koniec gry: jedno podsumowanie ruchów, czytelniejszy wykres, najciekawsze słowa z płytek i karta wyniku z grafiką.',
-    'Gry na kilku telefonach: dołączanie kodem działa, każdy gracz ma swój kolor, reakcje pokazują, kto je wysłał, a czas namysłu tyka.',
-    'Stuknij położoną płytkę, by ją cofnąć, komputer czeka na Twoje punkty, animacja tasowania i większe karty graczy.',
-    'Imię ustawiasz raz, statystyki według języka, czytelniejsze ustawienia aktualizacji, nowe okno znaczenia i wiele poprawek.',
   ] },
 ];
 

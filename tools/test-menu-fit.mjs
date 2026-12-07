@@ -1,6 +1,7 @@
 // The fit chain and menu scaling, using synthetic layout heights.
 import assert from 'node:assert/strict';
-import { fitAll } from '../app/js/fit.js';
+import { JSDOM } from 'jsdom';
+import { fitAll, watchResize } from '../app/js/fit.js';
 
 const values = new Map();
 const style = {
@@ -60,5 +61,42 @@ check(445, { '--spacing': .6, '--button-scale': 1, '--menu-scale': 1 },
 menu = false;
 values.clear();
 check(800, {}, 'Other screens do not grow menu cards');
+
+const { window } = new JSDOM('<main id="root"><div class="app"><div class="upd-slot"></div></div></main>');
+const { document } = window, root = document.getElementById('root');
+const frames = [], fitted = [];
+Object.assign(globalThis, { window, document, MutationObserver: window.MutationObserver,
+  ResizeObserver: class { observe() {} },
+  requestAnimationFrame: fn => frames.push(fn),
+  getComputedStyle: el => { fitted.push(el); return { getPropertyValue: () => '1' }; },
+});
+const width = el => Object.defineProperty(el, 'clientWidth', { value: 360 });
+width(root);
+const makeDialog = () => {
+  const dialog = document.createElement('dialog');
+  width(dialog);
+  dialog.open = true;
+  document.body.append(dialog);
+  return dialog;
+};
+async function checkFit(expected, message) {
+  await Promise.resolve();
+  frames.splice(0).forEach(fn => fn());
+  assert.deepEqual(fitted.splice(0), expected, message);
+  passed++;
+}
+watchResize(root);
+await checkFit([root.firstElementChild], 'Initial viewport fit');
+const first = makeDialog();
+await checkFit([first], 'Opening fits only the dialog');
+const second = makeDialog();
+await checkFit([second], 'A stacked dialog leaves the lower dialog and screen alone');
+first.innerHTML = '<button>Updated</button>';
+await checkFit([first], 'Changing dialog content refits that dialog');
+window.dispatchEvent(new window.Event('lexling:size'));
+await checkFit([root.firstElementChild, first, second], 'A size preference still refits all visible scopes');
+root.querySelector('.upd-slot').textContent = 'Update';
+await checkFit([root.firstElementChild], 'An in-menu update still refits the screen');
+window.close();
 
 console.log(`all ${passed} menu fit tests passed`);

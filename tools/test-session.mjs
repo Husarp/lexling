@@ -1,4 +1,4 @@
-// Tests for app/js/session.js - Tiles on several phones, the game kept by the host. A host and phones play the real
+// Tests for app/js/session.js - Tiles on several phones. A host and phones play the real
 // engine (tiles.js) over pretend connections: joining, being asked about, turned away, moving, a phone dropping out and
 // coming back to its own seat, going quiet, the end.
 // Run: node tools/test-session.mjs
@@ -18,13 +18,20 @@ const setupOf = s => ({ lang: s.lang, board: s.board, players: s.players, first:
 const place = s => ({ type: 'place', placed: s.racks[s.turn].slice(0, 2).map((ch, i) => ({ r: 7, c: 7 + i, ch: ch === '?' ? 'e' : ch, ...(ch === '?' ? { blank: true } : {}) })) });
 
 // the host's phone: its game, its session; the line to each phone is a queue flushed by run()
-function table(players = 3, rules = {}, board = 'classic') {
+function table(players = 3, rules = {}, board = 'classic', saved) {
   const q = [], h = { id: 'g1', S: newGame({ lang: 'en', board, players: Array.from({ length: players }, () => ({ name: '' })), first: 0, seed: 11, rules: { exchange: 'always', ...rules } }), asks: [], changes: [], filter: () => true };
+  if (saved?.state) h.S = saved.state;
+  h.conflicts = [];
   const phones = new Map();   // conn → phone
   h.phones = phones;
   h.session = createHost({
-    players, me: 0,
+    players, me: 0, known: saved?.known, locked: !!saved?.known,
     game: () => ({ id: h.id, title: 'Game 1', setup: setupOf(h.S), log: h.S.log }),
+    ...(saved ? { restore: log => {
+      try { h.S = log.slice(h.S.log.length).reduce((s, action) => apply(s, action, isWord), h.S); }
+      catch { return false; }
+      return true;
+    }, onConflict: p => h.conflicts.push(p) } : {}),
     take: (seat, n, a) => {
       if (a.type === 'vote') { if (voteFits(h.S, seat, a)) h.play(a); return true; }
       if (a.type === 'voteEnd' || (h.S.vote && a.type === 'timeout')) return false;
@@ -46,16 +53,21 @@ function table(players = 3, rules = {}, board = 'classic') {
     onAsk: a => h.asks.push(a),
   });
   h.play = a => { h.S = apply(h.S, a, isWord); h.session.flush(h.S.log); };
-  // a phone: connects as `conn` from `address`; keeps the game only while in it
-  h.phone = (conn, address, name = '') => {
+  // A phone connects as `conn` from `address` and can start with a copy read from storage.
+  h.phone = (conn, address, name = '', copy = null) => {
     const p = { conn, address, S: null, seat: -1, here: null, events: [], up: false };
-    p.guest = createGuest({ name, send: text => q.push(['host', text, conn]), on: {
-      welcome: m => { p.seat = m.seat; p.here = m.here; p.S = m.log.reduce((s, a) => apply(s, a, isWord), newGame(m.setup)); p.events.push('welcome'); },
+    p.snapshot = () => p.S ? { id: p.id, seat: p.seat, key: p.key, setup: setupOf(p.S), log: p.S.log } : copy;
+    p.guest = createGuest({ name, saved: () => saved ? p.snapshot() : null, send: text => q.push(['host', text, conn]), on: {
+      welcome: m => {
+        p.id = m.id; p.seat = m.seat; p.key = m.seatKey; p.here = m.here;
+        p.S = m.log.reduce((s, a) => apply(s, a, isWord), newGame(m.setup)); p.events.push('welcome');
+      },
       act: m => { p.S = apply(p.S, m.a, isWord); },
       here: m => { p.here = m.here; },
       names: m => { if (p.S) p.S = { ...p.S, players: p.S.players.map((x, i) => ({ ...x, name: m.names[i] })) }; },
       moveRejected: reason => p.events.push(reason),
       refused: () => p.events.push('refused'), full: () => p.events.push('full'), version: () => p.events.push('version'), end: m => p.events.push('end:' + m.why),
+      saveConflict: () => p.events.push('saveConflict'), differentGame: () => p.events.push('differentGame'),
     } });
     p.move = a => p.guest.move(p.S.log.length, a);
     p.connect = () => { phones.set(conn, p); p.up = true; h.session.connected(conn, { name: 'Phone ' + conn, address }); p.guest.connected(); };
@@ -322,6 +334,61 @@ for (const outcome of ['veto', 'accept', 'silence', 'timeout']) {
   }
 }
 
+// Make a round on two phones, then reopen serialised saves in new session objects.
+{
+  const copy = value => JSON.parse(JSON.stringify(value));
+  const original = table(2, {}, 'classic', {}), guest = original.phone('first', 'old-address', 'Ola');
+  guest.connect(); original.run(); original.session.letIn(guest.conn); original.run();
+  original.play(place(original.S)); original.run();
+  const early = copy({ host: { state: original.S, known: original.session.known() }, guest: guest.snapshot() });
+  guest.move({ type: 'pass', ms: 4 }); original.run();
+  const late = copy({ host: { state: original.S, known: original.session.known() }, guest: guest.snapshot() });
+  guest.guest.leave(); original.run();
+  check('graceful guest exit leaves its accepted moves and seat with the host',
+    [original.session.here(), same(original.S, guest.S), original.session.known()[1]], [[true, false], true, late.host.known[1]]);
+
+  for (const [label, host, savedGuest] of [['host ahead', late.host, early.guest], ['guest ahead', early.host, late.guest]]) {
+    const h = table(2, {}, 'classic', copy(host));
+    const returning = h.phone('returning', 'changed-address', 'Renamed phone', copy(savedGuest));
+    returning.connect(); h.run();
+    check(label + ' resumes the same round and seat after the address changes',
+      [returning.id, returning.seat, returning.S?.players[1].name, h.session.here(), returning.guest.ready],
+      ['g1', 1, 'Ola', [true, true], true]);
+    check(label + ' preserves every move from the longer copy', [same(h.S, late.host.state), same(h.S, returning.S)], [true, true]);
+    h.play({ type: 'pass', ms: 9 }); h.run();
+    returning.move({ type: 'pass', ms: 3 }); h.run();
+    check(label + ' can keep playing after reconciliation', [h.S.log.length, same(h.S, returning.S)], [4, true]);
+  }
+
+  for (const [label, savedGuest, outcome] of [
+    ['different move in common history', { ...late.guest, log: [{ type: 'pass' }, ...late.guest.log.slice(1)] }, 'saveConflict'],
+    ['different initial setup', { ...late.guest, setup: { ...late.guest.setup, seed: 42 } }, 'saveConflict'],
+    ['invalid suffix', { ...late.guest, log: [...late.guest.log, { type: 'timeout' }, { type: 'invalid' }] }, 'saveConflict'],
+    ['another round', { ...late.guest, id: 'g2' }, 'differentGame'],
+    ['wrong seat credential', { ...late.guest, key: 'wrong' }, 'refused'],
+  ]) {
+    const h = table(2, {}, 'classic', copy(early.host));
+    const returning = h.phone('returning', 'changed-address', '', copy(savedGuest));
+    returning.connect(); h.run();
+    check(label + ' refuses without changing either save', [returning.events[0], same(h.S, early.host.state),
+      same(returning.snapshot(), savedGuest), h.session.here(), h.conflicts], [outcome, true, true, [true, false],
+        outcome === 'saveConflict' ? [1] : []]);
+  }
+}
+
+{
+  const original = table(3, {}, 'classic', {}), a = original.phone('a', 'AA'), b = original.phone('b', 'BB');
+  for (const phone of [a, b]) { phone.connect(); original.run(); original.session.letIn(phone.conn); original.run(); }
+  const hostSave = { state: original.S, known: original.session.known() }, aSave = a.snapshot();
+  original.play(place(original.S)); original.run();
+  const reopened = table(3, {}, 'classic', hostSave);
+  const first = reopened.phone('a2', 'AA', '', aSave), second = reopened.phone('b2', 'BB', '', b.snapshot());
+  first.connect(); reopened.run();
+  second.connect(); reopened.run();
+  check('a later guest with a longer save also updates guests already reseated',
+    [same(reopened.S, original.S), same(first.S, reopened.S), same(second.S, reopened.S)], [true, true, true]);
+}
+
 // Rematch uses welcome again, with the same connections and fresh action counters.
 {
   const h = table(), a = h.phone('a', 'addr-a', 'Alice'), b = h.phone('b', 'addr-b', 'Bob');
@@ -493,10 +560,30 @@ for (const lost of ['link', 'move', 'act']) {
   } finally { Date.now = realNow; }
 }
 
-// Exercise the screen's reconnect path with each local transport, without a browser.
+// Exercise the linked screen's exit and reconnect paths without a browser.
 {
   const source = readFileSync(new URL('../app/js/tiles-game.js', import.meta.url), 'utf8');
   const part = (a, b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)));
+  for (const [label, action, log, effects] of [
+    ['new host game', 'netLeave', [], ['#/games/tiles']],
+    ['host game with moves', 'netLeave', [{}], ['#/games/tiles']],
+    ['guest return to games', 'netBack', [], ['#/games/tiles']],
+  ]) {
+    let accept;
+    const calls = [];
+    const ctx = {
+      S: { log }, game: { id: 'linked-game' },
+      confirmLeaveLinkedGame: leave => { accept = leave; },
+      stopLink: () => calls.push('stop'),
+      deleteSave: id => calls.push(id === 'linked-game' ? 'delete' : id),
+      replaceRoute: hash => calls.push(hash),
+    };
+    runInNewContext(`this.exits = { ${part('    netLeave()', '    netLetIn()')}${part('    netBack()', '    endGo()')} };`, ctx);
+    ctx.exits[action]();
+    check(label + ' waits for confirmation before leaving', calls, []);
+    accept();
+    check(label + ' keeps its exit behavior after confirmation', calls, effects);
+  }
   for (const kind of ['bt', 'lan', 'near', 'web']) {
     let on = true, joins = 0, retries = 0, now = 100000;
     const ctx = { kind, linked: true, host: false, linkUp: true, linkNote: '', frozenLive: null,
@@ -545,6 +632,28 @@ for (const lost of ['link', 'move', 'act']) {
   }
 }
 
+// LAN resumes by room code after the old address (including the listening port) has changed.
+{
+  const { findLanHost } = await import('../app/js/net.js');
+  const listeners = new Map(), address = '192.168.4.17:57192';
+  let stopped = 0;
+  const wire = {
+    on: async (name, fn) => { listeners.set(name, fn); return { remove: () => listeners.delete(name) }; },
+    search: async () => {
+      listeners.get('found')({ name: 'Lexling ABCDEG', address: '192.168.4.15:49010' });
+      listeners.get('found')({ name: 'Lexling ABCDEF', address });
+      listeners.get('searchDone')();
+    },
+    stopSearch: async () => { stopped++; },
+  };
+  check('LAN discovery selects the current address of the saved room', await findLanHost(wire, 'ABCDEF'), address);
+  check('LAN discovery releases its listeners after finding the room', [listeners.size, stopped], [0, 1]);
+  check('LAN discovery can retry when only other rooms are advertised', await findLanHost(wire, 'KQ7M2P'), '');
+  const controller = new AbortController();
+  wire.search = async () => controller.abort();
+  check('leaving the game cancels the pending LAN search', [await findLanHost(wire, 'ABCDEF', controller.signal), listeners.size], ['', 0]);
+}
+
 // Firebase joins reuse an inbox. A late close must not erase a reconnect's new traffic.
 {
   const realFetch = globalThis.fetch;
@@ -558,8 +667,8 @@ for (const lost of ['link', 'move', 'act']) {
     if (origin === 'https://auth.test') return reply({ localId: 'phone', idToken: 'test', expiresIn: '3600' });
     const value = body === undefined ? null : JSON.parse(body);
     calls.push([method, pathname, value]);
-    if (value === '\u0002') {
-      await new Promise(resolve => { releaseBye = resolve; markBye(); });
+    if (value === '\u0002' && markBye) {
+      await new Promise(resolve => { releaseBye = resolve; markBye(); markBye = null; });
     }
     if (value === 'dropped') return { ok: false, status: 503 };
     return reply(method === 'GET' ? { uid: 'host', name: 'Host' } : null);
@@ -582,6 +691,13 @@ for (const lost of ['link', 'move', 'act']) {
     await web.send({ id, text: 'hello' });
     check('a dropped Firebase write rejects and the next write can still leave', [failed, calls.at(-1)], [true, ['POST', up, 'hello']]);
     check('only the two joins clear the inbox', calls.filter(c => c[0] === 'DELETE').map(c => c[1]), [down, down]);
+    await web.close({ id });
+    const firstHost = await web.host({ name: 'Lexling ' + id, room: id });
+    await web.stopHosting();
+    const reopened = await web.host({ name: 'Lexling ' + id, room: id });
+    check('Firebase re-advertises a reopened save under its original room code',
+      [firstHost.code, reopened.code, calls.filter(c => c[0] === 'PUT').map(c => c[1])], [id, id, ['/rooms/ABCDEF.json', '/rooms/ABCDEF.json']]);
+    await web.stopHosting();
   } finally {
     globalThis.fetch = realFetch;
     delete globalThis.window;

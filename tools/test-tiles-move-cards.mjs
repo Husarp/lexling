@@ -67,7 +67,7 @@ try {
       `${n} players: the latest move belongs to you`);
   }
 
-  const state = newGame({ lang: 'en', players: [{}, {}], first: 0, seed: 1, rules: { open: true, rating: false } });
+  const state = newGame({ lang: 'en', players: [{ iconShape: 'cat', iconColor: 'blue' }, {}], first: 0, seed: 1, rules: { open: true, rating: false } });
   await start({ ...state, moves: [wordMove('play', 0, 'example'), wordMove('play', 1, 'empty')] });
   const cardScore = side => {
     const card = root.querySelector(`.mc.${side}`);
@@ -76,10 +76,12 @@ try {
   check(cardScore('them'), ['empty 5', '5'], 'opponent single-word card shows inline points and the move total');
   check(cardScore('me'), ['example 5', '5'], 'own single-word card shows inline points and the move total');
   const variants = elements => [...elements].map(el => el.classList[1]);
-  check(variants(root.querySelectorAll('.pb .player-star')), ['pc0', 'pc1'], 'scoreboard uses both seat colours');
-  check(variants(root.querySelectorAll('.mcards .player-star')), ['pc0', 'pc1'], 'move cards use the same seat colours');
+  const icons = elements => [...elements].map(el => [el.dataset.playerShape, el.dataset.playerColor]);
+  const players = [['cat', 'blue'], ['star', undefined]];
+  check(icons(root.querySelectorAll('.pb .player-icon')), players, 'scoreboard shows the chosen icon and the legacy star');
+  check(icons(root.querySelectorAll('.mcards .player-icon')), players, 'move cards use the same icons');
   root.querySelector('.ps[data-who="0"]').click();
-  check(variants(root.querySelectorAll('.tl-panel-head .player-star')), ['pc0'], 'the History heading retains the seat colour');
+  check(icons(root.querySelectorAll('.tl-panel-head .player-icon')), [players[0]], 'the History heading retains the chosen icon');
   check([...root.querySelectorAll('.tl-hist .head span')].map(el => el.textContent), ['', 'played', 'pts'], 'single-player History omits the player column');
   const tenPlayers = { players: Array.from({ length: 10 }, () => ({})) };
   const css = await readFile(new URL('../app/css/app.css', import.meta.url), 'utf8');
@@ -106,7 +108,7 @@ try {
   dialogs()[0].querySelector('.gs-close').click();
   root.querySelector('.ps[data-who="0"]').click();
   root.querySelector('.tl-opts').click();
-  check(variants(dialogs()[0].querySelectorAll('.tl-hist .who .player-star')), ['pc1', 'pc0'], 'all-player History keeps the player column');
+  check(icons(dialogs()[0].querySelectorAll('.tl-hist .who .player-icon')), [players[1], players[0]], 'all-player History keeps the player icons');
   dialogs()[0].querySelector('.tl-hist [data-points="1"]').click();
   check(scoreDetail(), [['EMPTY'], '5 pts'], 'the Options history score opens its own points window');
   dialogs().at(-1).querySelector('.gs-close').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -116,6 +118,39 @@ try {
   const openOptions = () => { root.querySelector('.tl-opts').click(); return dialogs()[0]; };
   const selectedTab = dialog => dialog.querySelector('[aria-selected=true]').dataset.tab;
   let options = openOptions();
+  const keyTab = key => options.querySelector('[aria-selected=true]').dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  for (const [key, tab] of [['ArrowLeft', 'sound'], ['ArrowRight', 'history'], ['End', 'sound'], ['Home', 'history'], ['End', 'sound']]) {
+    keyTab(key);
+    check([selectedTab(options), document.activeElement.dataset.tab], [tab, tab], key + ' selects and focuses the Tiles tab');
+  }
+  const sound = options.querySelector('#op-sound');
+  check([sound.hidden, sound.querySelector('h2').textContent, !!sound.querySelector('h2 svg')], [false, 'Sound', true], 'Sound opens with its heading and icon');
+  const sliders = [...sound.querySelectorAll('input[type=range]')];
+  check(sliders.map(input => input.labels[0].textContent), ['Overall volume', 'Moves', 'Points', 'Buttons', 'Results', 'Achievements'], 'Sound includes the shared volume controls');
+  const otherSounds = sound.querySelector('.sound-kinds');
+  const summary = otherSounds.querySelector('summary');
+  check([summary.textContent, otherSounds.open, otherSounds.querySelectorAll('input[type=range]').length],
+    ['Other sounds', false, 5], 'the five kind sliders start collapsed');
+  summary.click();
+  check(otherSounds.open, true, 'Other sounds expands in Options');
+  const setLevel = (slider, value) => {
+    slider.value = value;
+    slider.dispatchEvent(new window.Event('input', { bubbles: true }));
+  };
+  const levels = [35, 40, 45, 50, 55, 60];
+  sliders.forEach((slider, i) => setLevel(slider, levels[i]));
+  const storedPrefs = JSON.parse(localStorage.getItem('wg.settings'));
+  check(sliders.map(input => storedPrefs[input.dataset.soundVolume]), levels, 'all six sliders save from Options');
+  check(sliders.map(input => input.nextElementSibling.textContent), levels.map(level => level + '%'), 'Options readouts follow the sliders');
+  const soundToggle = sound.querySelector('[data-toggle=sound]');
+  const vibration = sound.querySelector('[data-toggle=vibration]');
+  soundToggle.click();
+  check(sliders.every(input => input.disabled), true, 'switching sound off disables all sliders');
+  vibration.click();
+  check([settings.sound, settings.vibration, vibration.getAttribute('aria-checked')], [false, false, 'false'], 'vibration can still be switched independently');
+  vibration.click();
+  soundToggle.click();
+  check(sliders.every(input => !input.disabled), true, 'switching sound on enables all sliders');
   options.querySelector('[data-tab=look]').click();
   options.querySelector('.op-content').scrollTop = 137;
   options.querySelector('.gs-close').click();
@@ -204,6 +239,36 @@ try {
   cleanup();
   cleanup = null;
   check(dialogs().length, 0, 'leaving Tiles closes the meaning popup');
+
+  const historyFrames = [];
+  window.requestAnimationFrame = cb => historyFrames.push(cb);
+  const afterHistoryFrame = async () => {
+    historyFrames.splice(0).forEach(cb => cb());
+    await new Promise(resolve => setTimeout(resolve, 0));
+  };
+  await start({ ...state, moves: Array.from({ length: 60 }, (_, i) => wordMove('play', i % 2, 'example')) });
+  options = openOptions();
+  const moveIds = el => [...el.querySelectorAll('.tl-hist [data-points]')].map(b => +b.dataset.points);
+  const shown = moveIds(options);
+  check(shown.length > 0 && shown.length < 60 && shown[0] === 59, true, 'long History opens with its newest rows');
+  await afterHistoryFrame();
+  check(moveIds(options), Array.from({ length: 60 }, (_, i) => 59 - i), 'the remaining moves appear in order after the first frame');
+  options.querySelector('.op-content').scrollTop = 850;
+  options.querySelector('.gs-close').click();
+  options = openOptions();
+  check([moveIds(options).length, options.querySelector('.op-content').scrollTop], [60, 850], 'reopening restores deep History scroll');
+  options.querySelector('.op-content').scrollTop = 0;
+  options.querySelector('.gs-close').click();
+  options = openOptions();
+  options.querySelector('[data-filter="0"]').click();
+  await afterHistoryFrame();
+  check(moveIds(options), Array.from({ length: 30 }, (_, i) => 58 - i * 2), 'a pending append cannot add unfiltered rows to a filtered list');
+  options.querySelector('.gs-close').click();
+  root.querySelector('.ps[data-who="1"]').click();
+  const historyPanel = root.querySelector('.tl-panel');
+  check(moveIds(historyPanel).length < 30, true, 'the score button also opens a long history in stages');
+  await afterHistoryFrame();
+  check(moveIds(historyPanel), Array.from({ length: 30 }, (_, i) => 59 - i * 2), 'the score panel completes the selected player’s history');
 
   setLang('pl');
   const plState = newGame({ lang: 'pl', players: [{}, {}], first: 0, seed: 1, rules: { open: true, rating: false } });
@@ -377,7 +442,7 @@ try {
   const animations = [];
   window.HTMLElement.prototype.animate = function (frames, timing) { animations.push([+this.dataset.i, timing.delay]); };
   cleanup = await tilesGameScreen(root, done.id, true);
-  check(variants(root.querySelectorAll('.tl-fs .player-star')), ['pc0', 'pc1'], 'the two-player result uses the same seat colours');
+  check(icons(root.querySelectorAll('.tl-fs .player-icon')), players, 'the two-player result uses the same icons');
   root.querySelector('.tl-summary-words').click();
   check([[...dialogs()[0].querySelectorAll('.tl-calc-face > span')].map(l => l.textContent).join(''),
     dialogs()[0].querySelector('.tl-calc-total strong').textContent], ['AT', '4 pts'], 'the result history opens reconstructed tile points');

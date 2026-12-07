@@ -1,6 +1,6 @@
 import { settings, getSave, getFinished } from './store.js';
 import { setLang } from './i18n.js';
-import { applyTheme, applyButtonSize, applyTextSize, applyLettersContrast } from './ui.js';
+import { applyTheme, applyButtonSize, applyTextSize, applyLettersContrast, confirmLeaveLinkedGame } from './ui.js';
 import { fitAll, watchResize } from './fit.js';
 import { watchScrollFades } from './scroll-fades.js';
 import { menu, chooseFirstLanguage, chooseFirstName, games, lastGamesScreen, newGameScreen, lettersNewScreen, connectNewScreen, tilesNewScreen, tilesJoinScreen, tilesOnlineScreen, statsScreen, achievementsScreen, whatsnewScreen, settingsScreen, collectionScreen } from './screens.js';
@@ -13,29 +13,30 @@ import { checkUpdate, cleanUpdate } from './update.js';
 import { otaSetupReady } from './ota.js';
 import { startPlaytime, paintClock } from './playtime.js';
 import { parseJoinRoute } from './qr-join.js';
+import { back, recordRoute, replaceRoute } from './navigation.js';
 
 // Routes name the mode where it matters: #/new is Guess, #/new/letters, #/new/connect, #/new/tiles the others,
 // and #/game/<id> takes the mode from the save itself.
 // Tiles online: #/online, #/host/<kind>, #/join/<kind> (with an optional one-time QR invite).
 const gameView = mode => ({ letters: lettersGameScreen, connect: connectGameScreen, tiles: tilesGameScreen }[mode] ?? gameScreen);
-const ROUTES = { '': menu, games, 'last-games': lastGamesScreen, 'kept-games': () => { location.replace('#/last-games'); },
+const ROUTES = { '': menu, games, 'last-games': lastGamesScreen, 'kept-games': () => { replaceRoute('#/last-games'); },
   stats: statsScreen, achievements: achievementsScreen, settings: settingsScreen, whatsnew: whatsnewScreen, collection: collectionScreen, online: tilesOnlineScreen,
   join: (root, kind, _, code) => {
     const invite = parseJoinRoute(location.hash);
     const manual = code && location.hash === '#/join/' + kind + '/' + code;
-    if (invite || manual) history.replaceState(null, '', '#/join/' + kind);
+    if (invite || manual) history.replaceState(history.state, '', '#/join/' + kind);
     return tilesJoinScreen(root, kind, invite || (manual ? code : ''));
   },
   host: (root, kind, refresh) => tilesNewScreen(root, 'tiles', refresh, kind),
   new: (root, mode, refresh) => ({ letters: lettersNewScreen, connect: connectNewScreen, tiles: tilesNewScreen }[mode] ?? newGameScreen)(root, mode, refresh),
   game: (root, id) => gameView(getSave(id)?.mode)(root, id),
-  // Finished results have their own back destination (owner, 2026-11-26).
+  // Finished results have their own fallback (owner, 2026-11-26).
   result: (root, id) => resultScreen(root, id),
-  'kept-result': (_, id) => { location.replace('#/result/' + id); },
+  'kept-result': (_, id) => { replaceRoute('#/result/' + id); },
 };
 function resultScreen(root, id) {
   const game = getFinished(id);
-  if (!game) { location.replace('#/last-games'); return; }
+  if (!game) { replaceRoute('#/last-games'); return; }
   return gameView(game.mode)(root, id, true);
 }
 const root = document.getElementById('root');
@@ -55,7 +56,7 @@ async function render(navigated = true) {
   } catch (error) {
     if (!resumeFrom) throw error;
     console.error(error);
-    if (mine === latest && location.hash === resume.hash) location.replace(resumeFrom);
+    if (mine === latest && location.hash === resume.hash) replaceRoute(resumeFrom);
     return;
   }
   // A screen may await its word data (~1.3 s for Polish). If the player navigated on meanwhile, this
@@ -97,7 +98,7 @@ keyboardCheck();
 for (const event of ['focusin', 'focusout', 'resize', 'orientationchange']) window.addEventListener(event, keyboardCheck);
 window.visualViewport?.addEventListener('resize', keyboardCheck);
 
-// Esc goes one screen up, like the back button in the top bar. It listens on the document, so anything
+// Esc uses the top bar's Back behavior. It listens on the document, so anything
 // that consumes Esc first (the autocomplete, renaming a game) stops it with stopPropagation().
 // Each mode has its own games list, so "up" from a new game or a game is that mode's list. A game
 // that has just ended is no longer saved, so its mode is read off the screen instead.
@@ -107,11 +108,26 @@ const PARENT = { whatsnew: () => '#/settings', games: () => '#/', stats: () => '
   game: () => document.querySelector('[data-screen=letters]') ? '#/games/letters'
     : document.querySelector('[data-screen=connect]') ? '#/games/connect'
       : document.querySelector('[data-screen=tiles]') ? '#/games/tiles' : '#/games/guess' };
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || e.defaultPrevented) return;
+const guardedBack = fallback => confirmLeaveLinkedGame(() => back(fallback)) || back(fallback);
+function backFromRoute() {
   const [name, param] = location.hash.replace(/^#\/?/, '').split('/');
-  const up = PARENT[name]?.(param);
-  if (up) location.hash = up;
+  return guardedBack(root.querySelector('.topbar a.game-back')?.hash || PARENT[name]?.(param));
+}
+window.LXNavigationBack = backFromRoute;
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !e.defaultPrevented) backFromRoute();
+});
+root.addEventListener('click', e => {
+  if (e.defaultPrevented || e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const link = e.target.closest('a[href^="#/"]');
+  if (!link) return;
+  const { hash } = link;
+  if (link.matches('.game-back')) {
+    e.preventDefault();
+    guardedBack(hash);
+  } else if (hash !== location.hash && confirmLeaveLinkedGame(() => { location.hash = hash; })) {
+    e.preventDefault();
+  }
 });
 async function start() {
   // First paint happens only when the bundled fonts are ready: no fallback-font frame, no layout shift.
@@ -136,9 +152,16 @@ async function start() {
       const b = JSON.parse(localStorage.getItem(BACK) || 'null');
       localStorage.removeItem(BACK);
       const [name, id] = (b?.hash ?? '').replace(/^#\/?/, '').split('/');
-      if (b?.hash && Date.now() - b.at < 30 * 60000 && (name !== 'game' || getSave(id))) location.replace(b.hash);
+      if (b?.hash && Date.now() - b.at < 30 * 60000 && (name !== 'game' || getSave(id))) {
+        history.replaceState(history.state, '', b.hash);
+      }
     } catch { /* nothing to go back to */ }
   }
+  recordRoute(false);
+  window.addEventListener('hashchange', () => {
+    recordRoute(true);
+    render();
+  });
   await render();
   const languageReady = settings.langChosen ? Promise.resolve() : new Promise(resolve => {
     chooseFirstLanguage(() => resolve(render(false)));
@@ -150,7 +173,6 @@ async function start() {
   window.LXStartup?.finish();
   watchResize(root);
   watchScrollFades(root);
-  window.addEventListener('hashchange', () => render());
   // a newer version: looked for on opening, and on coming back to the app (update.js - not more than every few minutes)
   cleanUpdate();
   startPlaytime();   // the time on screen, and the play-time reminder (Settings)

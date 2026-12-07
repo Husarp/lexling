@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { JSDOM } from 'jsdom';
 
 const { window } = new JSDOM('<div id="root"></div>', { url: 'https://lexling.test/' });
-for (const key of ['window', 'document', 'location', 'navigator', 'localStorage', 'getComputedStyle']) {
+for (const key of ['window', 'document', 'location', 'navigator', 'localStorage', 'getComputedStyle', 'CustomEvent']) {
   Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
 }
 window.Element.prototype.scrollTo = function ({ top }) { this.scrollTop = top; };
@@ -23,7 +23,7 @@ globalThis.fetch = async path => {
     json: async () => JSON.parse(bytes.toString()), text: async () => bytes.toString() };
 };
 
-const { stats, settings, newGame, getSave, deleteSave, listFinished, listKept, listRecentFinished, getFinished, recordMove, recordEnd, recordLettersEnd,
+const { stats, settings, newGame, getSave, putSave, deleteSave, listFinished, listKept, listRecentFinished, getFinished, recordMove, recordEnd, recordLettersEnd,
   recordConnectEnd, recordTilesEnd } = await import('../app/js/store.js');
 const { newGame: newTiles, apply } = await import('../app/js/tiles.js');
 const { menu, games, lastGamesScreen, statsScreen } = await import('../app/js/screens.js');
@@ -272,11 +272,72 @@ for (const [save, check] of [
 ]) {
   games(root, save.mode, () => {});
   const card = root.querySelector('.save');
-  assert.equal(card.querySelector('.mode-tag').textContent, t('mode.' + save.mode));
+  assert.equal(card.querySelector('.mode-tag'), null);   // owner 2026-12-07: the top bar already names the game
   assert.equal(card.querySelector('.save-date').dateTime, new Date(save.updated).toISOString());
   assert.equal(card.querySelector('.save-resume').hash, '#/game/' + save.id);
   check(card);
   deleteSave(save.id);
+}
+
+// Both roles have cards. A guest copy is still there after loading storage in a fresh store.
+{
+  const tileState = (...players) => newTiles({ lang: 'en', players: players.map(name => typeof name === 'string' ? { name } : name),
+    first: 0, seed: 1 });
+  const local = newGame({ mode: 'tiles', lang: 'en', state: tileState('Adam', 'Tymon') });
+  const computer = newGame({ mode: 'tiles', lang: 'en', state: tileState('Adam', { cpu: 'easy' }) });
+  const hosted = newGame({ mode: 'tiles', lang: 'en', state: tileState('Adam', 'Ola', 'Tymon'),
+    link: { kind: 'web', role: 'host', me: 0 } });
+  const joined = newGame({ mode: 'tiles', lang: 'en', id: 'guest-save', state: apply(tileState('<Adam>', 'Tymon'), { type: 'pass' }),
+    link: { kind: 'lan', role: 'guest', id: 'guest-save', me: 1, room: 'ABCDEF', key: 'seat-key', conn: 'old-conn' } });
+  [local.updated, computer.updated, hosted.updated, joined.updated] = [1, 2, 3, 4];
+  const disk = await import('../app/js/store.js?guest-save');
+  assert.deepEqual(disk.getSave(joined.id).state.log, [{ type: 'pass' }]);
+  assert.equal(disk.getSave(joined.id).link.key, 'seat-key');
+  assert.equal(disk.getSave(joined.id).link.conn, undefined);
+  const refresh = () => games(root, 'tiles', refresh);
+  const shown = () => [...root.querySelectorAll('.save')].map(card => card.dataset.id);
+  const card = game => root.querySelector(`.save[data-id="${game.id}"]`);
+  const title = game => card(game).querySelector('.save-name').textContent;
+  const field = () => root.querySelector('#games-order .setup-picker-value').textContent;
+  const choose = value => {
+    root.querySelector('#games-order').click();
+    document.querySelector(`#games-order-list [data-value="${value}"]`).click();
+  };
+  setLang('pl');
+  refresh();
+  assert.equal(field(), 'Najnowsze');
+  assert.deepEqual(shown(), [joined.id, hosted.id, computer.id, local.id]);
+  assert.equal(title(joined), '<Adam> vs Tymon');
+  assert.equal(card(joined).querySelector('.save-name').children.length, 0);
+  assert.equal(card(joined).querySelector('.save-resume').hash, '#/game/' + joined.id);
+  assert.equal(title(hosted), 'Adam, Ola i Tymon');
+  assert.equal([...card(joined).querySelectorAll('.save-meta > span')].at(-1).textContent, t('net.tag.lan'));
+  choose('oldest');
+  assert.deepEqual(shown(), [local.id, computer.id, hosted.id, joined.id]);
+  assert.equal(field(), 'Najstarsze');
+  choose('computer');
+  assert.deepEqual(shown(), [computer.id]);
+  assert.equal(field(), 'Z komputerem');
+  choose('multi');
+  assert.deepEqual(shown(), [joined.id, hosted.id]);
+  assert.equal(field(), 'Wieloosobowe');
+  assert.equal(JSON.parse(localStorage.getItem('wg.settings')).gamesOrder.tiles, 'multi');
+  joined.name = 'Finał';
+  putSave(joined);
+  setLang('en');
+  refresh();
+  assert.equal(title(joined), 'Finał');
+  assert.equal(title(hosted), 'Adam, Ola and Tymon');
+  assert.equal(field(), 'Multiplayer');
+  deleteSave(joined.id);
+  deleteSave(hosted.id);
+  refresh();
+  assert.equal(root.querySelector('.games-scroll [role=status]').textContent, 'No games match this filter.');
+  choose('newest');
+  assert.deepEqual(shown(), [computer.id, local.id]);
+  deleteSave(computer.id);
+  deleteSave(local.id);
+  console.log('22 multiplayer save, naming, and sort/filter checks passed');
 }
 
 for (const lang of ['en', 'pl']) {

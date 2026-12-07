@@ -1,3 +1,4 @@
+import { replaceRoute } from './navigation.js';
 // The Letters game screen - markup from handoff-letters/game-letters.html (playing) and
 // game-letters-end.html (won / lost / gave up), with the dummy text replaced by t(...) and live data.
 // The on-screen keyboard and editing a tile are design v4 ("Lexling Letters Keyboard").
@@ -23,7 +24,7 @@ export async function lettersGameScreen(root, id, archived = false) {
   const game = archived ? getFinished(id) : getSave(id);
   const m = !archived && game && await loadWords(game.lang);
   if (location.hash !== (archived ? resultHref(id) : '#/game/' + id)) return;
-  if (!archived && !m) { location.replace('#/games/letters'); return; }
+  if (!archived && !m) { replaceRoute('#/games/letters'); return; }
   const n = game.len;
   const tries = game.tries || '∞';           // 0 = unlimited
   const playing = () => game.status === 'playing';
@@ -36,7 +37,7 @@ export async function lettersGameScreen(root, id, archived = false) {
   // No hints in this game (owner, 2026-09-25: it is not endless - run out of tries and it is over, so nobody gets
   // stuck). Saves from 0.28.2-0.33.3 may still carry `hinted`; it is ignored.
 
-  root.innerHTML = `<div class="app" data-screen="letters">
+  root.innerHTML = `<div class="app" data-screen="letters"${!archived && game.link ? ` data-linked-game="${esc(id)}"` : ''}>
   ${archived ? topbar({ left: backToResults(), right: gameTitle(game, true) }) : ''}
   <main class="main"></main>
 </div>`;
@@ -123,7 +124,7 @@ export async function lettersGameScreen(root, id, archived = false) {
       + stat(t('lt.length'), n, false)
       + stat(t('game.category'), t('cat.' + game.cat))
       + stat(t('game.language'), languageName(game.lang))
-      + `<div class="status-actions">${saveExitButton('letters')}${practiceBadge(game)}${gearButton('gs-inrow')}</div>`;
+      + `<div class="status-actions">${saveExitButton('letters', game.link)}${practiceBadge(game)}${gearButton('gs-inrow')}</div>`;
   }
 
   // ── typing: the keys on screen, a computer's keyboard, and (with the setting) the phone's own ──

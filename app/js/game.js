@@ -1,3 +1,4 @@
+import { replaceRoute } from './navigation.js';
 // The game screen - markup from design/handoff/game.html (states: 0 guesses / mid-game / won).
 import { t, plural, esc, num, clock, languageName } from './i18n.js';
 import { counts, markPractice, settings, getSave, getFinished, putSave, recordGuess, recordEnd, noteMove, bestGuessWin, playClock } from './store.js';
@@ -14,7 +15,7 @@ export async function gameScreen(root, id, archived = false) {
   const m = !archived && game && await load(game.lang);
   if (location.hash !== (archived ? resultHref(id) : '#/game/' + id)) return;
   const secretIdx = m ? m.words.indexOf(game.secret) : -1;
-  if (!archived && secretIdx < 0) { location.replace('#/games/guess'); return; }
+  if (!archived && secretIdx < 0) { replaceRoute('#/games/guess'); return; }
   const rank = m && rankAll(m, secretIdx);
 
   root.innerHTML = `<div class="app" data-screen="game">

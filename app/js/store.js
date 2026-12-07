@@ -1,10 +1,11 @@
 // Settings, saved games and lifetime stats. Everything lives in localStorage; the desktop/Android
 // wrappers pin the WebView's storage folder outside the install dir so updates never touch it.
 import { t } from './i18n.js';
-import { results, usedPremiums, sizeOf } from './tiles.js';
+import { BINGO, results, usedPremiums, sizeOf } from './tiles.js';
 import { feedback } from './letters.js';
 import { BACKUP_SECTIONS, backupPreferences, restoreBackupSections } from './backup-data.js';
 import { boardBonusPreference, boardMaterialPreference } from './board-material.js';
+import { playerAppearance } from './player-icons.js';
 
 // "A hard word": the top ~10 % of the uncategorised pool, for the hard-words statistic.
 // Owner, 2026-11-20: one allowance per mode; lifetime records survive eviction.
@@ -15,15 +16,17 @@ const read = (key, fallback) => {
 const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage blocked: play on, unsaved */ } };
 
 export const deviceLanguage = () => /^pl/i.test(navigator.language) ? 'pl' : 'en';
-const { tilesFrame, tilesBonus, ...savedSettings } = read('wg.settings', {});
+const { tilesFrame, tilesBonus, iconShape, iconColor, ...savedSettings } = read('wg.settings', {});
 export const settings = {
   lang: deviceLanguage(),
   buttonSize: '130', textSize: '100',
   theme: 'dark', palette: 'classic', accent: 'orange', sound: true, fuzzy: true, lastCheck: 0, latest: '',
+  gamesOrder: {},
   // Older settings may have a selected language without the flag.
   langChosen: savedSettings.lang === 'pl' || savedSettings.lang === 'en',
   // Sound and vibration are independent (owner, 2026-11-26).
   vibration: true, volume: 70,
+  volumeMoves: 100, volumePoints: 100, volumeButtons: 100, volumeResults: 100, volumeAchievements: 100,
   // Letters: tapping the tiles also opens the phone's own keyboard (the keys on screen stay) - owner, 2026-09-25
   phoneKb: false,
   lettersContrast: false, // Dark outlines on coloured Letters tiles and keys (owner, 2026-11-26).
@@ -56,6 +59,8 @@ export const settings = {
   // Settings → Time (owner, 2026-09-28): the current time on screen; a reminder of the time played, every remindMin minutes
   showClock: false, playRemind: false, remindMin: 90,
   ...savedSettings,
+  iconShape: 'star', iconColor: 'green',
+  ...playerAppearance({ iconShape, iconColor }),
   tilesBonusLook: boardBonusPreference(savedSettings.tilesBonusLook, tilesBonus) ?? 'auto',
   tilesBonusMarks: savedSettings.tilesBonusMarks === 'symbols' ? 'symbols' : 'letters',
   tilesBoardMaterial: boardMaterialPreference(savedSettings.tilesBoardMaterial, tilesFrame) ?? 'plain',
@@ -111,7 +116,8 @@ export const trackAchievements = tracking => { achievementTracking = tracking; }
 //   Letters: g (tries used), tries (limit), len, ch (typed letters), gr (green), yl (yellow)
 //   Connect: f (words found without a hinted letter), fh (with one), b (bonus words), h (hints), long, gn (the game's name)
 //   Tiles: device-owned settled placements and tiles, natural completion, boardSize, plus historical result fields;
-//          wc (words formed), wp (word points, without rack bonus), bw / long ({ w, score, at }), seven,
+//          wc (words formed), wp (word points, without rack bonus), seven,
+//          bw (best word), bwb (best word with rack bonus), long (longest word), all { w, score, at },
 //          bx (bonus-square uses, d / t = 2× / 3× letter, D / T = 2× / 3× word).
 stats.rec ??= {};
 if (!stats.before) {
@@ -205,14 +211,18 @@ try { saves = JSON.parse(localStorage.getItem('wg.saves')) || []; } catch { save
 // they follow the interface language too
 for (const g of saves) {
   const auto = g.name && /^(Game|Gra)\s+(\d+)$/.exec(g.name);
-  if (auto) { g.auto = +auto[2]; g.name = ''; }
+  if (auto && (g.auto == null || !g.link)) { g.auto = +auto[2]; g.name = ''; }
   counts(g);
   g.mode ||= 'guess';   // every save from before Letters existed is a Guess game
+  // Old guest copies may have stored the connection used when they first joined.
+  if (g.link?.role === 'guest') { delete g.link.conn; delete g.link.fresh; }
 }
-// Tiles on several phones: since 0.53.0 only the phone that started a game keeps it (owner, 2026-09-27) - the copies
-// the joining phone saved in 0.52 go
-saves = saves.filter(g => g.link?.role !== 'guest');
-const persistSaves = () => write('wg.saves', saves);
+const savedGames = () => saves.map(g => {
+  if (g.link?.role !== 'guest') return g;
+  const { conn, fresh, ...link } = g.link;
+  return { ...g, link };
+});
+const persistSaves = () => write('wg.saves', savedGames());
 
 // Keep a bounded reserve, including space for the latest results of each mode.
 const FINISHED_RESERVE = 20;
@@ -317,7 +327,7 @@ function keepFinished(game, status, fields = {}) {
   persistFinished(listKept());
 }
 
-export const listSaves = () => [...saves].sort((a, b) => b.updated - a.updated);
+export const listSaves = () => [...saves].sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0));
 export const achievementHistory = () => [...saves, ...finished, ...listKept()];
 
 export function backupData(sections = BACKUP_SECTIONS) {
@@ -325,7 +335,7 @@ export function backupData(sections = BACKUP_SECTIONS) {
   const all = {
     stats: { ...statistics, unique: [...unique] },
     achievements: ach || { since: Date.now(), n: {}, got: {} },
-    games: { active: saves, finished, kept: listKept() },
+    games: { active: savedGames(), finished, kept: listKept() },
     collection: { words: col, from: colFrom },
     settings: backupPreferences(settings),
   };
@@ -381,8 +391,7 @@ export function restoreBackup(data, mode) {
   if (data.settings) Object.assign(settings, next.settings);
 }
 
-// A game this phone joined on someone else's phone (Tiles on several phones): here only while it is played - never
-// saved, never listed (owner, 2026-09-27: "the game isn't saved on his device").
+// Transient games are available by ID while their screen is open.
 const live = new Map();
 export const getSave = id => saves.find(s => s.id === id) ?? live.get(id);
 export function putSave(game) {
@@ -471,9 +480,11 @@ export function recordLettersEnd(game) {
 // `game` = its save. Practice retains only participation and time.
 export function recordTilesEnd(game, only, help) {
   const { finished, bestGame, boardSize } = tilesRecord(game.state, only);
+  const firstEnd = game.link && game.state.over && stats.rec[game.id]?.end !== 'done' && !getFinished(game.id);
   closeRecord(game, 'done', { finished, bestGame, boardSize, ...help });
   if (game.state.over) keepFinished(game, 'over');
   deleteSave(game.id);
+  if (firstEnd) achievementTracking?.tilesEnd?.(game);
   return { finished, boardSize };
 }
 // a Tiles game's record: its numbers for this device's people (tiles.js results)
@@ -488,8 +499,14 @@ export function tilesProgress(game, only = -1) {
   game.statsDone = end;
   // New fields start with locally owned, settled moves; never backfill a remote seat (owner, 2026-11-20).
   const quality = { wc: r?.wc || 0, wp: r?.wp || 0, seven: r?.seven || 0,
-    bw: r?.bw ?? null, long: r?.long ?? null, bx: { d: 0, t: 0, D: 0, T: 0, ...r?.bx } };
+    bw: r?.bw ?? null, bwb: r?.bwb ?? null, long: r?.long ?? null, bx: { d: 0, t: 0, D: 0, T: 0, ...r?.bx } };
+  const bingoBonus = state.rules?.bingo ?? BINGO;
   if (counts(game)) for (const m of mine.filter(m => !m.hinted && !m.approved)) {
+    const main = m.words?.[0];
+    if (m.bingo && bingoBonus > 0 && main) {
+      const score = main.score + bingoBonus;
+      if (!quality.bwb || score > quality.bwb.score) quality.bwb = { w: main.w, score, at: Date.now() };
+    }
     for (const w of m.words ?? []) {
       const word = { w: w.w, score: w.score, at: Date.now() };
       quality.wc++;
@@ -599,6 +616,7 @@ export function totals(mode, lang = 'all', saved = stats) {
   const wordGames = fair.filter(r => Number.isFinite(r.wc) && Number.isFinite(r.wp));
   const wordsFormed = wordGames.reduce((n, r) => n + r.wc, 0), wordPoints = wordGames.reduce((n, r) => n + r.wp, 0);
   const bestWord = fair.reduce((a, r) => r.bw && (!a || r.bw.score > a.score) ? r.bw : a, null);
+  const bestWordWithBonus = fair.reduce((a, r) => r.bwb && (!a || r.bwb.score > a.score) ? r.bwb : a, null);
   const longest = fair.reduce((a, r) => r.long && (!a || [...r.long.w].length > [...a.w].length) ? r.long : a, null);
   const bestGames = {};
   const addBest = (size, score) => {
@@ -610,6 +628,6 @@ export function totals(mode, lang = 'all', saved = stats) {
   return { ...common, finished: rs.reduce((n, r) => n + (r.finished || 0), 0),
     words: sum('moves') + old.reduce((n, r) => n + (r.moves || 0), 0), tiles: sum('tiles'),
     wordsFormed, wordPoints, avgWordPoints: wordsFormed ? wordPoints / wordsFormed : null,
-    bestWord, longest, bestGames, seven: sum('seven'),
+    bestWord, bestWordWithBonus, longest, bestGames, seven: sum('seven'),
     bonuses: Object.fromEntries(['d', 't', 'D', 'T'].map(k => [k, fair.reduce((n, r) => n + (r.bx?.[k] || 0), 0)])) };
 }

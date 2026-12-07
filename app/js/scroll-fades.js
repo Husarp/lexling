@@ -72,10 +72,13 @@ export function watchScrollFades(page) {
       if (el.checkVisibility && !el.checkVisibility()) continue;
       const vertical = verticalOverflow > 1 && scrollable(css.overflowY);
       const horizontal = horizontalOverflow > 1 && scrollable(css.overflowX);
+      // Strength follows the distance left to scroll, so a fade eases in and out instead of popping (owner, 2026-12-07).
+      const below = verticalOverflow - el.scrollTop, after = horizontalOverflow - el.scrollLeft;
       const top = vertical && el.scrollTop > 0;
-      const bottom = vertical && hasMoreBelow(el);
+      const bottom = vertical && below > 1;
       const left = horizontal && el.scrollLeft > 0;
-      const right = horizontal && horizontalOverflow - el.scrollLeft > 1;
+      const right = horizontal && after > 1;
+      const strength = d => Math.min(1, d / DEPTH).toFixed(2);
       if (!top && !bottom && !left && !right) continue;
 
       const rect = el === page ? safe : scrollport(el);
@@ -97,6 +100,8 @@ export function watchScrollFades(page) {
         }
       }
       if (transparent(surface) && onPage) surface = getComputedStyle(document.body).backgroundColor;
+      // Whole pixels, rounded outward: a fractional edge left a thin bright line under the fade.
+      x = Math.floor(x); y = Math.floor(y); endX = Math.ceil(endX); endY = Math.ceil(endY);
       const width = endX - x, height = endY - y;
       if (width <= 0 || height <= 0) continue;
       const depthY = Math.min(DEPTH, height / 2), depthX = Math.min(DEPTH, width / 2);
@@ -104,10 +109,10 @@ export function watchScrollFades(page) {
       const layer = dialog ?? document.body;
       const z = css.position === 'fixed' ? Math.max(6, Number(css.zIndex) + 1 || 0) : 6;
       const edges = {};
-      if (top) edges.top = [x, y, width, depthY];
-      if (bottom) edges.bottom = [x, endY - depthY, width, depthY];
-      if (left) edges.left = [x, y, depthX, height];
-      if (right) edges.right = [endX - depthX, y, depthX, height];
+      if (top) edges.top = [x, y, width, depthY, strength(el.scrollTop)];
+      if (bottom) edges.bottom = [x, endY - depthY, width, depthY, strength(below)];
+      if (left) edges.left = [x, y, depthX, height, strength(el.scrollLeft)];
+      if (right) edges.right = [endX - depthX, y, depthX, height, strength(after)];
       updates.push({ el, edges, surface, layer, z });
     }
 
@@ -119,7 +124,7 @@ export function watchScrollFades(page) {
     for (const { el, edges, surface, layer, z } of updates) {
       if (!fades.has(el)) fades.set(el, {});
       const group = fades.get(el);
-      for (const [edge, [x, y, width, height]] of Object.entries(edges)) {
+      for (const [edge, [x, y, width, height, opacity]] of Object.entries(edges)) {
         let fade = group[edge];
         if (!fade) {
           fade = document.createElement('div');
@@ -128,7 +133,7 @@ export function watchScrollFades(page) {
           group[edge] = fade;
         }
         if (fade.parentElement !== layer) layer.append(fade);
-        const style = `left:${x}px;top:${y}px;width:${width}px;height:${height}px;z-index:${z};--fade-surface:${surface}`;
+        const style = `left:${x}px;top:${y}px;width:${width}px;height:${height}px;z-index:${z};opacity:${opacity};--fade-surface:${surface}`;
         if (styles.get(fade) !== style) {
           fade.style.cssText = style;
           styles.set(fade, style);

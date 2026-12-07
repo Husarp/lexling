@@ -20,7 +20,7 @@ const { newGame, sizeOf, premiums, apply } = await import('../app/js/tiles.js');
 const { BOARD_BONUS_LOOKS } = await import('../app/js/board-material.js');
 const { boardInner, boardBonusPicker, wireBoardBonus, boardStyleSeg, boardMaterialPicker, wireBoardMaterial, topics, LABEL, BONUS_MARKS, TILE_LOOKS, RATE_LOOKS, tileSwatch, applyTileLook, finalOrder, removedPlayer } = await import('../app/js/tiles-game.js');
 const { settingsScreen, tilesNewScreen } = await import('../app/js/screens.js');
-const { UI_ICONS, playerIcon, optionsFooter, settingRows, wireSettingRows } = await import('../app/js/ui.js');
+const { UI_ICONS, playerIcon, optionsFooter, settingRows, wireSettingRows, soundSettingRows, wireSoundSettingRows } = await import('../app/js/ui.js');
 const source = read('app/js/tiles-game.js');
 const materials = ['plain', 'oak', 'walnut', 'ebony', 'marble', 'felt'];
 check('A fresh save defaults to Plain with automatic bonuses',
@@ -156,7 +156,7 @@ for (const board of ['classic', 'bonus', 'quick']) {
   settings.tilesBonusMarks = 'letters';
 }
 
-// Minimal DOM stand-ins: real New game rendering/handlers and Options rows, no layout engine.
+// Minimal DOM stand-ins for the shared Settings controls.
 class Element {
   constructor(dataset = {}) {
     this.dataset = dataset; this.attrs = {}; this.listeners = {}; this.children = new Map();
@@ -191,7 +191,7 @@ for (const lang of ['en', 'pl']) {
   Object.assign(settings, { tilesBoardStyle: 'classic', tilesCb: false });
   const clean = tilesNewScreen(rootSetup, null, () => {});
   const $ = sel => rootSetup.querySelector(sel);
-  const person = playerIcon({ players: [{}] }, 0), computer = playerIcon({ players: [{ cpu: 'medium' }] }, 0);
+  const person = playerIcon({ players: [settings] }, 0), computer = playerIcon({ players: [{ cpu: 'medium' }] }, 0);
   const thirdSeat = playerIcon({ players: [{}, {}, {}] }, 2);
   const seatIcons = () => [...rootSetup.querySelectorAll('.tl-prow .tl-player-icon')].map(icon => icon.innerHTML);
   check(`${lang}: setup rows show person and computer symbols`, seatIcons(), [person, computer]);
@@ -288,78 +288,93 @@ settings.tilesBonusMarks = 'letters';
 settings.tilesCb = false;
 
 // Execute the real closed-over Options function, with a repaint counter and the real shared row wiring.
+const optionDom = new JSDOM();
 let dialog, repaints = 0, boardPaints = 0;
 const optionsStart = source.indexOf("  let optionsTab = 'history'");
 const options = source.slice(optionsStart, source.indexOf('  // ── several phones', optionsStart));
-const context = { UI_ICONS, iconOf: p => playerIcon(context.S, p), S: { rules: {}, players: [{}, { cpu: true }] }, nameOf: (_, p) => p ? 'Computer' : 'You', esc: s => s, histHtml: () => '<p>History rows</p>', host: false, linked: false, settings, t, BONUS_MARKS, TILE_LOOKS, RATE_LOOKS, tileSwatch,
-  document, window: { addEventListener() {}, removeEventListener() {} }, LIST: '', optionsFooter, settingRows, wireSettingRows, boardMaterialPicker, wireBoardMaterial, boardBonusPicker, wireBoardBonus, applyTileLook, paintBoard() { boardPaints++; }, repaint() { repaints++; }, confirmClick() {},
-  openDialog(title, html) { dialog = new Element(); dialog.innerHTML = html; return { dlg: dialog, close() {} }; } };
+const context = { UI_ICONS, iconOf: p => playerIcon(context.S, p), S: { rules: {}, players: [{}, { cpu: true }] }, nameOf: (_, p) => p ? 'Computer' : 'You', esc: s => s,
+  firstHistoryRows: 18, histHtml: () => ({ html: '<p>History rows</p>', olderRows: [] }), appendOlderHistory() {},
+  host: false, linked: false, settings, t, BONUS_MARKS, TILE_LOOKS, RATE_LOOKS,
+  document, window: { addEventListener() {}, removeEventListener() {} }, optionsFooter, settingRows, wireSettingRows, soundSettingRows, wireSoundSettingRows, boardMaterialPicker, wireBoardMaterial, boardBonusPicker, wireBoardBonus, applyTileLook, paintBoard() { boardPaints++; }, repaint() { repaints++; }, confirmClick() {},
+  openDialog(title, html) { dialog = optionDom.window.document.createElement('dialog'); dialog.innerHTML = html; return { dlg: dialog, close() {} }; } };
 const openOptions = () => runInNewContext(`(() => { let closeOptions;\n${options}\nopenOptions(); })()`, context);
+const tab = id => dialog.querySelector(`[data-tab="${id}"]`).click();
 openOptions();
-check('Options Players uses the shared symbols for both seat types',
-  [...dialog.innerHTML.matchAll(/<i class="tl-player-icon" aria-hidden="true">(.*?)<\/i>/g)].map(m => m[1]), context.S.players.map((_, p) => playerIcon(context.S, p)));
-check('Options has exactly three tabs with History selected', (dialog.innerHTML.match(/role="tab" /g) || []).length, 3);
+check('Options has exactly four tabs with History selected', (dialog.innerHTML.match(/role="tab" /g) || []).length, 4);
 check('Options opens History by default', dialog.innerHTML.includes('id="op-tab-history" data-tab="history" aria-controls="op-history" aria-selected="true"'), true);
+check('Options starts with only History populated', [...dialog.querySelectorAll('section')].filter(el => el.hasChildNodes()).map(el => el.id), ['op-history']);
 check('Options pins the footer after the scrolling content', dialog.innerHTML.includes('</div><footer class="op-foot">'), true);
+tab('players');
+check('Options Players uses the shared symbols for both seat types',
+  [...dialog.querySelectorAll('#op-players .tl-player-icon')].map(el => el.innerHTML), context.S.players.map((_, p) => playerIcon(context.S, p)));
+tab('look');
 check('Options uses real tiles for all colour choices', (dialog.innerHTML.match(/style="--tl-tile:/g) || []).length, TILE_LOOKS.length);
 check('Options has no Settings or Resume action', /tiles.opt.settings|data-go="hist"|op-sec|Resume/.test(dialog.innerHTML), false);
 check('Options places matching outline buttons on both sides of its footer',
-  /<footer class="op-foot">\s*<button class="btn btn-outline op-how"[^>]*data-guide>[\s\S]*?<\/button>\s*<button class="btn btn-outline btn-danger op-quit"/.test(dialog.innerHTML), true);
-const guideActions = [];
-context.openDialog = (title, html) => { dialog = new Element(); dialog.innerHTML = html; return { dlg: dialog, close() { guideActions.push('close'); } }; };
+  /<footer class="op-foot">\s*<button class="btn btn-outline op-how"[^>]*data-guide="">[\s\S]*?<\/button>\s*<button class="btn btn-outline btn-danger op-quit"/.test(dialog.innerHTML), true);
+const guideActions = [], makeDialog = context.openDialog;
+context.openDialog = (title, html) => ({ ...makeDialog(title, html), close() { guideActions.push('close'); } });
 context.topics = rules => rules;
 context.openRules = (mode, rules) => guideActions.push([mode, rules === context.S.rules]);
 for (const lang of ['en', 'pl']) {
   setLang(lang);
   openOptions();
+  const guide = dialog.querySelector('[data-guide]'), quit = dialog.querySelector('[data-confirm-label]');
   check(`${lang}: footer uses translated labels and the book and flag icons`,
-    dialog.innerHTML.includes(`data-guide>${UI_ICONS.howTo}<span>${t('howto.title')}</span>`) &&
-    dialog.innerHTML.includes(`data-confirm-label>${UI_ICONS.giveUp}<span class="give-up-label"><span class="give-up-idle">${t('game.giveUp')}</span>`), true);
+    [guide.querySelector('span').textContent, quit.querySelector('.give-up-idle').textContent, !!guide.querySelector('svg'), !!quit.querySelector('svg')],
+    [t('howto.title'), t('game.giveUp'), true, true]);
   guideActions.length = 0;
-  dialog.fire({ closest: selector => selector === '[data-guide]' ? {} : null });
+  guide.click();
   check(`${lang}: How to play closes Options before opening the existing rules`, guideActions, ['close', ['tiles', true]]);
 }
+tab('look');
 check('Options keeps bonus marks next to the other board looks',
   [...dialog.innerHTML.matchAll(/data-key="(tilesBonus|tilesBonusMarks|tilesBoardStyle|tilesCb)"/g)].map(m => m[1]).filter((k, i, keys) => i === keys.indexOf(k)),
   ['tilesBonusMarks', 'tilesCb', 'tilesBoardStyle']);
 const optionsBonus = dialog.querySelector('#board-bonus-look');
 for (const [i, look] of BOARD_BONUS_LOOKS.entries()) {
-  optionsBonus.fire(new Element({ bonusLook: look }));
+  optionsBonus.querySelector(`[data-bonus-look="${look}"]`).click();
   check(`Options saves ${look} and updates the board`, [JSON.parse(stored.get('wg.settings')).tilesBonusLook, boardPaints], [look, i + 1]);
 }
+tab('players');
 check('Options puts move details immediately after Rate my moves', dialog.innerHTML.indexOf('data-key="tilesRate"') >= 0 && dialog.innerHTML.indexOf('data-key="tilesRate"') < dialog.innerHTML.indexOf('data-key="tilesUnder"'), true);
 for (const [key, v] of [['buttonSize', '100'], ['buttonSize', '115'], ['buttonSize', '130'], ['buttonSize', '150'], ['buttonSize', '175'], ['tilesBonusMarks', 'symbols'], ['tilesBoardStyle', 'muted'], ['tilesCb', undefined], ['tilesLast', undefined], ['tilesUnder', 'rarity'], ['tilesUnder', 'both'], ['tilesUnder', 'rating']]) {
   const before = repaints;
-  dialog.fire(new Element({ key, ...(v === undefined ? {} : { v }) }));
+  tab(key === 'tilesUnder' ? 'players' : 'look');
+  dialog.querySelector(`[data-key="${key}"]${v === undefined ? '' : `[data-v="${v}"]`}`).click();
   check(`${key}: Options saves the choice`, JSON.parse(stored.get('wg.settings'))[key], key === 'tilesCb' ? true : key === 'tilesLast' ? false : v);
   check(`${key}: Options repaints immediately`, repaints, before + 1);
   if (key === 'buttonSize') check(`Options applies ${v}% immediately`, document.documentElement.style['--button-scale'], +v / 100);
 }
 check('Options offers all board styles', [...dialog.innerHTML.matchAll(/data-board-choice="([^"]+)"/g)].map(m => m[1]), materials);
+tab('look');
 for (const material of ['ebony', 'plain']) {
-  const picker = dialog.querySelector('[data-board-picker]'), button = new Element({ boardChoice: material });
-  picker.querySelectorAll = () => [button];
+  const button = dialog.querySelector(`[data-board-choice="${material}"]`);
   const before = repaints;
-  picker.fire(button);
+  button.click();
   check(`Options applies ${material} without rebuilding the board`,
     [JSON.parse(stored.get('wg.settings')).tilesBoardMaterial, document.documentElement.dataset.boardMaterial, repaints], [material, material, before]);
   check(`Options updates the ${material} selection and visibility of colours`,
-    [button.attrs['aria-pressed'], dialog.querySelector('[data-board-colours]').hidden], ['true', material !== 'plain']);
+    [button.getAttribute('aria-pressed'), dialog.querySelector('[data-board-colours]').hidden], ['true', material !== 'plain']);
 }
 
 context.S.rules.rating = false;
 openOptions();
+tab('players');
 check('Options still offers all move-detail choices when the game disables rating', ['rating', 'rarity', 'both'].every(v => dialog.innerHTML.includes(`data-key="tilesUnder" data-v="${v}"`)), true);
 
 context.host = true;
 context.hostSection = () => '<button data-skipturn></button><button data-remove="1"></button>';
 const confirmations = [];
-context.confirmClick = (button, action) => confirmations.push(action);
+context.confirmClick = button => confirmations.push(button);
 openOptions();
+tab('players');
 check('Host end game lives inside Players', /id="op-players"[\s\S]*class="btn btn-ghost btn-danger op-end"[\s\S]*<\/section>/.test(dialog.innerHTML), true);
-check('Host end and own Give up retain confirmation wiring', confirmations.length, 2);
+check('Host and own Give up retain confirmation wiring', confirmations.map(b => b.className || Object.keys(b.dataset)[0]),
+  ['btn btn-outline btn-danger op-quit', 'skipturn', 'remove', 'btn btn-ghost btn-danger op-end']);
 check('Host management is not collapsed inside the Players tab', !source.match(/function hostSection\(\)[\s\S]*?\n  \}/)[0].includes('<details'), true);
 context.host = false;
+optionDom.window.close();
 
 settings.tilesLast = true;
 

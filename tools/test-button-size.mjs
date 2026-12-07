@@ -14,7 +14,15 @@ class Element {
     this.style = { setProperty(k, v) { this[k] = v; } };
     this.firstElementChild = this;
   }
-  set innerHTML(html) { this.html = html; this.buttons = [...html.matchAll(/<button\b([^>]*)>/g)].map(m => new Element(m[1])); this.inputs = [...html.matchAll(/<input\b([^>]*)>/g)].map(m => new Element(m[1])); }
+  set innerHTML(html) {
+    this.html = html;
+    this.buttons = [...html.matchAll(/<button\b([^>]*)>/g)].map(m => new Element(m[1]));
+    this.inputs = [...html.matchAll(/<input\b([^>]*)>(?:\s*<span\b([^>]*)>)?/g)].map(([, attrs, sibling]) => {
+      const input = new Element(attrs);
+      if (sibling) input.nextElementSibling = new Element(sibling);
+      return input;
+    });
+  }
   get innerHTML() { return this.html; }
   matches(selector) {
     if (selector.startsWith('.')) return this.classList.contains(selector.slice(1));

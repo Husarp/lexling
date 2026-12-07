@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { JSDOM } from 'jsdom';
 let pass = 0, fail = 0;
 const check = (name, got, want) => {
   if (JSON.stringify(got) === JSON.stringify(want)) pass++;
@@ -14,17 +15,21 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { language: 'en' } });
 const realNow = Date.now, now = 1800000000000;
 Date.now = () => now;
-const { stats, newGame, markPractice, counts, putSave, recordMove, noteMove, recordLettersMove,
+const { stats, newGame, markPractice, counts, getSave, putSave, recordMove, noteMove, recordLettersMove,
   recordLettersEnd, recordTilesEnd, playClock, restoreBackup, backupData } = await import('../app/js/store.js');
 const { TIERS, TIERED, CHALLENGES, playChallenges, gameChallenges, bump, grant, progress, gotAt,
   recordAchievementEnd, recordConnectBonus, recordAchievementBest, recordTilesBoardSize, migrateAchievements,
-  tilesSizesNeeded } = await import('../app/js/achievements.js');
-const { newGame: newTiles } = await import('../app/js/tiles.js');
+  tilesSizesNeeded, achievementDots, clearAchievementDot } = await import('../app/js/achievements.js');
+const { newGame: newTiles, apply: tilesApply } = await import('../app/js/tiles.js');
+const { checkedBackup } = await import('../app/js/backup-data.js');
 const def = id => TIERED.find(d => d.id === id);
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const clean = { mode: 'guess', guesses: [] };
-check('twelve ladders', TIERED.length, 12);
-check('twenty challenges', CHALLENGES.length, 20);
+const multiplayerWins = 'tiles.multiplayerWins';
+const multiplayerChallenges = ['tiles.winFour', 'tiles.winByHundred', 'tiles.fiveRivals'];
+check('thirteen ladders', TIERED.length, 13);
+check('twenty-three challenges', CHALLENGES.length, 23);
+check('multiplayer wins end at legendary', def(multiplayerWins).th, [1, 10, 25, 50]);
 check('earlier ladders stay in place', TIERED.slice(0, 7).map(d => d.id), ['guess.finished','letters.finished','connect.words','tiles.words','tiles.letters','connect.boards','connect.bonus']);
 check('new tile thresholds', def('tiles.letters').th, [100,500,2000,10000,30000]);
 check('cumulative bonus thresholds', def('connect.bonus').th, [10,50,150,500,1500]);
@@ -158,6 +163,8 @@ Date.now = () => e7Day(4);
 recordMove(newGame({ mode: 'connect', lang: 'pl' }), {});
 check('distinct nonconsecutive days and modes share one ladder',
   [progress(def('general.days')).value, gotAt('general.days#0')], [3, e7Day(4)]);
+check('a new general achievement stores a dot on All',
+  stats.ach.dots.tabs.filter(tab => tab === 'all' || tab === 'general'), ['all']);
 Date.now = () => now;
 
 const clockEvents = new Map(), clockWindow = new Map();
@@ -272,6 +279,78 @@ check('same-sized layouts, resignations and practice cannot complete the size aw
   [Object.keys(stats.ach.tilesSizes), has('tiles.boardSizes')], [['11', '15'], false]);
 check('loss on the third size qualifies', [finishTiles('big', 'passes').finished, has('tiles.boardSizes')], [1, true]);
 
+delete stats.ach.n[multiplayerWins];
+for (let i = 0; i < 4; i++) delete stats.ach.got[`${multiplayerWins}#${i}`];
+const mpCount = () => progress(def(multiplayerWins)).value;
+const mpState = (names, setup = {}) => newTiles({ lang: 'en', first: 0, seed: 3,
+  players: names.map(name => ({ name })), rules: { rating: false }, ...setup });
+const mpLink = { role: 'host', kind: 'web', me: 0, local: [] };
+const mpFinish = (state, link = mpLink) => {
+  const game = newGame({ mode: 'tiles', state, lang: state.lang, link });
+  if (state.moves.some(m => m.p === link?.me)) recordMove(game, {});
+  recordTilesEnd(game, link?.me ?? -1, {});
+  return game;
+};
+const mpResult = (names, scores, winner, setup = {}) => {
+  const state = mpState(names, setup);
+  state.moves = names.map((_, p) => ({ kind: 'pass', p }));
+  state.scores = scores;
+  state.over = { reason: 'passes', winner };
+  return state;
+};
+const firstMpGame = mpFinish(mpResult(['Ola', 'Jan'], [150, 51], 0));
+check('first linked win earns the common tier with a date', [mpCount(), gotAt(multiplayerWins + '#0')], [1, now]);
+check('a margin of 99 points does not earn the challenge', has('tiles.winByHundred'), false);
+recordTilesEnd(firstMpGame, 0, {});
+check('reprocessing the finished round does not count it twice', mpCount(), 1);
+mpFinish(mpResult(['Ola', 'JAN'], [80, 80], -1), { ...mpLink, kind: 'bt' });
+check('a draw records the rival once and awards no win', [mpCount(), Object.keys(stats.ach.tilesRivals)], [1, ['name:jan']]);
+mpFinish(mpResult(['Ola', 'Mia'], [30, 50], 1), { ...mpLink, kind: 'lan' });
+check('the losing phone records the rival without a win', [mpCount(), stats.ach.tilesRivals['name:mia']], [1, true]);
+mpFinish(mpResult(['Ola', 'Excluded'], [190, 2], 0, { rules: { undo: true } }));
+mpFinish(mpResult(['Ola', 'Local'], [190, 2], 0), null);
+check('practice and a shared-phone game give no multiplayer credit', [mpCount(), Object.keys(stats.ach.tilesRivals)], [1, ['name:jan', 'name:mia']]);
+
+const duelState = mpState(['Ola', 'Jan']);
+const olaPassed = tilesApply(duelState, { type: 'pass' });
+mpFinish(tilesApply(olaPassed, { type: 'resign', p: 1 }));
+mpFinish(tilesApply(tilesApply(olaPassed, { type: 'pass', away: true }), { type: 'resign', p: 1 }));
+mpFinish(tilesApply(tilesApply(olaPassed, { type: 'timeout' }), { type: 'resign', p: 1 }));
+check('early resignation, host skip and timeout do not give a win', mpCount(), 1);
+const bothPassed = tilesApply(olaPassed, { type: 'pass' });
+mpFinish(tilesApply(bothPassed, { type: 'resign', p: 1, removed: true }));
+check('taking a disconnected opponent out does not award a win', mpCount(), 1);
+mpFinish(tilesApply(bothPassed, { type: 'resign', p: 1 }));
+check('voluntary resignation after both players move counts', mpCount(), 2);
+
+const fourNames = ['Ola', 'Jan', 'Mia', 'Lee'];
+const guest = { role: 'guest', kind: 'lan', me: 0 };
+mpFinish(mpResult(fourNames, [140, 50, 40, 35], 0, { hostLocal: [1] }), guest);
+mpFinish(mpResult(fourNames, [140, 50, 40, 35], 0), guest);
+mpFinish(mpResult(fourNames, [140, 50, 40, 35], 0, { hostLocal: [],
+  players: fourNames.map((name, p) => ({ name, cpu: p === 3 ? 'easy' : null })) }), guest);
+check('four-way challenge excludes shared phones, legacy unknown seats and computers', has('tiles.winFour'), false);
+mpFinish(mpResult(fourNames, [140, 40, 35, 38], 0, { hostLocal: [] }), guest);
+check('four separate human players and a 100-point lead award both challenges on the guest phone',
+  [has('tiles.winFour'), has('tiles.winByHundred')], [true, true]);
+mpFinish(mpResult(['Ola', 'Bo', 'Iga'], [20, 20, 20], -1));
+check('five named rivals across games unlock the challenge on a draw',
+  [Object.keys(stats.ach.tilesRivals).sort(), gotAt('tiles.fiveRivals')],
+  [['name:bo', 'name:iga', 'name:jan', 'name:lee', 'name:mia'], now]);
+const mpBackup = structuredClone(backupData(['achievements']));
+restoreBackup(checkedBackup({ data: { achievements: { n: {}, got: {},
+  tilesRivals: { 'name:jan': true, 'name:zoe': true, 'name:ewa': true } } } }), 'replace');
+restoreBackup(checkedBackup({ data: mpBackup }), 'merge');
+check('backup merges the rival set without duplicates and keeps the earned date',
+  [Object.keys(stats.ach.tilesRivals).sort(), gotAt('tiles.fiveRivals'), mpCount()],
+  [['name:bo', 'name:ewa', 'name:iga', 'name:jan', 'name:lee', 'name:mia', 'name:zoe'], now, 6]);
+restoreBackup(checkedBackup({ data: mpBackup }), 'replace');
+check('backup replacement restores the saved rivals', stats.ach.tilesRivals, mpBackup.achievements.tilesRivals);
+restoreBackup({ achievements: { n: {}, got: {}, tilesRivals: { 'name:jan': true, 'name:zoe': true, 'name:ewa': true } } }, 'replace');
+restoreBackup({ achievements: { n: {}, got: {}, tilesRivals: { 'name:jan': true, 'name:bo': true, 'name:iga': true } } }, 'merge');
+check('merging two incomplete sets can earn five rivals', [Object.keys(stats.ach.tilesRivals).length, has('tiles.fiveRivals')], [5, true]);
+restoreBackup(mpBackup, 'replace');
+
 const oldStats = {
   timeMs: 16 * 3600000,
   ach: { since: 123, fair: 1, n: { 'connect.bonus': 50 }, got: { 'connect.bonus#0': 456 } },
@@ -361,6 +440,13 @@ check('settlement can break tie on final pass',photo({...comeback,moves:[{p:0,ki
 check('withdrawn plays do not inflate prior score',photo({...comeback,moves:[{p:0,kind:'withdrawn',score:100},...comeback.moves]}),true);
 check('grant comeback records earned date',grant('tiles.photoFinish',{mode:'tiles',state:comeback}),['tiles.photoFinish']);
 check('comeback earned date',gotAt('tiles.photoFinish'),now);
+// Owner 2026-12-06: a new achievement marks the menu, its game tab and itself; each clears on its own.
+check('new achievement marks menu, tab and card', [achievementDots().menu, achievementDots().tabs.includes('tiles'), achievementDots().ids.includes('tiles.photoFinish')], [true, true, true]);
+clearAchievementDot('menu');
+clearAchievementDot('tabs', 'tiles');
+check('opening the screen and the tab keeps the card dot', [achievementDots().menu, achievementDots().tabs.includes('tiles'), achievementDots().ids.includes('tiles.photoFinish')], [false, false, true]);
+clearAchievementDot('ids', 'tiles.photoFinish');
+check('tapping the achievement clears its dot', achievementDots().ids.includes('tiles.photoFinish'), false);
 // Exercise the production settled-move cursor, including remote/CPU/replayed/pending actions.
 const source=read('app/js/tiles-game.js');
 const hook=source.slice(source.indexOf('  function countAchievements('),source.indexOf('  function pickLetter('));
@@ -384,6 +470,16 @@ for(const options of [{},{linked:true},{linked:true,seat:2},{practice:true}]) {
 const pending=counter();pending.ctx.S.moves=[{...move(),p:0}];pending.ctx.S.pending={before:{moves:[]}};
 pending.count();check('unsettled move waits',pending.calls,[]);
 pending.ctx.S.pending=null;pending.count();check('settled move counts once',pending.calls.filter(x=>x[0]==='tiles.words').length,1);
+const delayed = counter();
+delayed.ctx.lex = null;
+delayed.ctx.S.moves = [move(['cat'], { p: 0, score: 60 })];
+delayed.count();
+check('missing frequencies cannot block settled move progress', delayed.calls,
+  [['tiles.words', 1], ['tiles.letters', 3], ['tiles.bestMove', 60]]);
+delayed.ctx.lex = { count: 100 };
+delayed.count();
+delayed.count();
+check('late frequencies only add the rarity award once', delayed.calls.slice(3), [['tiles.rare1']]);
 const placementCounter=counter();
 placementCounter.ctx.S.moves=[move(['cat'],{ p:0, score:9, placed:[placed('c',0,0,true),placed('a',0,1,true)] })];
 placementCounter.count();
@@ -402,10 +498,12 @@ for(const [file,mode] of [['letters-game.js','letters'],['connect-game.js','conn
 for(const d of TIERED) stats.ach.n[d.id]=0;
 for(const key of Object.keys(stats.ach.got)) delete stats.ach.got[key];
 stats.ach.n['letters.finished']=5;stats.ach.got['letters.finished#0']=now;
+stats.ach.n[multiplayerWins] = 6;
+stats.ach.got[multiplayerWins + '#0'] = now;
 stats.ach.got['tiles.bingo']=now;stats.ach.got['tiles.points#0']=now-1;
 // Render the actual screen and run the global notice listener against a tiny DOM stand-in.
-const listeners = new Map(), notices = [], timers = [], windowListeners = new Map();
-globalThis.window = { location: { hash: '#/' }, addEventListener(type, fn) { windowListeners.set(type, fn); } };
+const listeners = new Map(), notices = [], timers = [];
+globalThis.window = { location: { hash: '#/' }, addEventListener() {} };
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 Object.defineProperty(globalThis, 'document', { configurable: true, writable: true, value: {
   documentElement: {},
@@ -413,8 +511,8 @@ Object.defineProperty(globalThis, 'document', { configurable: true, writable: tr
   dispatchEvent(event) { for (const fn of listeners.get(event.type) ?? []) fn(event); },
   createRange() { return {}; },
   createElement() {
-    const buttons = { '[data-see]': { hidden: false, addEventListener() {} }, '[data-close]': { addEventListener() {} } };
-    return { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, remove() { notices.splice(notices.indexOf(this), 1); },
+    const buttons = { '[data-see]': { hidden: false, addEventListener() {} }, };
+    return { attrs: {}, addEventListener(type, fn) { this.onclick = fn; }, setAttribute(k, v) { this.attrs[k] = v; }, remove() { notices.splice(notices.indexOf(this), 1); },
       querySelector(selector) { return this.innerHTML.includes(selector.slice(1, -1)) ? buttons[selector] : null; } };
   },
   body: { append(node) { notices.push(node); } },
@@ -435,13 +533,26 @@ const root = {
     }));
   },
 };
-const gameTabLabels = (html, firstLabel, general) => {
+const gameTabLabels = (html, firstLabel) => {
   const tabs = [...html.matchAll(/<button([^>]*role="tab"[^>]*)>([\s\S]*?)<\/button>/g)];
-  const labels = [firstLabel, ...(general ? [general] : []),
+  const labels = [firstLabel,
     ...['guess', 'letters', 'connect', 'tiles'].map(mode => 'mode.' + mode)].map(key => t(key));
   return [tabs.map(([, attrs, body]) => [attrs.match(/aria-label="([^"]+)"/)?.[1], body.includes('<svg'), body.replace(/<[^>]+>/g, '')]),
     labels.map(label => [label, true, ''])];
 };
+achievementsScreen(root);
+tabClicks.get('guess')();
+stats.ach.dots.tabs.push('general', 'all');
+achievementsScreen(root);
+check('the legacy general dot appears once on All',
+  [achievementDots().tabs.filter(tab => tab === 'general' || tab === 'all'),
+    root.innerHTML.match(/data-ach-tab="all"[^>]*>(.*?)<\/button>/)?.[1].includes('class="new-dot"')],
+  [['all'], true]);
+tabClicks.get('all')();
+check('opening All clears both stored tab dots and keeps the general card dot',
+  [stats.ach.dots.tabs.filter(tab => tab === 'general' || tab === 'all'),
+    root.innerHTML.match(/data-ach="general.days"[^>]*>(.*?)<\/button>/)?.[1].includes('class="new-dot"')],
+  [[], true]);
 for (const lang of ['en', 'pl']) {
   setLang(lang);
   for (const d of [...TIERED, ...CHALLENGES]) {
@@ -457,20 +568,24 @@ for (const lang of ['en', 'pl']) {
   check(`${lang}: action language`, t('ach.see'), lang === 'en' ? 'See it' : 'Zobacz');
   achievementsScreen(root);
   const html = root.innerHTML;
-  check(`${lang}: Achievements game tabs have icons and translated accessible names`, ...gameTabLabels(html, 'col.all', 'ach.general'));
+  check(`${lang}: Achievements game tabs have icons and translated accessible names`, ...gameTabLabels(html, 'col.all'));
   check(`${lang}: every summary shape has a visible tier label`,
     [...html.matchAll(/class="ach-count"><span class="ach-count-pair"><b class="num">[^<]+<\/b><svg[^]*?<\/svg><\/span><small>([^<]+)<\/small>/g)].map(m => m[1]), TIERS.map(k => t('tier.' + k)));
   check(`${lang}: selected tab name is not repeated as a heading`, html.includes(`>${t('col.all')}</h2>`), false);
-  check(`${lang}: thirty-two achievement squares`, (html.match(/data-ach="/g) ?? []).length, 32);
+  check(`${lang}: thirty-six achievement squares`, (html.match(/data-ach="/g) ?? []).length, 36);
   const cards = [...html.matchAll(/<button[^>]*data-ach="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)];
+  const winsCard = cards.find(([, id]) => id === multiplayerWins)[2];
+  check(`${lang}: multiplayer wins show four pips`, (winsCard.match(/class="ach-shape"/g) ?? []).length, 4);
+  check(`${lang}: multiplayer wins show progress toward the next threshold`,
+    winsCard.match(/aria-valuemax="(\d+)" aria-valuenow="(\d+)"/)?.slice(1), ['10', '6']);
   const achievements = [...TIERED, ...CHALLENGES];
   check(`${lang}: All cards use the corresponding game glyph`,
     cards.map(([, id, body]) => [id, body.match(/class="glyph ([^"]+)"/)?.[1]]),
     achievements.map(d => [d.id, d.game]));
-  for (const game of ['general', 'guess', 'letters', 'connect', 'tiles']) {
+  for (const game of ['guess', 'letters', 'connect', 'tiles']) {
     tabClicks.get(game)();
     check(`${lang}: ${game} tab shows only its cards`, [...root.innerHTML.matchAll(/data-ach="([^"]+)"/g)].map(m => m[1]),
-      achievements.filter(d => (d.game ?? 'general') === game).map(d => d.id));
+      achievements.filter(d => d.game === game).map(d => d.id));
     check(`${lang}: ${game} tab cards omit game glyphs`,
       [...root.innerHTML.matchAll(/<button[^>]*data-ach="[^"]+"[^>]*>([\s\S]*?)<\/button>/g)].some(([, body]) => body.includes('class="glyph ')), false);
   }
@@ -478,23 +593,26 @@ for (const lang of ['en', 'pl']) {
   check(`${lang}: earlier awards section is absent`, html.includes('earlier-ach'), false);
   check(`${lang}: retired award date is hidden`, html.includes(t('ach.got', { d: dateTime(now - 1) })), false);
   check(`${lang}: retired award has no active tile`, html.includes('data-ach="tiles.points"'), false);
-  check(`${lang}: twelve progress bars`, (html.match(/role="progressbar"/g) ?? []).length, 12);
-  check(`${lang}: sixty tier pips plus summary`, (html.match(/class="ach-shape"/g) ?? []).length, 65);
+  check(`${lang}: thirteen progress bars`, (html.match(/role="progressbar"/g) ?? []).length, 13);
+  check(`${lang}: sixty-four tier pips plus summary`, (html.match(/class="ach-shape"/g) ?? []).length, 69);
   check(`${lang}: no challenge frames`, (html.match(/class="ach-frame"/g) ?? []).length, 0);
   check(`${lang}: locked and earned tiles`, html.includes('ach-tile locked') && html.includes('ach-tile earned'), true);
   check(`${lang}: no counted-since timestamp`, html.includes(t('ach.since', { d: dateTime(stats.ach.since) })), false);
-  check(`${lang}: summary counts only milestone tiers`, html.includes(t('ach.tiers', { a: num(TIERED.reduce((n, d) => n + TIERS.filter((_, i) => gotAt(`${d.id}#${i}`) !== null).length, 0)), b: num(60) })), true);
-  for (const key of ['tiers', 'milestones', 'challenges', 'see', 'nice', 'earned', 'detail']) check(`${lang}: translated ${key}`, t('ach.' + key) !== 'ach.' + key, true);
+  check(`${lang}: summary counts only milestone tiers`, html.includes(t('ach.tiers', {
+    a: num(TIERED.reduce((n, d) => n + d.th.filter((_, i) => gotAt(`${d.id}#${i}`) !== null).length, 0)), b: num(64),
+  })), true);
+  for (const key of ['tiers', 'milestones', 'challenges', 'see', 'earned', 'detail']) check(`${lang}: translated ${key}`, t('ach.' + key) !== 'ach.' + key, true);
   statsScreen(root, null, () => {});
   check(`${lang}: Statistics game tabs have icons and translated accessible names`, ...gameTabLabels(root.innerHTML, 'stats.general'));
   check(`${lang}: Statistics has no achievements button`, root.innerHTML.includes('href="#/achievements"'), false);
 }
 const { achievementIcon, tierShape } = await import('../app/js/achievement-icons.js');
 for (const d of [...TIERED, ...CHALLENGES]) check('drawing: ' + d.id, achievementIcon(d.id).includes('undefined'), false);
-const newDrawings = [...Object.keys(newLadders), ...newChallenges].map(achievementIcon);
-check('all thirteen new achievement drawings are distinct', new Set(newDrawings).size, 13);
+const newIconIds = [...Object.keys(newLadders), ...newChallenges, multiplayerWins, ...multiplayerChallenges];
+const newDrawings = newIconIds.map(achievementIcon);
+check('all seventeen new achievement drawings are distinct', new Set(newDrawings).size, 17);
 check('new drawings differ from every old achievement drawing', [...TIERED, ...CHALLENGES]
-  .filter(d => !(d.id in newLadders) && !newChallenges.includes(d.id)).some(d => newDrawings.includes(achievementIcon(d.id))), false);
+  .filter(d => !newIconIds.includes(d.id)).some(d => newDrawings.includes(achievementIcon(d.id))), false);
 const mythicalPath = tierShape(4).match(/d="([^"]+)"/)[1];
 const points = [...mythicalPath.matchAll(/[ML]([^ ]+) ([^LZ ]+)/g)].map(m => [+m[1], +m[2]]);
 check('AnkiGo Mythical has sixteen vertices', points.length, 16);
@@ -507,8 +625,9 @@ const announce = keys => listeners.get('lexling:achievement')[0]({ detail: { key
 announce(['tiles.bingo', 'guess.finished#0']);
 check('only one notice visible at once', notices.length, 1);
 check('notice has challenge name and accessible status', [notices[0].innerHTML.includes(t('ach.tiles.bingo')), notices[0].attrs.role], [true, 'status']);
+const noticeArtwork = notices[0].innerHTML.split('<div class="ach-notice-actions">')[0];
 check('notice shows the artwork without the achievement overlay',
-  [notices[0].innerHTML.includes('img/achievement.webp'), notices[0].innerHTML.includes('<svg')], [true, false]);
+  [noticeArtwork.includes('img/achievement.webp'), noticeArtwork.includes('<svg')], [true, false]);
 check('notice lasts three seconds', timers[0].ms, 3000);
 announce(['tiles.len10']);
 check('later unlock joins the queue', notices.length, 1);
@@ -520,26 +639,9 @@ check('later notice preserves queue order', notices[0].innerHTML.includes(t('ach
 timers.shift().fn();
 check('notice queue clears completely', [notices.length, timers.length], [0, 0]);
 announce(['guess.finished#0']);
-check('local notice offers detail and dismissal', [notices[0].querySelector('[data-see]').hidden, !!notices[0].querySelector('[data-close]')], [false, true]);
+check('local notice offers detail and dismissal',
+  [notices[0].querySelector('[data-see]').hidden, notices[0].innerHTML.includes('data-dismiss'), !!notices[0].onclick], [false, true, true]);
 timers.shift().fn();
-for (const [kind, role] of [['web', 'host'], ['lan', 'host'], ['bt', 'guest']]) {
-  announce(['guess.finished#0']);
-  const see = notices[0].querySelector('[data-see]');
-  const linked = { id: 'linked-' + kind, mode: 'tiles', live: true, status: 'playing', link: { kind, role } };
-  putSave(linked);
-  window.location.hash = '#/game/' + linked.id;
-  windowListeners.get('hashchange')();
-  check(kind + ': a visible local offer is hidden on joining a linked game', see.hidden, true);
-  delete stats.ach.got['tiles.bingo'];
-  grant('tiles.bingo', linked);
-  window.location.hash = '#/';
-  windowListeners.get('hashchange')();
-  check(kind + ': local offer returns after leaving the linked game', see.hidden, false);
-  timers.shift().fn();
-  check(kind + ': queued linked unlock has only dismissal',
-    [!!notices[0].querySelector('[data-see]'), !!notices[0].querySelector('[data-close]')], [false, true]);
-  timers.shift().fn();
-}
 check('menu link follows Statistics', /href="#\/stats"[^\n]+\n\s+<a href="#\/achievements"/.test(read('app/js/screens.js')), true);
 const mainSource = read('app/js/main.js');
 check('route opens achievement screen', mainSource.includes('achievements: achievementsScreen'), true);
@@ -564,13 +666,21 @@ for (const d of [...TIERED, ...CHALLENGES]) {
   check('detail description: ' + d.id, dialogs[0].innerHTML.includes(t('ach.' + d.id + '.d', { n: tilesSizesNeeded })), true);
   const html = dialogs[0].innerHTML;
   check('detail omits the locked label: ' + d.id, html.includes(t('ach.locked')), false);
-  if (d.th) check('all five detail thresholds: ' + d.id, d.th.every(n => html.includes('· ' + num(n))), true);
+  if (d.th) check('all detail thresholds: ' + d.id, d.th.every(n => html.includes('· ' + num(n))), true);
   else if (gotAt(d.id) === null) {
-    check('locked challenge has just the emblem lock: ' + d.id,
-      html.match(/class="ach-emblem">([^]*?)<\/div>/)?.[1].includes('class="lock"') && !html.includes('class="ach-step"'), true);
+    // Owner 2026-12-06: no lock next to the icon - grey already says locked.
+    check('locked challenge shows no lock and no steps: ' + d.id,
+      !html.includes('class="lock"') && !html.includes('class="ach-step"'), true);
   } else check('earned challenge keeps its date: ' + d.id, html.includes(t('ach.got', { d: dateTime(gotAt(d.id)) })), true);
 }
+achievementDetail(multiplayerWins);
+check('multiplayer win detail has four rows, an earned date and no mythical tier',
+  [(dialogs[0].innerHTML.match(/class="ach-step[ "]/g) ?? []).length,
+    dialogs[0].innerHTML.includes(t('ach.got', { d: dateTime(now) })),
+    dialogs[0].innerHTML.includes(t('tier.mythical'))], [4, true, false]);
 setLang('pl');
+check('Polish multiplayer win description matches the supplied copy', t('ach.tiles.multiplayerWins.d'),
+  'Wygrywaj partie z innymi graczami w trybie wieloosobowym.');
 stats.timeMs = 1.5 * 3600000;
 achievementDetail('general.time');
 check('Polish detail and accessibility expose the current amount and thresholds in hours',
@@ -586,6 +696,218 @@ dialogs[0].handlers.keydown({ key: 'Escape', preventDefault() { prevented = true
 check('Escape closes detail without navigating away', [dialogs[0].open, prevented, stopped], [false, true, true]);
 globalThis.document = noticeDocument;
 globalThis.setTimeout = realTimeout;
+
+// Play through the production screens and read the notices before animations or results advance.
+const dom = new JSDOM('<div id="root"></div>', { url: 'https://localhost/', pretendToBeVisual: true });
+const browser = dom.window, boardRoot = browser.document.querySelector('#root');
+const box = { left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 };
+const frames = new Map(), intervals = new Set(), gameTimers = [];
+let frame = 0, releaseRarity;
+const rarity = new Promise(resolve => { releaseRarity = resolve; });
+Object.assign(globalThis, {
+  window: browser, document: browser.document, location: browser.location, CustomEvent: browser.CustomEvent,
+  innerWidth: 360, getComputedStyle: browser.getComputedStyle.bind(browser),
+  matchMedia: query => ({ matches: query === '(pointer: fine)', addEventListener() {} }),
+  ResizeObserver: class { observe() {} disconnect() {} },
+  requestAnimationFrame(fn) { frames.set(++frame, fn); return frame; },
+  cancelAnimationFrame(id) { frames.delete(id); },
+  setInterval(fn) { intervals.add(fn); return fn; },
+  clearInterval(fn) { intervals.delete(fn); },
+  setTimeout(fn, ms) { gameTimers.push({ fn, ms }); },
+  async fetch(url) {
+    if (url === 'data/en/vocab.json') await rarity;
+    return new Response(readFileSync(new URL('../app/' + url, import.meta.url)));
+  },
+});
+browser.Range.prototype.getBoundingClientRect = () => box;
+browser.HTMLElement.prototype.getBoundingClientRect = () => box;
+browser.HTMLElement.prototype.scrollIntoView = browser.HTMLElement.prototype.scrollTo = () => {};
+browser.HTMLElement.prototype.animate = function () {
+  const animation = { cancel() {} };
+  if (this.matches('.achievement-notice')) queueMicrotask(() => animation.onfinish?.());
+  return animation;
+};
+browser.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+browser.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new browser.Event('close')); };
+// ui.js already registered its listener during the notice tests.
+document.addEventListener('lexling:achievement', listeners.get('lexling:achievement')[0]);
+const { settings } = await import('../app/js/store.js');
+const { BLANK, sizeOf } = await import('../app/js/tiles.js');
+const { tilesGameScreen } = await import('../app/js/tiles-game.js');
+const { lettersGameScreen } = await import('../app/js/letters-game.js');
+const { connectGameScreen } = await import('../app/js/connect-game.js');
+settings.sound = false;
+setLang('pl');
+stats.ach.n = {};
+stats.ach.got = {};
+stats.ach.lengths = [];
+stats.ach.days = { '2026-1-1': true, '2026-1-2': true };
+stats.ach.tilesSizes = { 11: true, 21: true };
+stats.ach.tilesRivals = {};
+const query = selector => document.querySelector(selector);
+const type = keys => {
+  for (const key of keys) document.dispatchEvent(new browser.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+};
+const openGame = (screen, fields) => {
+  const game = newGame({ lang: 'en', ...fields });
+  location.hash = '#/game/' + game.id;
+  return screen(boardRoot, game.id).then(stop => ({ game, stop }));
+};
+const noticesNow = async () => {
+  const names = [];
+  for (let notice; (notice = query('.achievement-notice'));) {
+    names.push(notice.querySelector('.ach-notice-text b').textContent);
+    notice.click();
+    await Promise.resolve();
+  }
+  return names.sort();
+};
+const namesOf = keys => keys.map(key => {
+  const [id, tier] = key.split('#');
+  return t('ach.' + id) + (tier === undefined ? '' : ' · ' + t('tier.' + TIERS[+tier]));
+}).sort();
+const clickSquare = (r, c, n) => {
+  for (const event of ['pointerdown', 'pointerup']) {
+    const pointer = new browser.MouseEvent(event, {
+      bubbles: true, cancelable: true, clientX: (c + .5) * 100 / n, clientY: (r + .5) * 100 / n,
+    });
+    Object.defineProperties(pointer, { pointerId: { value: 1 }, isPrimary: { value: true } });
+    query('.tb').dispatchEvent(pointer);
+  }
+};
+const tilesWithRack = (board, rack) => {
+  const state = newTiles({ lang: 'en', board, first: 0, seed: 3, players: [{}, { cpu: 'expert' }], rules: { rating: false } });
+  state.racks[0] = rack;
+  return state;
+};
+const blankState = tilesWithRack('classic', [BLANK, BLANK]);
+blankState.cells[1] = { ch: 'a', by: 1 };
+blankState.bag = [];
+const blanks = await openGame(tilesGameScreen, { mode: 'tiles', state: blankState, toasted: true });
+Object.defineProperty(query('.tl-motion'), 'offsetWidth', { value: 100 });
+clickSquare(0, 0, sizeOf(blankState.board));
+type('ct');
+query('[data-act="play"]').click();
+check('human Tiles move stores two assigned blank tiles', blanks.game.state.moves.at(-1)?.placed,
+  [{ r: 0, c: 0, ch: 'c', blank: true }, { r: 0, c: 2, ch: 't', blank: true }]);
+check('Tiles finishing move starts its score flight', [blanks.game.state.over?.reason, !!query('.tl-score-flight')], ['out', true]);
+check('Tiles awards appear during the score flight with rarity still loading', await noticesNow(),
+  namesOf(['general.days#0', 'tiles.twoBlanks', 'tiles.smallTriple', 'tiles.boardSizes',
+    'tiles.photoFinish', 'tiles.beatHard', 'tiles.beatExpert']));
+for (const [id, fn] of [...frames]) {
+  frames.delete(id);
+  fn(performance.now() + 20000);
+}
+gameTimers.find(timer => timer.ms === 1400)?.fn();
+query('[data-act="endGo"]').click();
+check('Tiles results do not repeat notices', [!!query('.result'), await noticesNow()], [true, []]);
+blanks.stop();
+
+const highState = tilesWithRack('bonus', ['q', 'a']);
+highState.cells[1] = highState.cells[sizeOf(highState.board)] = { ch: 'a', by: 1 };
+highState.cells[2] = highState.cells[2 * sizeOf(highState.board)] = { ch: 't', by: 1 };
+const high = await openGame(tilesGameScreen, { mode: 'tiles', state: highState, toasted: true });
+clickSquare(0, 0, sizeOf(highState.board));
+type('q');
+query('[data-act="play"]').click();
+check('Tiles highest-value letter and score tiers show during play with rarity still loading', await noticesNow(),
+  namesOf(['tiles.topLetter', 'tiles.bestMove#0', 'tiles.bestMove#1']));
+releaseRarity();
+await new Promise(resolve => setImmediate(resolve));
+check('loading rarity does not repeat Tiles notices or progress', [await noticesNow(), stats.ach.n['tiles.words']], [[], 2]);
+high.stop();
+
+const phoneEvents = new Map(), hostConn = 'host';
+browser.__netMock = { lan: {
+  addListener(event, fn) { phoneEvents.set(event, fn); return { remove() { phoneEvents.delete(event); } }; },
+  async state() { return { connected: true }; }, async send() {}, async close() {},
+} };
+const fourPhoneSetup = { lang: 'en', first: 0, seed: 3, players: fourNames.map(name => ({ name })), rules: { rating: false } };
+const guestRound = await openGame(tilesGameScreen, { id: 'guest-round', mode: 'tiles', state: newTiles(fourPhoneSetup),
+  link: { role: 'guest', kind: 'lan', me: 0, conn: hostConn, id: 'guest-round' } });
+await new Promise(resolve => setImmediate(resolve));
+const hostMessage = m => phoneEvents.get('message')({ id: hostConn, text: JSON.stringify(m) });
+const passes = fourNames.map(() => ({ type: 'pass' }));
+hostMessage({ t: 'welcome', id: guestRound.game.id, host: 1, seat: 0, log: passes, here: fourNames.map(() => true),
+  setup: { ...fourPhoneSetup, hostLocal: [] } });
+phoneEvents.get('disconnected')({ id: hostConn });
+check('a live link disconnect produces no multiplayer notice', await noticesNow(), []);
+phoneEvents.get('connected')({ id: hostConn, role: 'guest' });
+hostMessage({ t: 'welcome', id: guestRound.game.id, host: 1, seat: 0, log: passes.concat(
+  [1, 2, 3].map(p => ({ type: 'resign', p }))), here: fourNames.map(() => true), setup: { ...fourPhoneSetup, hostLocal: [] } });
+check('the winning guest gets live multiplayer notices while catching up after reconnect',
+  await noticesNow(), namesOf([multiplayerWins + '#0', 'tiles.winFour']));
+check('a guest catch-up does not put the finished game back in active saves',
+  [guestRound.game.state.over?.winner, getSave(guestRound.game.id)], [0, undefined]);
+guestRound.stop();
+delete browser.__netMock;
+
+stats.ach.n['letters.green'] = 20;
+stats.timeMs = 3600000 - 1000;
+const lettersLive = await openGame(lettersGameScreen, { mode: 'letters', secret: 'rates', len: 5, tries: 2, marks: 'full', cat: 'all' });
+type([...'stare', 'Enter']);
+check('Letters yellow challenge shows on the submitted row', await noticesNow(), namesOf(['letters.yellowRow']));
+for (const fn of intervals) fn();
+check('active play clock shows its tier on the crossing tick', await noticesNow(), namesOf(['general.time#0']));
+type([...'rates', 'Enter']);
+check('Letters row, speed and last-try awards show before the winning reveal ends', await noticesNow(),
+  namesOf(['letters.green#0', 'letters.newGreens', 'letters.fast', 'letters.lastTry']));
+lettersLive.stop();
+
+const connectLive = await openGame(connectGameScreen, { mode: 'connect', diff: 'normal', ring: 'scat',
+  found: [], shown: [], bonus: ['cat', 'sat'], hints: 0,
+  board: { rows: 4, cols: 4, words: [{ w: 'scat', r: 1, c: 1, d: 'a' }] } });
+type([...'act', 'Enter']);
+check('Connect bonus-board tier shows when the third bonus is submitted', await noticesNow(), namesOf(['connect.bonusBoard#0']));
+connectLive.stop();
+
+location.hash = '#/';
+announce(['tiles.twoBlanks']);
+const notice = query('.achievement-notice');
+check('the notice groups artwork and text beside its actions',
+  [...notice.children].map(el => el.className), ['ach-notice-row', 'ach-notice-actions']);
+check('the notice shows the localized title, award name, and description',
+  [...notice.querySelector('.ach-notice-text').children].map(el => el.textContent),
+  [t('ach.unlocked'), t('ach.tiles.twoBlanks'), t('ach.tiles.twoBlanks.d')]);
+check('See it comes before Close', [...notice.querySelectorAll('.ach-notice-actions button')].map(el => el.textContent),
+  [t('ach.see'), t('tiles.close')]);
+check('Close has a decorative × icon', notice.querySelector('[data-dismiss] svg').getAttribute('aria-hidden'), 'true');
+notice.querySelector('[data-see]').click();
+check('See it opens details in place outside linked games', [location.hash, !!query('.achievement-detail[open]')], ['#/', true]);
+query('.achievement-detail').close();
+await Promise.resolve();
+for (const target of ['[data-dismiss] path', '.ach-notice-text b']) {
+  announce(['tiles.twoBlanks']);
+  query('.achievement-notice ' + target).dispatchEvent(new window.Event('click', { bubbles: true }));
+  await Promise.resolve();
+  check(`${target} dismisses the notice in place`, [location.hash, query('.achievement-notice'), query('.achievement-detail')],
+    ['#/', null, null]);
+}
+for (const [kind, role] of [['web', 'host'], ['lan', 'host'], ['bt', 'guest']]) {
+  const linked = { id: 'linked-' + kind, mode: 'tiles', live: true, status: 'playing', link: { kind, role } };
+  putSave(linked);
+  const hash = '#/game/' + linked.id;
+  // An offer can already be visible when the player joins a linked game.
+  announce(['guess.finished#0']);
+  location.hash = hash;
+  delete stats.ach.got['tiles.bingo'];
+  grant('tiles.bingo', linked);
+  query('.achievement-notice [data-see]').click();
+  check(kind + ': See it asks before leaving', [location.hash, !!query('.achievement-detail'), query('#leave-game-message').textContent],
+    [hash, false, 'Opuścisz grę wieloosobową. Wyjść?']);
+  query('[data-stay]').click();
+  check(kind + ': Stay keeps the game open', [location.hash, !!query('.leave-linked-game'), !!query('.achievement-detail')], [hash, false, false]);
+  await Promise.resolve();
+  check(kind + ': queued linked award still offers See it', query('.achievement-notice [data-see]').textContent, 'Zobacz');
+  query('.achievement-notice [data-see]').click();
+  query('[data-leave]').click();
+  check(kind + ': accepting opens Achievements with the selected award', [location.hash, query('#ach-detail-title').textContent],
+    ['#/achievements', t('ach.tiles.bingo')]);
+  query('.achievement-detail').close();
+  await Promise.resolve();
+}
+boardRoot.replaceChildren();
+browser.close();
 Date.now = realNow;
 
 console.log(fail ? `${fail} of ${pass + fail} achievement tests FAILED` : `all ${pass} achievement tests passed`);

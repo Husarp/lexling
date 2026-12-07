@@ -1,14 +1,12 @@
-// Tiles on several phones (owner, 2026-09-27): the game belongs to the phone that started it - the host. Every other
-// phone takes a seat in it and keeps no copy of its own: on joining, and on every reconnection, it gets the whole game
-// from the host (its start and its actions), and each move goes through the host, which plays it and passes it on to
-// everyone. Nobody moves while a seat's phone is missing (tiles-game.js sees to that). Bluetooth or Wi-Fi carries the
-// lines (net.js); this file only says what is in them.
+// The host commits moves and relays them to the other phones. Each phone saves the round it received.
+// A returning phone presents its saved history so the host can check for divergence and recover missing moves.
 //
-//   host → phone: lobby {board, lang, rules, players, host, you}, welcome {seat, id, title, setup, log, here, paused},
-//                 act {id, n, a}, here {here, paused}, names {names}, reject {id, n}, refused, full, version, started,
-//                 badCode, end {why}, draft {id, n, placing}, reaction {id, p, icon}, ping, pong
-//   phone → host: hello {v, name, big, lobby, code}, move {id, n, a}, app {open}, draft {id, n, placing}, reaction {id, icon}, ping, pong, bye
-import { boardPlayerLimit } from './tiles.js';
+//   host → phone: lobby {board, lang, rules, players, host, you}, welcome {seat, seatKey, id, title, setup, log, here, paused},
+//                 act {id, n, a}, here {here, paused}, names {names, appearances?}, reject {id, n}, refused, full, version, started,
+//                 badCode, saveConflict, differentGame, end {why}, draft {id, n, placing}, reaction {id, p, icon}, ping, pong
+//   phone → host: hello {v, name, iconShape?, iconColor?, big, lobby, code, resume?}, move {id, n, a}, app {open}, draft {id, n, placing}, reaction {id, icon}, ping, pong, bye
+import { boardPlayerLimit, STANDARD } from './tiles.js';
+import { playerAppearance } from './player-icons.js';
 
 export const PROTOCOL = 2;
 export const QUIET = 15000;   // nothing heard for this long: the connection counts as gone
@@ -62,6 +60,25 @@ export function nameJoinedSeat(names, seat, offered) {
 const parse = text => { try { return JSON.parse(text); } catch { return null; } };
 const sameAction = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+// Player labels can change while the initial setup and the action history stay the same.
+const roundSetup = ({ lang, board = 'classic', first, seed, words = 0, rules, players }) =>
+  ({ lang, board, first, seed, words, rules: { ...STANDARD, ...rules }, players: players.map(p => p.cpu ?? null) });
+function sameValue(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k) && sameValue(a[k], b[k]));
+}
+function compareSaves(a, b) {
+  const valid = save => Array.isArray(save.setup?.players) && save.setup.players.every(p => p && typeof p === 'object')
+    && Array.isArray(save.log);
+  if (a.id !== b.id || !valid(a) || !valid(b) || !sameValue(roundSetup(a.setup), roundSetup(b.setup))) return null;
+  const length = Math.min(a.log.length, b.log.length);
+  for (let i = 0; i < length; i++) if (!sameValue(a.log[i], b.log[i])) return null;
+  return Math.sign(a.log.length - b.log.length);
+}
+const seatKey = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('');
+
 // The waiting room has no game or fixed seats. A peer keeps its transport identity when the roster is reordered.
 export function createLobbyHost({ code, snapshot, canJoin, starting = () => false, onJoin, onLeave, send, drop }) {
   const pending = new Map(), peers = new Map();
@@ -99,6 +116,7 @@ export function createLobbyHost({ code, snapshot, canJoin, starting = () => fals
         if (m.t === 'bye') { disconnected(id); drop(id); }
       } else if (pendingPeer && m.t === 'hello') {
         if (m.v !== PROTOCOL || m.lobby !== true || m.big !== true) return refuse(id, 'version');
+        if (m.resume) return refuse(id, 'differentGame');
         const expected = code();
         if (expected && m.code !== expected) return refuse(id, 'badCode');
         if (starting()) return refuse(id, 'started');
@@ -106,7 +124,7 @@ export function createLobbyHost({ code, snapshot, canJoin, starting = () => fals
         pending.delete(id);
         pendingPeer.heard = Date.now();
         peers.set(id, pendingPeer);
-        onJoin({ ...pendingPeer, name: seatName('', m.name) });
+        onJoin({ ...pendingPeer, name: seatName('', m.name), ...playerAppearance(m) });
         update();
       }
     },
@@ -153,8 +171,11 @@ export function seatOrder(players, random, rng = Math.random) {
 // onApp(seat, open): that phone shows Lexling again, or another app.
 // onDraft(seat, activity): an optional turn status, with no tiles or positions (owner, 2026-11-26).
 // reactionsOpen(): whether the round still accepts reactions. onReaction(icon, p): show one on this phone.
-export function createHost({ players, me = 0, known = [], active = [], local = [], locked = false, game, take, send, drop, onChange = () => {}, onAsk = () => {}, usable = () => true, extra = () => ({}), onApp = () => {}, onDraft = () => {}, reactionsOpen = () => true, onReaction = () => {} }) {
-  const seats = Array.from({ length: players }, (_, i) => ({ conn: null, heard: 0, address: known[i]?.address ?? null, device: known[i]?.device ?? '', ...active[i] }));
+export function createHost({ players, me = 0, known = [], active = [], local = [], locked = false, game, restore, take, send, drop, onChange = () => {}, onAsk = () => {}, onConflict = () => {}, usable = () => true, extra = () => ({}), onApp = () => {}, onDraft = () => {}, reactionsOpen = () => true, onReaction = () => {} }) {
+  const seats = Array.from({ length: players }, (_, i) => ({
+    conn: null, heard: 0, address: known[i]?.address ?? null, device: known[i]?.device ?? '',
+    key: known[i]?.key ?? (restore && active[i]?.conn ? seatKey() : undefined), ...active[i],
+  }));
   const onHost = i => i === me || local.includes(i);
   const waiting = new Map();   // conn → { device, address, name, said } - connected, not seated yet
   let asking = null, sent = game().log.length, paused = false;
@@ -173,7 +194,7 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
   }
   const empty = () => others().filter(i => !seats[i].conn && usable(i));
   const free = () => empty()[0] ?? -1;
-  const welcome = (conn, seat) => say(conn, { t: 'welcome', v: PROTOCOL, seat, ...game(), here: here(), paused, ...extra() });
+  const welcome = (conn, seat) => say(conn, { t: 'welcome', v: PROTOCOL, seat, ...game(), here: here(), paused, ...extra(), seatKey: seats[seat].key });
   const announce = () => everyone({ t: 'here', here: here(), paused, ...extra() });
   const heartbeat = t => ({ t, id: game().id, n: sent, paused });
   function restart() {
@@ -184,8 +205,11 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
     const w = waiting.get(conn);
     waiting.delete(conn);
     if (asking === conn) asking = null;
-    seats[seat] = { conn, heard: Date.now(), address: w.address, device: w.device, bg: false };
-    onChange({ seat, name: w.name });   // the host takes the name in first, so the welcome carries it
+    const key = seats[seat].address === w.address || seats[seat].key === w.resume?.key ? seats[seat].key : null;
+    const appearance = seats[seat].address ? {} : playerAppearance(w);
+    seats[seat] = { conn, heard: Date.now(), address: w.address, device: w.device, bg: false,
+      key: key ?? (restore ? seatKey() : undefined) };
+    onChange({ seat, name: w.name, ...appearance });   // the welcome carries the player's details
     welcome(conn, seat);
     announce();
   }
@@ -195,14 +219,30 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
     say(conn, { t });
     drop(conn);
   }
+  function resume(conn, saved, seat, seated = false) {
+    const current = game();
+    const refuse = t => { if (seated) gone(conn); turnAway(conn, t); };
+    if (saved.id !== current.id) return refuse('differentGame');
+    const order = compareSaves(saved, current);
+    if (order === null || (order > 0 && !restore(saved.log, seat))) {
+      onConflict(seat);
+      return refuse('saveConflict');
+    }
+    if (order > 0) restart();
+    if (!seated) sit(conn, seat);
+    else if (order <= 0) welcome(conn, seat);
+  }
   // the phones that said hello: back to their own seat, turned away when every seat is taken, else asked about -
   // one at a time
   function review() {
     for (const [conn, w] of [...waiting]) {
       if (!w.said || conn === asking) continue;
       // (a player out of the game too: their phone may come back to watch)
-      const own = others().find(i => !seats[i].conn && seats[i].address && seats[i].address === w.address) ?? -1;
-      if (own >= 0) sit(conn, own);
+      const own = others().find(i => !seats[i].conn && (!w.resume || w.resume.seat === i) &&
+        (w.resume?.key && seats[i].key ? w.resume.key === seats[i].key : seats[i].address === w.address)) ?? -1;
+      if (own >= 0 && w.resume && restore) resume(conn, w.resume, own);
+      else if (own >= 0) sit(conn, own);
+      else if (w.resume) turnAway(conn, w.resume.id === game().id ? 'refused' : 'differentGame');
       else if (locked) turnAway(conn, 'started');
       else if (free() < 0) turnAway(conn, 'full');
     }
@@ -226,7 +266,7 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
     announce,
     missing: empty,
     // who sat where last - saved with the game, so they go straight back to their seats next time
-    known: () => seats.map((s, i) => onHost(i) ? null : { address: s.address, device: s.device }),
+    known: () => seats.map((s, i) => onHost(i) ? null : { address: s.address, device: s.device, ...(s.key ? { key: s.key } : {}) }),
     connected(conn, { name = '', address = '' } = {}) { waiting.set(conn, { device: name, address: address || conn, name: '', said: false }); },
     message(conn, text) {
       const m = parse(text);
@@ -237,10 +277,13 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
         // Keep protocol 2 compatible for the smaller boards. Older guests have no Big capability.
         if (m.v !== PROTOCOL || (locked && m.lobby !== true) || (m.big !== true && (game().setup?.board === 'big' || players > boardPlayerLimit('classic'))))
           return turnAway(conn, 'version');
-        if (i >= 0) return welcome(conn, i);   // lost track: all again
+        if (i >= 0) return m.resume && restore ? resume(conn, m.resume, i, true) : welcome(conn, i);
         const w = waiting.get(conn);
         if (!w) return;
         w.name = String(m.name ?? '').trim().slice(0, 16);
+        w.iconShape = m.iconShape;
+        w.iconColor = m.iconColor;
+        w.resume = m.resume;
         w.said = true;
         review();
       } else if (i < 0) return;
@@ -285,7 +328,7 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
         restart();
       }
     },
-    names: names => everyone({ t: 'names', names }),
+    names: (names, appearances) => everyone({ t: 'names', names, appearances }),
     draft: ({ id, n, placing }) => everyone({ t: 'draft', id, n, placing }),
     react: icon => seats.some(s => s.conn) && reaction(me, game().id, icon),
     end: why => everyone({ t: 'end', why }),
@@ -303,8 +346,8 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
 }
 
 // A phone in someone else's game. Only the host's log commits an action. Keep one move across pauses and reconnects.
-export function createGuest({ name, code, send, on = {} }) {
-  let up = false, heard = 0, syncAt = null, paused = false, pending = null;
+export function createGuest({ name, iconShape, iconColor, code, saved = () => null, send, on = {} }) {
+  let up = false, heard = 0, syncAt = null, paused = false, pending = null, resuming = null;
   let round = null, seat = -1, players = 0, host = 0, log = [];
   const allowReaction = reactionLimit();
   const say = m => { if (up) send(JSON.stringify(m)); };
@@ -312,7 +355,8 @@ export function createGuest({ name, code, send, on = {} }) {
   const sync = () => {
     if (!up || syncAt !== null) return;
     syncAt = Date.now();
-    say({ t: 'hello', v: PROTOCOL, name, big: true, lobby: true, code });
+    say({ t: 'hello', v: PROTOCOL, name, ...playerAppearance({ iconShape, iconColor }), big: true, lobby: true,
+      code, ...(resuming ? { resume: resuming } : {}) });
     if (on.sync) on.sync();
   };
   function sendMove() {
@@ -331,19 +375,30 @@ export function createGuest({ name, code, send, on = {} }) {
     get seated() { return round !== null; },
     get paused() { return paused; },
     get pending() { return !!pending; },
-    connected() { up = true; heard = Date.now(); syncAt = null; sync(); },
+    connected() { up = true; heard = Date.now(); syncAt = null; resuming = saved(); sync(); },
     disconnected() { up = false; syncAt = null; },
     message(text) {
       const m = parse(text);
       if (!m || !up) return;
       heard = Date.now();
       if (m.t === 'lobby') {
+        if (resuming) { up = false; on.differentGame?.(); return; }
         if (round !== null) return;
         syncAt = null;
         if (on.lobby) on.lobby(m);
         return;
       }
       if (m.t === 'welcome') {
+        // A game id ends up in saves, routes and markup: accept only plain ids from a host.
+        if (typeof m.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(m.id)) { up = false; on.differentGame?.(); return; }
+        const copy = resuming ?? saved();
+        if (copy && (resuming || copy.id === m.id)) {
+          const order = compareSaves(copy, m);
+          const problem = copy.id !== m.id ? 'differentGame'
+            : order === null || order > 0 || copy.seat !== m.seat ? 'saveConflict' : '';
+          if (problem) { up = false; on[problem]?.(); return; }
+        }
+        resuming = null;
         if (pending) {
           const { id, n, a } = pending;
           const sameBase = id === m.id && seat === m.seat && n <= m.log.length

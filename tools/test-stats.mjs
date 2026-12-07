@@ -163,7 +163,7 @@ check('language-filtered Guess totals',totals('guess','en',historical),{...noTim
 check('historical Letters totals',totals('letters','all',historical),{...noTime,finished:8,solved:3,wonPct:37.5,letters:0,green:0,yellow:0});
 check('historical Connect totals',totals('connect','all',historical),{...noTime,finished:6,words:44,bonus:10,bonusPerGame:2});
 check('historical Tiles totals',totals('tiles','all',historical),{...noTime,played:7,finished:0,words:52,tiles:5,
- wordsFormed:0,wordPoints:0,avgWordPoints:null,bestWord:null,longest:null,bestGames:{},seven:0,bonuses:{d:0,t:0,D:0,T:0}});
+ wordsFormed:0,wordPoints:0,avgWordPoints:null,bestWord:null,bestWordWithBonus:null,longest:null,bestGames:{},seven:0,bonuses:{d:0,t:0,D:0,T:0}});
 check('historical storage fields untouched',historical,untouched);
 historical.rec.d.finished=1;
 check('known natural Tiles finish counts',totals('tiles','all',historical).finished,1);
@@ -211,20 +211,32 @@ check('Letters practice omitted from typed totals',totals('letters','pl').letter
 
 const prem=premiums(state.board), n=sizeOf(state.board);
 const bonusTiles=['d','t','D','T'].map(k=>{const i=prem.indexOf(k);return {r:Math.floor(i/n),c:i%n,ch:'a'};});
-const wordMove={p:0,kind:'play',placed:bonusTiles,words:[{w:'cat',score:6},{w:'letters',score:14}],score:70};
-const owned=newGame({mode:'tiles',lang:'en',state:{...three,moves:[wordMove,
+const wordMove={p:0,kind:'play',placed:bonusTiles,words:[{w:'letters',score:6},{w:'students',score:14}],score:120,bingo:true};
+const owned=newGame({mode:'tiles',lang:'en',state:{...three,rules:{...three.rules,bingo:100},moves:[wordMove,
  {...wordMove,p:1,words:[{w:'computer',score:999}]},
  {...wordMove,p:2,words:[{w:'remoteplayer',score:888}]},
  {...wordMove,hinted:'small',words:[{w:'hinted',score:777}]},
  {...wordMove,approved:['invented'],words:[{w:'invented',score:666}]}]}});
+check('Tiles without a stats cursor does not backfill bingo records',tilesProgress(owned,0).bwb,null);
 owned.statsDone=0;recordMove(owned,tilesProgress(owned,0));
 let detail=stats.rec[owned.id];
 check('Tiles counts all words, uses word points without rack bonus',[detail.wc,detail.wp,detail.seven],[2,20,1]);
-check('Tiles best single word and longest word',[detail.bw.w,detail.bw.score,typeof detail.bw.at,detail.long.w],['letters',14,'number','letters']);
+check('Tiles best single word and longest word',[detail.bw.w,detail.bw.score,typeof detail.bw.at,detail.long.w],['students',14,'number','students']);
+check('Tiles bingo adds the configured bonus only to the eligible main word',
+ [detail.bwb?.w,detail.bwb?.score,typeof detail.bwb?.at],['letters',106,'number']);
 check('Tiles bonus squares split by kind',detail.bx,{d:1,t:1,D:1,T:1});
-const ownedFields=structuredClone([detail.wc,detail.wp,detail.bw,detail.long,detail.bx]);
+const ownedFields=structuredClone([detail.wc,detail.wp,detail.bw,detail.bwb,detail.long,detail.bx]);
 noteMove(owned,tilesProgress(owned,0));
-check('Tiles quality replay is idempotent',[detail.wc,detail.wp,detail.bw,detail.long,detail.bx],ownedFields);
+check('Tiles quality replay is idempotent',[detail.wc,detail.wp,detail.bw,detail.bwb,detail.long,detail.bx],ownedFields);
+const bingoPlaced=[...'letters'].map((ch,i)=>({r:7,c:4+i,ch}));
+const bingoState=bingo=>apply({...start,racks:[[...'letters'],['s']],rules:{...start.rules,bingo}},
+ {type:'place',placed:bingoPlaced},()=>true);
+for (const [bingo, expected] of [[undefined,50],[0,null]]) {
+ const played=newGame({mode:'tiles',lang:'en',state:bingoState(bingo)});
+ played.statsDone=0;recordMove(played,tilesProgress(played,0));
+ const {bw,bwb}=stats.rec[played.id];
+ check('Tiles bingo bonus with rule '+bingo,bwb ? bwb.score-bw.score : null,expected);
+}
 const repeated=newGame({mode:'tiles',lang:'en',state:{...three,rules:{...three.rules,premiums:'always'},moves:[{
  p:0,kind:'play',placed:[],words:[{w:'at',score:4,r:7,c:7,across:true},{w:'at',score:4,r:7,c:7,across:false}]
 }]}});
@@ -232,24 +244,31 @@ repeated.statsDone=0;recordMove(repeated,tilesProgress(repeated,0));
 check('always premiums include occupied centre only once per move',stats.rec[repeated.id].bx,{d:0,t:0,D:1,T:0});
 check('new engine moves retain word positions for reused squares',
  ['r','c','across'].every(k=>k in state.moves[0].words[0]),true);
-const training=newGame({mode:'tiles',lang:'en',state:{...state,rules:{...state.rules,undo:true}}});
+const practiceState=bingoState(50);
+const training=newGame({mode:'tiles',lang:'en',state:{...practiceState,rules:{...practiceState.rules,undo:true}}});
 training.timeMs=5000;training.statsDone=0;recordMove(training,tilesProgress(training,0));
 training.state={...training.state,over:{reason:'out',winner:0}};
 recordTilesEnd(training,0,{});
 check('real practice Tiles game retains time and finish but no word quality',
  [stats.rec[training.id].pr,stats.rec[training.id].ms,stats.rec[training.id].end,stats.rec[training.id].finished,
- stats.rec[training.id].wc,stats.rec[training.id].wp,stats.rec[training.id].bw],[1,5000,'done',1,undefined,undefined,undefined]);
+ stats.rec[training.id].wc,stats.rec[training.id].wp,stats.rec[training.id].bw,stats.rec[training.id].bwb],
+ [1,5000,'done',1,undefined,undefined,undefined,undefined]);
 const data={...blank(),rec:{
  old:{m:'tiles',lang:'en',moves:4,end:'done'},
- own:{m:'tiles',lang:'en',ms:2000,wc:2,wp:20,bw:{w:'letters',score:14,at:1},long:{w:'letters',score:14,at:1},seven:1,bx:{d:1,t:2,D:3,T:4}},
- newer:{m:'tiles',lang:'en',ms:4000,wc:1,wp:7,bw:{w:'longword',score:7,at:2},long:{w:'longword',score:7,at:2},seven:0,bx:{d:1,t:0,D:0,T:0}},
- practice:{m:'tiles',lang:'en',pr:1,ms:6000,wc:999,wp:9999,bw:{w:'cheating',score:9999,at:3},long:{w:'cheatingword',score:9999,at:3},seven:999,bx:{d:99,t:99,D:99,T:99},finished:1},
- other:{m:'tiles',lang:'pl',ms:8000,wc:1,wp:100,bw:{w:'kot',score:100,at:4}},
+ own:{m:'tiles',lang:'en',ms:2000,wc:2,wp:20,bw:{w:'letters',score:14,at:1},long:{w:'letters',score:14,at:1},seven:1,bx:{d:1,t:2,D:3,T:4},
+  bwb:{w:'letters',score:64,at:1}},
+ newer:{m:'tiles',lang:'en',ms:4000,wc:1,wp:7,bw:{w:'longword',score:7,at:2},long:{w:'longword',score:7,at:2},seven:0,bx:{d:1,t:0,D:0,T:0},
+  bwb:{w:'longword',score:107,at:2}},
+ practice:{m:'tiles',lang:'en',pr:1,ms:6000,wc:999,wp:9999,bw:{w:'cheating',score:9999,at:3},long:{w:'cheatingword',score:9999,at:3},seven:999,bx:{d:99,t:99,D:99,T:99},finished:1,
+  bwb:{w:'cheating',score:10049,at:3}},
+ other:{m:'tiles',lang:'pl',ms:8000,wc:1,wp:100,bw:{w:'kot',score:100,at:4},bwb:{w:'kot',score:150,at:4}},
 }};
 const aggregate=totals('tiles','en',data);
 check('practice counts for played, time and natural finish',[aggregate.played,aggregate.timeMs,aggregate.avgTime,aggregate.finished],[4,12000,4000,1]);
 check('old/practice records excluded from per-word average',[aggregate.wordsFormed,aggregate.wordPoints,aggregate.avgWordPoints],[3,27,9]);
 check('practice excluded from records and bonus use',[aggregate.bestWord.w,aggregate.longest.w,aggregate.seven,aggregate.bonuses],['letters','longword',1,{d:2,t:2,D:3,T:4}]);
+check('best bingo records merge across eligible buckets with language filtering',
+ [aggregate.bestWordWithBonus,totals('tiles','all',data).bestWordWithBonus],[data.rec.newer.bwb,data.rec.other.bwb]);
 check('all-language average includes new Polish record',totals('tiles','all',data).avgWordPoints,127/4);
 const lettersTotals=totals('letters','all',{...blank(),rec:{
  a:{m:'letters',lang:'en',ch:10,gr:4,yl:3,end:'won'},b:{m:'letters',lang:'pl',ch:8,gr:2,yl:1,end:'lost'},
@@ -341,6 +360,16 @@ for (const [lang, unit] of [['en', 'pts'], ['pl', 'pkt']]) {
   [['quiz', '44 '+unit], ['longword', '12 '+unit]]);
  check(lang+' Tiles only shows best scores with known board sizes',
   [metrics().includes('321'), metrics().includes('987')], [true, false]);
+ const bonusLabel=lang==='en'?'Best word with bonus':'Najlepsze słowo z premią';
+ check(lang+' Tiles hides the bonus card for old records',screen.innerHTML.includes(bonusLabel),false);
+ for (const score of [43,44,62]) {
+  stats.rec.enTiles.bwb={w:'letters',score,at:1};
+  refreshStats();
+  const card=`<span>${bonusLabel}</span></dt><dd><span class="num">letters</span><small class="sub">62 ${unit}</small>`;
+  check(lang+' Tiles bonus card at '+score,[screen.innerHTML.includes(bonusLabel),screen.innerHTML.includes(card)],
+   score===62?[true,true]:[false,false]);
+ }
+ delete stats.rec.enTiles.bwb;
 }
 setLang('en');
 handlers.general();
@@ -355,9 +384,9 @@ function cleanGame(){return {mode:'guess',guesses:[]};}
 const source=read('app/js/tiles-game.js');
 const wait=source.match(/const waitCard = (\(\) => [^;]+);/)[1];
 const firstMoveWait=source.match(/const startWaits = (\(\) => [^;]+);/)[1];
-for(const [started,log,expected] of [[false,[],true],[false,[{type:'pass'}],false],[true,[],false]])
+for(const [started,log,awaitingGuests,expected] of [[false,[],false,true],[false,[{type:'pass'}],false,false],[true,[],false,false],[true,[{type:'pass'}],true,true]])
  check('host waiting after '+log.length+' actions, lobby '+started,
-  runInNewContext('const startWaits = '+firstMoveWait+'; ('+wait+')()',{host:true,asked:null,started,gone:()=>[1],S:{log,over:null}}),expected);
+  runInNewContext('const startWaits = '+firstMoveWait+'; ('+wait+')()',{host:true,asked:null,started,awaitingGuests,hostWaiting:false,gone:()=>[1],S:{log,over:null}}),expected);
 check('Guess warns before revealing',read('app/js/game.js').includes("t('help.firstHint')"),true);
 check('Connect warning rendered before hint',read('app/js/connect-game.js').includes('class="help practice-hint"'),true);
 // Icon-only deletion keeps the existing second-click/three-second confirmation.

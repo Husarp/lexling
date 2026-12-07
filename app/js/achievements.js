@@ -22,8 +22,10 @@ TIERED.push(
   { id: 'letters.green', game: 'letters', th: [25, 75, 200, 500, 1000] },
   { id: 'connect.bonusBoard', game: 'connect', th: [3, 6, 10, 15, 20] },
   { id: 'tiles.bestMove', game: 'tiles', th: [50, 60, 70, 85, 100] },
+  { id: 'tiles.multiplayerWins', game: 'tiles', th: [1, 10, 25, 50] },
 );
 export const CHALLENGES = [
+  'tiles.winFour', 'tiles.winByHundred', 'tiles.fiveRivals',
   'tiles.bingo', 'tiles.len8', 'tiles.len10', 'tiles.triple', 'tiles.rare1', 'tiles.multi3', 'tiles.beatHard', 'tiles.beatExpert', 'tiles.photoFinish',
   'tiles.topLetter', 'tiles.boardSizes', 'tiles.twoBlanks', 'tiles.smallTriple',
 ].map(id => ({ id, game: 'tiles' }));
@@ -149,12 +151,14 @@ export function migrateAchievements(saved, history = [], rescan = false) {
   }
   a.days ??= {};
   a.tilesSizes ??= {};
+  a.tilesRivals ??= {};
   const at = Date.now();
   if (a.e7 !== 1 || rescan) backfillE7(saved, history, at);
   a.e7 = 1;
   keepBest(a, 'general.time', Math.floor((saved.timeMs || 0) / HOUR_MS));
   keepBest(a, 'general.days', Object.keys(a.days).length);
   earned(a, tilesSizeAwards(a), at);
+  if (Object.keys(a.tilesRivals).length >= 5) earned(a, ['tiles.fiveRivals'], at);
   for (const def of TIERED) earned(a, tierKeys(def, a.n[def.id] ?? 0), at);
 }
 
@@ -214,9 +218,36 @@ function unlock(keys, game) {
   keys = keys.filter(key => gotAt(key) === null);
   const at = Date.now();
   earned(stats.ach, keys, at);
+  if (keys.length) markDots(keys);
   saveStats();
   if (keys.length && typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('lexling:achievement', { detail: { keys, linked: !!game.link } }));
   return keys;
+}
+
+// New-achievement dots (owner 2026-12-06): the menu entry keeps its dot until the Achievements screen opens,
+// a game tab until it is opened, an achievement until it is tapped.
+const dotTab = id => [...TIERED, ...CHALLENGES].find(d => d.id === id)?.game ?? 'all';
+const currentDotTab = tab => tab === 'general' ? 'all' : tab;
+export function achievementDots() {
+  const dots = stats.ach.dots ?? { menu: false, tabs: [], ids: [] };
+  return { ...dots, tabs: [...new Set(dots.tabs.map(currentDotTab))] };
+}
+function markDots(keys) {
+  const dots = stats.ach.dots ??= { menu: false, tabs: [], ids: [] };
+  dots.menu = true;
+  for (const id of keys.map(key => key.split('#')[0])) {
+    if (!dots.ids.includes(id)) dots.ids.push(id);
+    if (!dots.tabs.includes(dotTab(id))) dots.tabs.push(dotTab(id));
+  }
+}
+export function clearAchievementDot(kind, value) {
+  const dots = stats.ach.dots;
+  if (!dots) return;
+  const before = JSON.stringify(dots);
+  if (kind === 'menu') dots.menu = false;
+  else if (kind === 'tabs') dots.tabs = dots.tabs.filter(tab => currentDotTab(tab) !== value);
+  else dots[kind] = dots[kind].filter(v => v !== value);
+  if (JSON.stringify(dots) !== before) saveStats();
 }
 
 export function bump(id, by = 1, game) {
@@ -277,6 +308,46 @@ export function recordTilesBoardSize(game, size) {
   if (counts(game)) unlock(tilesSizeAwards(stats.ach, size), game);
 }
 
+function recordTilesMultiplayerEnd(game) {
+  const { link, state } = game;
+  const over = state.over;
+  if (!link || !over || !counts(game)) return;
+  const { players, moves, log, scores } = state;
+  const hostLocal = link.role === 'host' ? link.local ?? [] : state.hostLocal;
+  const ownSeats = link.role === 'host' ? [link.me, ...hostLocal] : [link.me];
+  // Host skips and clock timeouts advance the turn without the player making a move.
+  const moved = new Set(moves.filter(m => !m.away &&
+    ['play', 'swap', 'pass', 'challenge', 'withdrawn', 'vetoed'].includes(m.kind)).map(m => m.p));
+  const allMoved = players.every((_, p) => moved.has(p));
+  // 'ended' is the host choosing to score the game early. A forced terminal removal awards nothing.
+  if (over.reason === 'resign' && log.at(-1)?.removed) return;
+  if (!['out', 'passes'].includes(over.reason) && !allMoved) return;
+  const removed = new Set(moves.filter(m => m.kind === 'resign' && m.removed).map(m => m.p));
+  const rivals = players.filter((player, p) => !player.cpu && !ownSeats.includes(p) && moved.has(p) && !removed.has(p));
+  if (!rivals.length) return;
+
+  const keys = [], out = outOf(state), a = stats.ach;
+  if (ownSeats.some(p => players[p] && !players[p].cpu && moved.has(p) && !out[p])) {
+    for (const { name } of rivals) {
+      const label = typeof name === 'string' && name.normalize('NFKC').trim().toLowerCase();
+      if (label) a.tilesRivals['name:' + label] = true;
+    }
+    if (Object.keys(a.tilesRivals).length >= 5) keys.push('tiles.fiveRivals');
+  }
+  const winner = over.winner;
+  if (ownSeats.includes(winner) && players[winner] && !players[winner].cpu && moved.has(winner)) {
+    const def = TIERED.find(d => d.id === 'tiles.multiplayerWins');
+    a.n[def.id] = (a.n[def.id] ?? 0) + 1;
+    keys.unshift(...tierKeys(def, a.n[def.id]));
+    if (players.length === 4 && hostLocal?.length === 0 && !players.some(p => p.cpu) && allMoved && !removed.size) {
+      keys.push('tiles.winFour');
+    }
+    const second = Math.max(...scores.filter((_, p) => p !== winner && !out[p]));
+    if (Number.isFinite(second) && scores[winner] - second >= 100) keys.push('tiles.winByHundred');
+  }
+  unlock(keys, game);
+}
+
 function recordLettersRow(game, marks) {
   if (!counts(game)) return;
   bump('letters.green', marks.filter(mark => mark === 'green').length, game);
@@ -301,5 +372,6 @@ trackAchievements({
   },
   clock(game) { recordAchievementBest('general.time', Math.floor(stats.timeMs / HOUR_MS), game); },
   letters: recordLettersRow,
+  tilesEnd: recordTilesMultiplayerEnd,
   restore: migrateAchievements,
 });

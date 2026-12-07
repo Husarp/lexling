@@ -1,3 +1,4 @@
+import { replaceRoute } from './navigation.js';
 // The Connect game screen (design v4, "Lexling Connect"): the crossword, the circle of letters and
 // the end. The rules - what a word is, the hints, when the board is done - are in connect.js.
 import { t, esc, plural, languageName } from './i18n.js';
@@ -36,7 +37,7 @@ export async function connectGameScreen(root, id, archived = false) {
   const game = archived ? getFinished(id) : getSave(id);
   const m = !archived && game && await loadWords(game.lang);
   if (location.hash !== (archived ? resultHref(id) : '#/game/' + id)) return;
-  if (!archived && !m) { location.replace('#/games/connect'); return; }
+  if (!archived && !m) { replaceRoute('#/games/connect'); return; }
   const { board } = game;
   const letters = [...game.ring], n = letters.length;
   const playing = () => game.status === 'playing';
@@ -63,7 +64,7 @@ export async function connectGameScreen(root, id, archived = false) {
     return { f: own.length, fh: game.found.length - own.length, b: game.bonus.length, h: game.hints, long, gn: gameName(game) };
   }
 
-  root.innerHTML = `<div class="app" data-screen="connect">
+  root.innerHTML = `<div class="app" data-screen="connect"${!archived && game.link ? ` data-linked-game="${esc(id)}"` : ''}>
   ${archived ? topbar({ left: backToResults(), right: gameTitle(game, true) }) : ''}
   <main class="main"></main>
 </div>`;
@@ -112,7 +113,7 @@ export async function connectGameScreen(root, id, archived = false) {
       + stat(t('cn.letters'), n, false)
       + stat(t('cn.level'), t('diff.' + (game.diffRandom ? 'random' : game.diff)))
       + stat(t('game.language'), languageName(game.lang))
-      + `<div class="status-actions">${saveExitButton('connect')}${practiceBadge(game)}${gearButton('gs-inrow')}</div>`;
+      + `<div class="status-actions">${saveExitButton('connect', game.link)}${practiceBadge(game)}${gearButton('gs-inrow')}</div>`;
   }
 
   // ── the slot between the board and the circle: the word while dragging, the answer after ──

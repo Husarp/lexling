@@ -166,11 +166,16 @@ async function openJoin(host, send = async () => {}, invite = parseJoinRoute(joi
   } };
   const cleanup = tilesJoinScreen(root, host.kind, invite);
   await tick();
-  return { listeners, joins, closes, searches, cleanup, connect: () => connect({ id: 'guest' }), reject: () => rejectJoin(new Error('unreachable')) };
+  return { listeners, joins, closes, get searches() { return searches; }, cleanup,
+    connect: () => connect({ id: 'guest' }), reject: () => rejectJoin(new Error('unreachable')) };
 }
+const joinButton = () => root.querySelector('#join-form button[type=submit]');
 for (const [host, expected] of [invites[0], invites[1], invites[3], invites[5]]) {
   const join = await openJoin(host);
   assert.equal(join.searches, 0);
+  assert.deepEqual(join.joins, [], 'an invitation leaves time to choose a player icon');
+  joinButton().click();
+  await tick();
   assert.deepEqual(join.joins, [{ address: expected.address, pair: true }]);
   assert.ok(join.listeners.has('message'));
   join.cleanup();
@@ -181,8 +186,9 @@ for (const [host, expected] of [invites[0], invites[1], invites[3], invites[5]])
 }
 // A real form click must keep using the scanned address when the first connection failed.
 const [lanWithCode] = invites[6];
-const joinButton = () => root.querySelector('#join-form button[type=submit]');
 const lanRetry = await openJoin(lanWithCode);
+joinButton().click();
+await tick();
 lanRetry.reject();
 await tick();
 assert.equal(root.querySelector('#join-code').value, lanWithCode.code);
@@ -213,6 +219,8 @@ for (const host of [lanWithCode, { ...invites[5][0], code: lanWithCode.code }]) 
 const [bluetooth] = invites[4];
 for (const count of [1, 2]) {
   const join = await openJoin(bluetooth);
+  joinButton().click();
+  await tick();
   assert.equal(join.searches, 1);
   for (let i = 0; i < count; i++) join.listeners.get('found')({ address: 'AB:CD:EF:12:34:5' + i, name: bluetooth.name });
   join.listeners.get('searchDone')();
@@ -230,6 +238,8 @@ for (const count of [1, 2]) {
 // Bluetooth's advertised name is the phone name. After a discovery miss, the code alone can't find it.
 const [btWithCode] = invites.at(-1);
 const btRetry = await openJoin(btWithCode);
+joinButton().click();
+await tick();
 btRetry.listeners.get('searchDone')();
 assert.match(root.querySelector('.tl-join-note').textContent, /Couldn’t find/);
 joinButton().click();
@@ -274,6 +284,8 @@ for (const [host] of invites.slice(-2)) {
     send: (id, text) => guest.listeners.get('message')({ id, text }),
   });
   guest = await openJoin(host, async ({ id, text }) => lobby.message(id, text));
+  joinButton().click();
+  await tick();
   if (host.kind === 'bt') {
     guest.listeners.get('found')({ name: host.name, address: 'AB:CD:EF:12:34:50' });
     guest.listeners.get('searchDone')();

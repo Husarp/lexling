@@ -1,4 +1,5 @@
 import { boardBonusPreference, boardMaterialPreference } from './board-material.js';
+import { playerAppearance } from './player-icons.js';
 
 export const BACKUP_SECTIONS = ['stats', 'achievements', 'games', 'collection', 'settings'];
 const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
@@ -6,7 +7,7 @@ const object = value => value !== null && typeof value === 'object' && !Array.is
 const mapOf = (value, check) => object(value) && Object.values(value).every(check);
 const words = value => Array.isArray(value) && value.every(word => typeof word === 'string');
 const count = value => Number.isFinite(value) && value >= 0;
-const achievementSets = ['days', 'tilesSizes'];
+const achievementSets = ['days', 'tilesSizes', 'tilesRivals'];
 const lang = value => value === 'en' || value === 'pl';
 const id = value => typeof value === 'string' && /^[a-z0-9-]+$/i.test(value);
 const modes = ['guess', 'letters', 'connect', 'tiles'];
@@ -40,9 +41,12 @@ export function backupPreferences(source, edited = false) {
   for (const key of ['buttonSize', 'textSize']) {
     if ((typeof source[key] === 'string' || typeof source[key] === 'number') && /^\d{2,3}$/.test(source[key])) prefs[key] = String(source[key]);
   }
-  if (count(source.volume) && source.volume <= 100) prefs.volume = source.volume;
+  for (const key of ['volume', 'volumeMoves', 'volumePoints', 'volumeButtons', 'volumeResults', 'volumeAchievements']) {
+    if (count(source[key]) && source[key] <= 100) prefs[key] = source[key];
+  }
   if (count(source.remindMin) && source.remindMin >= 5 && source.remindMin <= 779) prefs.remindMin = source.remindMin;
   if (typeof source.myName === 'string') prefs.myName = source.myName.slice(0, 16);
+  Object.assign(prefs, playerAppearance(source));
   if (Array.isArray(source.tilesRareTiers) && source.tilesRareTiers.length === 3 &&
       source.tilesRareTiers.every(n => Number.isInteger(n) && n >= 1 && n <= 100)) prefs.tilesRareTiers = source.tilesRareTiers;
   if (object(source.newGame) && (source.newGame.lang === null || lang(source.newGame.lang))) prefs.newGame = { lang: source.newGame.lang };

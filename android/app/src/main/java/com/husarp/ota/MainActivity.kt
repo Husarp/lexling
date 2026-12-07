@@ -26,6 +26,7 @@ import android.view.View
 import android.view.WindowManager
 import android.webkit.*
 import android.widget.*
+import androidx.activity.OnBackPressedCallback
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -254,6 +255,27 @@ class MainActivity : BridgeActivity() {
         registerPlugin(AppUpdatePlugin::class.java)
         registerPlugin(GameVibrationPlugin::class.java)
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val web = bridge?.webView
+                if (web == null) {
+                    dispatchDefaultBack()
+                    return
+                }
+                web.evaluateJavascript("typeof window.LXNavigationBack === 'function' && window.LXNavigationBack()") {
+                    if (it != "true" && !isFinishing && !isDestroyed) dispatchDefaultBack()
+                }
+            }
+
+            private fun dispatchDefaultBack() {
+                isEnabled = false
+                try {
+                    onBackPressedDispatcher.onBackPressed()
+                } finally {
+                    isEnabled = true
+                }
+            }
+        })
     }
 
     override fun setContentView(layoutResID: Int) {

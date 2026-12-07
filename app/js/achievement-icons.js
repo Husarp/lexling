@@ -50,6 +50,10 @@ Object.assign(drawings, {
   'tiles.boardSizes': '<rect x="2.5" y="2.5" width="19" height="19" rx="1.6"/><path d="M6.5 21.5v-14a1 1 0 0 1 1-1h14M11 21.5V12a1 1 0 0 1 1-1h9.5"/>',
   'tiles.twoBlanks': '<rect x="2" y="8" width="9" height="12" rx="1.6" transform="rotate(-12 6.5 14)"/><rect x="13" y="8" width="9" height="12" rx="1.6" transform="rotate(12 17.5 14)"/><path d="M12 2v3m-5-2 1.2 2M17 3l-1.2 2"/>',
   'tiles.smallTriple': '<path d="M3 10l5 5m0-5-5 5m7.5-6h5l-3.5 4h1.4a2 2 0 1 1 0 4H10.5M20.5 7v10m-2.5-2.5 2.5 2.5 2.5-2.5"/>',
+  'tiles.multiplayerWins': '<path d="m11 5.2 6.2-2a1.7 1.7 0 0 1 2.15 1.1l2.85 8.8a1.7 1.7 0 0 1-1.1 2.15l-1.6.52"/><rect x="2.5" y="7.5" width="14" height="14" rx="2"/><path d="m6 14.5 2.5 2.5 4.5-5" stroke-width="2.2"/>',
+  'tiles.winFour': '<rect x="4" y="2" width="6" height="8" rx="1.4"/><rect x="14" y="2" width="6" height="8" rx="1.4"/><rect x="4" y="14" width="6" height="8" rx="1.4"/><rect x="14" y="14" width="6" height="8" rx="1.4"/><path d="M6.5 7.5h1m9 0h1m-11 12h1m9 0h1"/>',
+  'tiles.winByHundred': '<path d="M3 21h18M5 21v-5h5v5m4 0V10h5v11M8 12V4m-3 3 3-3 3 3"/>',
+  'tiles.fiveRivals': '<g fill="currentColor" stroke="none"><circle cx="4.5" cy="5.5" r="2"/><circle cx="12" cy="5.5" r="2"/><circle cx="19.5" cy="5.5" r="2"/><circle cx="8.25" cy="14" r="2"/><circle cx="15.75" cy="14" r="2"/></g><path d="M2 11a2.5 2.5 0 0 1 5 0m2.5 0a2.5 2.5 0 0 1 5 0m2.5 0a2.5 2.5 0 0 1 5 0M5.75 20a2.5 2.5 0 0 1 5 0m2.5 0a2.5 2.5 0 0 1 5 0"/>',
 });
 export const achievementIcon = id => `<svg class="ach-icon" viewBox="0 0 24 24" aria-hidden="true">${drawings[icons[id] ?? id]}</svg>`;
 export const tierShape = (i, earned = true) => `<svg class="ach-shape" viewBox="0 0 16 16" aria-hidden="true" style="color:var(--${earned ? 'tier-' + ['common', 'rare', 'epic', 'legendary', 'mythical'][i] : 'line'})">${paths[i]}</svg>`;

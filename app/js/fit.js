@@ -16,7 +16,7 @@ function labelOverflows(el) {
 function fitLabels(root) {
   for (const el of root.querySelectorAll(LABELS)) {
     if (!el.offsetWidth) continue;
-    el.classList.remove('tight-label', 'wrapped');
+    if (el.classList.contains('tight-label') || el.classList.contains('wrapped')) el.classList.remove('tight-label', 'wrapped');
     if (!labelOverflows(el)) continue;
     el.classList.add('tight-label');
     if (labelOverflows(el)) el.classList.add('wrapped');
@@ -119,26 +119,33 @@ export function fitAll(root = document.getElementById('root')) {
 
 export function watchResize(root) {
   const overlays = 'dialog[open], .ota-banner:not([hidden])';
-  let frame;
+  const changedOverlays = new Set();
+  let frame, viewportChanged = false, screenChanged = false;
   const schedule = () => {
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
-      fitAll(root);
-      document.querySelectorAll(overlays).forEach(fitAll);
+      if (viewportChanged || screenChanged) fitAll(root);
+      const toFit = viewportChanged ? document.querySelectorAll(overlays) : changedOverlays;
+      for (const overlay of toFit) if (overlay.isConnected && overlay.matches(overlays)) fitAll(overlay);
+      viewportChanged = screenChanged = false;
+      changedOverlays.clear();
     });
   };
-  new ResizeObserver(schedule).observe(root);
-  // Viewport size can be unchanged when settings, a dialog, or the in-menu update notice changes.
-  window.addEventListener('lexling:size', schedule);
+  const fitViewport = () => { viewportChanged = true; schedule(); };
+  new ResizeObserver(fitViewport).observe(root);
+  window.addEventListener('lexling:size', fitViewport);
   new MutationObserver(records => {
-    if (records.some(({ target, addedNodes, removedNodes, type }) => {
-      if (target.matches?.('.scroll-fade')) return false;
-      if ([...addedNodes].some(node => node.matches?.(overlays))) return true;
-      if (!target.closest?.(overlays + ', .upd-slot')) return false;
-      return type !== 'childList'
-        || [...addedNodes, ...removedNodes].some(node => !node.matches?.('.scroll-fade'));
-    })) schedule();
+    for (const { target, addedNodes, removedNodes, type } of records) {
+      if (target.matches?.('.scroll-fade')) continue;
+      for (const node of addedNodes) if (node.matches?.(overlays)) changedOverlays.add(node);
+      if (type === 'childList' && [...addedNodes, ...removedNodes].every(node => node.matches?.('.scroll-fade'))) continue;
+      const overlay = target.closest?.(overlays);
+      if (overlay) changedOverlays.add(overlay);
+      else if (target.closest?.('.upd-slot')) screenChanged = true;
+    }
+    // A modal lives outside the screen. Changes inside it only affect its own fit.
+    if (changedOverlays.size || screenChanged) schedule();
   }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'hidden'] });
-  schedule();
+  fitViewport();
 }

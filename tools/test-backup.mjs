@@ -47,6 +47,17 @@ test('binary round trip preserves all five sections and Unicode', async () => {
   assert.deepEqual(checkedBackup(await readBackupFile(file)), local);
 });
 
+test('Tiles bingo records survive a backup round trip and a merge with older records', async () => {
+  const bw = { w: 'płytkami', score: 18, at: 10 };
+  const bwb = { ...bw, score: 68 };
+  const old = { stats: { rec: { tiles: { m: 'tiles', lang: 'pl', ms: 20, bw } } } };
+  const data = { stats: { rec: { tiles: { ...old.stats.rec.tiles, ms: 10, bwb } } } };
+  const incoming = checkedBackup(await readBackupFile(await makeBackupFile(data)));
+  assert.deepEqual(incoming, data);
+  assert.deepEqual(restoreBackupSections(old, incoming, 'replace').stats.rec.tiles.bwb, bwb);
+  assert.deepEqual(restoreBackupSections(old, incoming, 'merge').stats.rec.tiles, { ...old.stats.rec.tiles, bwb });
+});
+
 test('bonus appearance exports, validates and restores all six choices', async () => {
   for (const tilesBonusLook of ['auto', 'inlaid', 'outlined', 'engraved', 'tinted', 'grey']) {
     const data = { settings: { tilesBonusLook, tilesCb: true } };
@@ -56,6 +67,17 @@ test('bonus appearance exports, validates and restores all six choices', async (
     assert.deepEqual(restoreBackupSections(local, incoming, 'merge').settings, { ...local.settings, ...data.settings });
   }
   assert.deepEqual(checkedBackup({ data: { settings: { tilesBonusLook: 'unknown' } }, edited: true }), {});
+});
+
+test('player icon shape and colour can be backed up and restored independently', async () => {
+  const data = { settings: { iconShape: 'rabbit', iconColor: 'teal' } };
+  const incoming = checkedBackup(await readBackupFile(await makeBackupFile(data)));
+  assert.deepEqual(incoming, data);
+  for (const mode of ['merge', 'replace']) {
+    assert.deepEqual(restoreBackupSections(local, incoming, mode).settings, { ...local.settings, ...data.settings });
+  }
+  assert.deepEqual(checkedBackup({ data: { settings: { iconShape: 'mug', iconColor: 'constructor' } }, edited: true }),
+    { settings: { iconShape: 'mug' } });
 });
 
 test('old bonus settings migrate on authenticated and edited backup import', async () => {
@@ -202,4 +224,16 @@ test('restore updates the live store, collection and achievement caches and pers
   saveStats();
   assert.deepEqual(JSON.parse(storage.get('wg.stats')).unique, imported.stats.unique);
   assert.equal(JSON.parse(storage.get('wg.settings')).webAuth.refresh, 'local-only');
+});
+
+test('sound levels round trip and accept only finite numbers from 0 to 100', async () => {
+  const levels = { volume: 65, volumeMoves: 0, volumePoints: 100, volumeButtons: 25, volumeResults: 50, volumeAchievements: 75 };
+  const data = checkedBackup(await readBackupFile(await makeBackupFile({ settings: levels })));
+  restoreBackup(data, 'merge');
+  const exported = backupData(['settings']).settings;
+  assert.deepEqual(Object.fromEntries(Object.keys(levels).map(key => [key, exported[key]])), levels);
+  const invalid = { volume: 101, volumeMoves: -1, volumePoints: Infinity, volumeButtons: '25', volumeResults: NaN, volumeAchievements: null };
+  for (const edited of [true, false]) {
+    assert.deepEqual(checkedBackup({ data: { settings: { ...invalid, sound: true } }, edited }), { settings: { sound: true } });
+  }
 });

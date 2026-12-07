@@ -2,7 +2,7 @@
 // 0.63.0), Bluetooth or Wi-Fi, the Android app's own plugins (NearbyLinkPlugin, BluetoothLinkPlugin, LanLinkPlugin), and
 // the internet (net-web.js: Firebase, on every device once it is set up), with
 // the same calls and events. The tests put stand-ins on window.__netMock ({ near, bt, lan }).
-import { webLink, webConfigured } from './net-web.js';
+import { isCode, webLink, webConfigured } from './net-web.js';
 import { PLAYERS_MAX } from './tiles.js';
 const PLUGIN = { near: 'NearbyLink', bt: 'BluetoothLink', lan: 'LanLink' };
 export const KINDS = ['near', 'bt', 'lan', 'web'];
@@ -45,6 +45,33 @@ export function net(kind) {
     // an event ('found', 'searchDone', 'connected', 'message', 'disconnected'): resolves to a handle whose remove() stops it
     on: (event, fn) => Promise.resolve(p().addListener(event, fn)),
   };
+}
+
+export function advertisedCode(name) {
+  const match = /^Lexling ([A-Z2-9]{6})(?:\s|$)/.exec(name);
+  return match && isCode(match[1]) ? match[1] : '';
+}
+
+// LAN gets a new listening port each time the host starts. Find the saved room's current address.
+export async function findLanHost(wire, room, signal) {
+  const handles = [];
+  let finish, timer;
+  const found = new Promise(resolve => { finish = resolve; });
+  const cancel = () => finish('');
+  signal?.addEventListener('abort', cancel, { once: true });
+  try {
+    handles.push(await wire.on('found', d => { if (advertisedCode(d.name) === room) finish(d.address); }));
+    handles.push(await wire.on('searchDone', () => finish('')));
+    if (signal?.aborted) return '';
+    timer = setTimeout(() => finish(''), 9000);
+    await wire.search();
+    return await found;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+    handles.forEach(h => h.remove());
+    await wire.stopSearch().catch(() => {});
+  }
 }
 
 // Ready to use: 'ok', or why not - 'unsupported', 'noPlay' (Nearby: no Google Play services), 'denied', 'off',

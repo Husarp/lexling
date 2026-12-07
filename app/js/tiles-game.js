@@ -1,12 +1,15 @@
+import { replaceRoute } from './navigation.js';
 // The Tiles game screen (design v5 "Lexling Tiles"): the board, the rack, the tools, the computer's
 // turns, the hand-over between people, the panel (history, letters left, check a word), the end and the
 // look-back. The rules are tiles.js; finding moves - the computer, hints, the look-back - is tiles-moves.js.
 import { CLOSE_ICON } from './close-icon.js';
 import { t, esc, clock, duration, plural, num } from './i18n.js';
 import { BOARD_BONUS_LOOKS, BOARD_MATERIALS } from './board-material.js';
-import { counts, settings, saveSettings, getSave, getFinished, putSave, deleteSave, recordMove, noteMove, tilesProgress, recordTilesEnd, recordTilesRating, playClock, gameName, newGame as makeSave } from './store.js';
+import { playerAppearance } from './player-icons.js';
+import { counts, settings, saveSettings, getSave, getFinished, putSave, recordMove, noteMove, tilesProgress, recordTilesEnd, recordTilesRating, playClock, gameName, newGame as makeSave } from './store.js';
 import { createHost, createGuest, nameJoinedSeat, distinctSeatNames, REACTION_ICONS, REACTION_WINDOW } from './session.js';
-import { net, netReady } from './net.js';
+import { net, netReady, findLanHost } from './net.js';
+import { newCode } from './net-web.js';
 import { takeLobbyLink } from './tiles-lobby.js';
 import { joinPayload, joinQrSvg, showQrFullscreen } from './qr-join.js';
 import { loadWords, resolve } from './engine.js';
@@ -17,9 +20,9 @@ import { bump, grant, playChallenges, gameChallenges, recordAchievementBest, rec
 import { sizeOf, centre, premiums, valueOf, letterSet, wordsMade, pointsBreakdown, checkMove, apply, canExchange, boardPlayerLimit,
   unseen, undo, loadTileWords, checkWord, fullBag, hintCost, RACK, BLANK, STANDARD, newGame as startOf, outOf, levelKey, voteFits, voteStatus, canApprove, matchSummary, replayBoard, usedPremiums } from './tiles.js';
 import { findMoves, evaluateMoves, hintLevels, sameMove, computerMove, lookBack, LEVELS, loadSpoken } from './tiles-moves.js';
-import { UI_ICONS, playerIcon, practiceBadge, confirmClick, openDialog, openRules, optionsFooter, settingRows, wireSettingRows, meaningButton, wordLink, remindBt, topbar, backToResults, keepButton, wireKeep, resultHref, gameTitle, resultBanner } from './ui.js';
+import { UI_ICONS, playerIcon, practiceBadge, confirmClick, confirmLeaveLinkedGame, openDialog, openRules, optionsFooter, settingRows, wireSettingRows, meaningButton, wordLink, remindBt, topbar, backToResults, keepButton, wireKeep, resultHref, gameTitle, gameExitLabel, resultBanner, soundSettingRows, wireSoundSettingRows } from './ui.js';
 import { fitAll } from './fit.js';
-import { playCue, tilesMoveCue } from './sound.js';
+import { playCue, scheduleCues, tilesMoveCue } from './sound.js';
 import { shareTilesStory } from './tiles-share.js';
 import { animateScoreFlight, setScoreText } from './tiles-score-flight.js';
 import { openUrl } from './update.js';
@@ -31,10 +34,8 @@ export { playerIcon } from './ui.js';
 function pointsHtml(detail) {
   const points = n => `<strong>${n} <small>${t('tiles.hist.pts')}</small></strong>`;
   const bonusName = key => t('stats.tiles.bonus.' + key);
-  const bonuses = new Set();
   const tile = l => {
     const bonus = LABEL[l.premium], letter = esc(l.ch.toUpperCase());
-    if (bonus) bonuses.add(l.premium);
     return `<div class="tl-calc-letter${bonus ? ' ' + bonus : ''}">
       <b class="tl-calc-face"><span${l.blank ? ` aria-label="${letter} (${t('tiles.blankName')})"` : ''}>${letter}</span><small class="tl-calc-value">${l.value}</small></b>
       ${bonus ? `<small class="tl-calc-bonus" role="img" aria-label="${bonusName(l.premium)}" title="${bonusName(l.premium)}">${premiumMark(bonus)}${settings.tilesBonusMarks === 'symbols' ? bonus[1] : ''}</small>` : ''}
@@ -45,9 +46,10 @@ function pointsHtml(detail) {
     ${w.score == null ? '' : `<div class="tl-calc-result">${w.multiplier > 1
       ? `<span>${w.score / w.multiplier} × ${w.multiplier}</span>` : ''}${points(w.score)}</div>`}
   </div>`);
-  return `<div class="tl-calculation"><div>${words.join('')}</div>${bonuses.size
-    ? `<p class="tl-calc-legend">${Array.from(bonuses, bonusName).join(' · ')}</p>` : ''}${detail.bonus
-    ? `<div class="tl-calc-bingo"><span>${t('tiles.sevenBonus')}</span>${points('+' + detail.bonus)}</div>` : ''}
+  // No legend of bonus names under the rows: each letter shows its own mark (owner 2026-12-06).
+  // The seven-tile bonus is a row of its own, like another word (owner 2026-12-06).
+  return `<div class="tl-calculation"><div>${words.join('')}${detail.bonus
+    ? `<div class="tl-calc-row tl-calc-bingo"><span>${t('tiles.sevenBonus')}</span>${points('+' + detail.bonus)}</div>` : ''}</div>
     <div class="tl-calc-total"><span>${t('tiles.pointsTotal')}</span>${points(detail.score)}</div></div>`;
 }
 
@@ -579,6 +581,7 @@ function wireReplay(main, state, board) {
   }));
 }
 
+const closingLinks = new Map();
 export async function tilesGameScreen(root, id, archived = false) {
   let game = archived ? getFinished(id) : getSave(id);
   let dict = null, lex = null, loadedLex = null, spoken = null, familiar = null;
@@ -597,7 +600,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     if (!archived) await wordsReady;
   }
   if (location.hash !== (archived ? resultHref(id) : '#/game/' + id)) { if (!archived) takeLobbyLink(id)?.dispose(); return; }
-  if (!archived && !dict) { takeLobbyLink(id)?.dispose(); location.replace('#/games/tiles'); return; }
+  if (!archived && !dict) { takeLobbyLink(id)?.dispose(); replaceRoute('#/games/tiles'); return; }
   lex ??= loadedLex;
 
   let S = game.state;
@@ -620,9 +623,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   const rankOf = w => (lex && resolve(lex, w)?.idx) ?? Infinity, spokenOf = w => spoken?.get(w) ?? Infinity;
   const cpu = p => !!S.players[p].cpu;
   const people = S.players.map((x, p) => x.cpu ? -1 : p).filter(p => p >= 0);
-  // several phones (owner, 2026-09-27): the game belongs to the phone that started it, the host; a joining phone plays
-  // its seat (linkMe) with the game in memory only. Every move goes through the host (session.js), over Bluetooth or
-  // Wi-Fi (net.js). Nobody moves while a seat's phone is missing.
+  // Every phone keeps its own save. The host still commits each move and relays it to the other phones.
   const linked = !!game.link, host = linked && game.link.role === 'host';
   const reactions = linked && !archived;
   let linkMe = linked ? game.link.me : -1;
@@ -631,6 +632,9 @@ export async function tilesGameScreen(root, id, archived = false) {
   const remote = p => linked && p !== linkMe && !onHost.includes(p);
   const iconOf = p => playerIcon(S, p);
   const kind = game.link?.kind ?? 'bt', wire = linked && !archived ? net(kind) : null;
+  let awaitingGuests = host, hostWaiting = false;
+  const discovery = !host && kind === 'lan' ? new AbortController() : null;
+  let hostingTask;
   let party = null, linkUp = false, linkNote = '', retry = 0, beat = 0, myPhone = '', myWifi = true, roomCode = '';
   let qrPayload = '', qrImage = '';
   let asked = null, hereList = [], ended = '', frozenLive = null;   // host: a phone waiting to be let in; guest: who is there, why it ended
@@ -689,7 +693,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   const reactionButtons = icons => icons.map(icon =>
     `<button type="button" class="btn btn-ghost" data-reaction="${icon}" aria-label="${t('tiles.reaction.' + icon)}" title="${t('tiles.reaction.' + icon)}"><img src="img/reactions/${icon}.svg" alt=""></button>`).join('');
 
-  root.innerHTML = `<div class="app fit" data-screen="tiles">
+  root.innerHTML = `<div class="app fit" data-screen="tiles"${!archived && linked ? ` data-linked-game="${esc(id)}"` : ''}>
   ${archived ? topbar({ left: backToResults(), right: gameTitle(game, true) }) : ''}
   <main class="main"><div class="tl-play${S.board === 'big' ? ' big-board' : ''}${S.players.length > boardPlayerLimit('classic') ? ' many-players' : ''}">
     <div class="status"></div>
@@ -741,8 +745,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   const isOut = p => !!outOf(S)[p];
   // the seats without their phone (players out of the game aside)
   const gone = () => host ? party?.missing() ?? [] : hereList.map((x, p) => x || isOut(p) ? -1 : p).filter(p => p >= 0);
-  // Old saves may still have preassigned seats to fill before the first move.
-  const startWaits = () => !started && !S.log.length && gone().length > 0;
+  const startWaits = () => (awaitingGuests || hostWaiting || (!started && !S.log.length)) && gone().length > 0;
   const reactionsOpen = () => app.isConnected && !S.over && !startWaits();
   const reactionsOn = () => reactions && settings.tilesReactions !== false && reactionsOpen();
   const pickerOpen = () => reactionPicker && !reactionPicker.hidden;
@@ -887,7 +890,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     status.innerHTML = `<div class="ps-row${np > 2 ? ' many' : ''}">${S.players.map((_, p) => chip(p)).join('')}</div>
       <button class="ps-bag" type="button" data-open="unseen" aria-label="${t('tiles.unseen')}"><span class="nm">${t('tiles.bag')}</span><span class="sc">${S.bag.length}</span></button>
       ${open ? othersHtml() : ''}
-      <div class="status-actions"><a class="btn btn-ghost tl-exit" href="#/games/tiles">${UI_ICONS.saveExit}<span>${t(linked && !host ? 'net.leave' : 'game.saveExit')}</span></a>${practiceBadge(game)}<button class="btn btn-ghost tl-find" type="button" data-open="check" aria-label="${t('tiles.check')}" title="${t('tiles.check')}">${FIND}</button>${['zoomIn', 'wholeBoard'].map(act => `<button class="btn btn-ghost tl-find" type="button" data-act="${act}" aria-label="${t('tiles.' + act)}" title="${t('tiles.' + act)}">${ICON[act]}</button>`).join('')}<button class="btn btn-ghost tl-opts" type="button" data-act="options">${LIST}<span>${t('tiles.options')}</span></button></div>`;
+      <div class="status-actions"><a class="btn btn-ghost tl-exit" href="#/games/tiles">${UI_ICONS.saveExit}<span>${gameExitLabel(linked)}</span></a>${practiceBadge(game)}<button class="btn btn-ghost tl-find" type="button" data-open="check" aria-label="${t('tiles.check')}" title="${t('tiles.check')}">${FIND}</button>${['zoomIn', 'wholeBoard'].map(act => `<button class="btn btn-ghost tl-find" type="button" data-act="${act}" aria-label="${t('tiles.' + act)}" title="${t('tiles.' + act)}">${ICON[act]}</button>`).join('')}<button class="btn btn-ghost tl-opts" type="button" data-act="options">${LIST}<span>${t('tiles.options')}</span></button></div>`;
     paintClock();
     paintZoomTools();
     const row = status.querySelector('.ps-row.many');
@@ -1020,8 +1023,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     meaningBusy = true;
     const w = button.dataset.definition;
     const title = t('def.title');
-    const { dlg, close } = openDialog(title, meaningBody(w, FIND));
-    dlg.classList.add('meaning-dialog');
+    const { dlg, close } = openDialog(title, meaningBody(w, FIND), { className: 'meaning-dialog' });
     dlg.setAttribute('aria-label', title);
     closeMeaning = () => { if (dlg.open) close(); };
     const body = dlg.querySelector('.def-result'), search = dlg.querySelector('[data-meaning-search]');
@@ -1243,8 +1245,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     }
     const title = t('tiles.pointsExplain');
     if (closePoints) closePoints();
-    const { dlg, close } = openDialog(title, pointsHtml(detail));
-    dlg.classList.add('tl-points-dialog');
+    const { dlg, close } = openDialog(title, pointsHtml(detail), { className: 'tl-points-dialog' });
     dlg.setAttribute('aria-label', title);
     closePoints = () => { if (dlg.open) close(); };
   }
@@ -1417,7 +1418,8 @@ export async function tilesGameScreen(root, id, archived = false) {
   });
 
   // the panel: history, letters left, check a word - or the guide
-  function histHtml(filter = histOf) {
+  const firstHistoryRows = 18;   // enough to fill the first view before parsing older moves
+  function histHtml(filter = histOf, limit = Infinity) {
     const words = m => m.words.map(x => meaningWord(x.w)).join(', ');
     const rated = rateOn(), rare = rareOn(), column = rated || rare;
     const allPlayers = filter === null;
@@ -1445,7 +1447,17 @@ export async function tilesGameScreen(root, id, archived = false) {
     }).filter(Boolean).reverse();
     const head = `<li class="head"><span></span><span>${t('tiles.look.played')}</span><span>${t('tiles.hist.pts')}</span>${column ? `<span>${t(rated && rare ? 'tiles.under.both' : rare ? 'tiles.hist.rarity' : 'tiles.hist.rating')}</span>` : ''}${
       allPlayers ? `<span>${t('tiles.hist.who')}</span>` : ''}</li>`;
-    return rows.length ? `<ol class="tl-hist${column ? ' rated' : ''}${allPlayers ? '' : ' single'}">${head}${rows.join('')}</ol>` : `<p class="help">${t('tiles.hist.empty')}</p>`;
+    const olderRows = rows.splice(limit);
+    const html = rows.length ? `<ol class="tl-hist${column ? ' rated' : ''}${allPlayers ? '' : ' single'}">${head}${rows.join('')}</ol>` : `<p class="help">${t('tiles.hist.empty')}</p>`;
+    return { html, olderRows };
+  }
+
+  function appendOlderHistory(container, rows) {
+    if (!rows.length) return;
+    const list = container.querySelector('.tl-hist');
+    window.requestAnimationFrame(() => setTimeout(() => {
+      if (list.isConnected && !list.closest('[hidden]')) list.insertAdjacentHTML('beforeend', rows.join(''));
+    }, 0));
   }
   // Owner 2026-09-26: attach hints to the next move by the same seat. An unused hint gets its own row.
   function moveHints() {
@@ -1494,7 +1506,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     return `<p class="help">${t('tiles.unseen.head', { n: total, b: S.bag.length, r: total - S.bag.length })}</p><div class="tl-unseen">${[...abc, BLANK].filter(ch => inGame.has(ch)).map(ch =>
       `<span class="us${u[ch] ? '' : ' none'}${ch === BLANK ? ' blank' : ''}"><b>${ch === BLANK ? '' : ch}</b><em>${u[ch] || 0}</em></span>`).join('')}</div>`;
   }
-  function paintMore(deferFit = false) {
+  function paintMore(deferFit = false, openingHistory = false) {
     const which = panel ?? (wide ? 'hist' : null);
     keys.hidden = !wide;
     // Keep the focused field, including any text the keyboard is still composing.
@@ -1502,19 +1514,22 @@ export async function tilesGameScreen(root, id, archived = false) {
       if (!deferFit) refit();
       return;
     }
-    let html = '';
+    let html = '', history;
     if (which) {
       const title = t({ hist: 'tiles.history', unseen: 'tiles.unseen', check: 'tiles.check' }[which]);
       const player = which === 'hist' && histOf !== null ? esc(nameOf(S, histOf)) : null;
       const label = player === null ? title : `${title} · ${player}`;
       const heading = player === null ? title : `${title} · ${iconOf(histOf)} ${player}`;
+      if (which === 'hist') history = histHtml(histOf, openingHistory ? firstHistoryRows : Infinity);
       html = `<div class="tl-panel${which === 'check' ? ' tl-check-panel' : ''}" role="dialog" aria-label="${label}"><div class="tl-panel-head"><span class="eyebrow grow">${heading}</span>
-        <button class="close-button tl-x" type="button" data-act="close" aria-label="${t('tiles.close')}">${CLOSE_ICON}</button></div>${{ hist: histHtml, unseen: unseenHtml, check: checkHtml }[which]()}</div>`;
+        <button class="close-button tl-x" type="button" data-act="close" aria-label="${t('tiles.close')}">${CLOSE_ICON}</button></div>${history?.html ?? { unseen: unseenHtml, check: checkHtml }[which]()}</div>`;
     }
     more.innerHTML = html;
     const box = more.querySelector('.tl-check');
     if (box) wireCheck(box, lang, dict);
-    if (!deferFit) refit();
+    if (history) appendOlderHistory(more, history.olderRows);
+    // The narrow history panel scrolls inside the board area and needs no screen refit.
+    if (!deferFit && !openingHistory) refit();
   }
 
   // over everything: the blank's letters, who starts, the hand-over between people
@@ -1552,18 +1567,18 @@ export async function tilesGameScreen(root, id, archived = false) {
       const seats = S.players.map((_, p) => p === linkMe || isOut(p) ? '' : `<li class="pc${p}${here[p] ? ' in' : ''}"><i class="tl-player-icon" aria-hidden="true">${iconOf(p)}</i><span>${esc(nameOf(S, p))}</span><small>${
         t(here[p] ? 'net.seat.in' : 'net.seat.wait')}</small></li>`).join('');
       html += `<div class="tl-hand tl-wait" role="dialog"><span class="tl-dots" aria-hidden="true"><i></i><i></i><i></i></span><strong>${t(S.players.length > 2 ? 'net.waiting' : 'tiles.bt.waiting')}</strong>${
-        kind === 'web' ? (roomCode ? `<p class="tl-phone">${t('net.roomCode', { code: `<b class="tl-code">${esc(roomCode)}</b>` })}</p>` : '')
+        roomCode && (kind === 'web' || kind === 'lan') ? `<p class="tl-phone">${t('net.roomCode', { code: `<b class="tl-code">${esc(roomCode)}</b>` })}</p>`
         : myPhone ? `<p class="tl-phone">${kind === 'bt' || kind === 'near' ? t('tiles.bt.thisPhone', { name: `<b>${esc(myPhone)}</b>` }) : t('net.thisGame', { name: `<b>${esc(lanName())}</b>` })}</p>` : ''}${
         qrImage ? `<button class="qr-invite" type="button" data-act="netQr" aria-label="${t('net.qr.show')}">${qrImage}</button>` : ''}${
         kind === 'bt' && findable !== null ? `<p class="tl-findable ${findable ? 'on' : 'off'}">${t(findable ? 'net.findable' : 'net.notFindable')}</p>` : ''}<ul class="tl-seats">${seats}</ul><p class="help">${
-        linkNote ? t(linkNote) : t(kind === 'bt' ? 'tiles.bt.waitingHelp' : kind === 'near' ? 'net.waitingHelpNear' : kind === 'web' ? 'net.waitingHelpWeb' : 'net.waitingHelpLan')}${kind === 'lan' && !myWifi ? ' ' + t('net.hostNoWifi') : ''}</p><div class="acts">${kind === 'bt' && (visibleDeclined || findable === false) ? `<button class="btn btn-primary" type="button" data-act="netVisible">${t('net.visible')}</button>` : ''}${linkNote ? `<button class="btn btn-primary" type="button" data-act="netRetry">${
-        t('tiles.bt.retry')}</button>` : ''}<button class="btn btn-ghost" type="button" data-act="netLeave">${t(S.log.length ? 'game.saveExit' : 'tiles.cancel')}</button></div></div>`;
+        linkNote ? t(linkNote) : t(kind === 'bt' ? 'tiles.bt.waitingHelp' : kind === 'near' ? 'net.waitingHelpNear' : kind === 'web' ? 'net.waitingHelpWeb' : 'net.waitingHelpLan')}${kind === 'lan' && !myWifi ? ' ' + t('net.hostNoWifi') : ''}</p><div class="acts">${kind === 'bt' && (visibleDeclined || findable === false) ? `<button class="btn btn-primary" type="button" data-act="netVisible">${t('net.visible')}</button>` : ''}${linkNote && linkNote !== 'net.saveConflictHost' ? `<button class="btn btn-primary" type="button" data-act="netRetry">${
+        t('tiles.bt.retry')}</button>` : ''}<button class="btn btn-ghost" type="button" data-act="netLeave">${gameExitLabel(linked)}</button></div></div>`;
     } else if (linked && !host && !ended && party?.ready && startWaits() && !joinedAs) {
       const seats = S.players.map((_, p) => p === linkMe || isOut(p) ? '' : `<li class="pc${p}${hereList[p] ? ' in' : ''}"><i class="tl-player-icon" aria-hidden="true">${iconOf(p)}</i><span>${esc(nameOf(S, p))}</span><small>${
         t(hereList[p] ? 'net.seat.in' : 'net.seat.wait')}</small></li>`).join('');
       html += `<div class="tl-hand tl-wait" role="dialog"><span class="tl-dots" aria-hidden="true"><i></i><i></i><i></i></span><strong>${t('net.waiting')}</strong><p class="tl-phone">${
         t('net.youAreIn', { name: `<b>${esc(nameOf(S, linkMe))}</b>` })}</p><ul class="tl-seats">${seats}</ul><p class="help">${t('net.waitStart')}</p><div class="acts"><button class="btn btn-ghost" type="button" data-act="netBack">${
-        t('net.leave')}</button></div></div>`;
+        gameExitLabel(linked)}</button></div></div>`;
     } else if (linked && !host && ended && !S.over) {
       const name = `<b>${esc(nameOf(S, hostSeat()))}</b>`;
       html += `<div class="tl-hand tl-wait" role="dialog"><strong>${t('net.ended.' + ended, { name })}</strong><p class="help">${t('net.ended.' + ended + 'Help', { name })}</p>${waitingMove() ? `<p class="help">${t('net.moveUnconfirmed')}</p>` : ''}<div class="acts">${
@@ -1647,7 +1662,7 @@ export async function tilesGameScreen(root, id, archived = false) {
         if (scoreCount.now === from + gained) return;
         scoreCount.now = from + gained;
         writeScore(p, scoreCount.now, gained);
-      }, finishScoreFlight, motionOn, { cue: playCue });
+      }, finishScoreFlight, motionOn, { schedule: scheduleCues });
   }
   function rackCopy(tile, box, origin) {
     const copy = tile.cloneNode(true);
@@ -1852,7 +1867,7 @@ export async function tilesGameScreen(root, id, archived = false) {
       if (!remote(p) && !cpu(p)) { if (flightNext) turnCueAfterFlight = true; else playCue('turn'); }
     }
     if (remote(p)) { shown = solo; thinking = true; paintAll(); return; }   // their move comes over the link
-    if (cpu(p)) { shown = solo; thinking = true; paintAll(); think(); return; }
+    if (cpu(p)) { shown = solo; thinking = netOk(); paintAll(); if (thinking) think(); return; }
     thinking = false;
     if (solo < 0 && !open && shown !== p) { handOver = true; shown = -1; } else shown = p;
     paintAll();
@@ -1971,11 +1986,7 @@ export async function tilesGameScreen(root, id, archived = false) {
       else locateTile(+el.dataset.slot);
     },
     options() { openOptions(); },
-    // the host stops waiting: a game with no move yet goes, one under way stays saved
-    netLeave() {
-      if (!S.log.length) { stopLink(); deleteSave(game.id); }
-      location.replace('#/games/tiles');
-    },
+    netLeave() { confirmLeaveLinkedGame(() => replaceRoute('#/games/tiles')); },
     netLetIn() { if (asked) party.letIn(asked.conn, askSeat); },
     netVisible() { visibleDeclined = false; paintOver(); askVisible(false); },
     netQr() { showQrFullscreen(qrPayload); },
@@ -1987,7 +1998,7 @@ export async function tilesGameScreen(root, id, archived = false) {
         paintAll();
       connect();
     },
-    netBack() { location.replace('#/games/tiles'); },
+    netBack() { confirmLeaveLinkedGame(() => replaceRoute('#/games/tiles')); },
     endGo() { endStep = false; over.innerHTML = ''; paintEnd(); },
     // Redo: the move an undo took back, returned - until a new move is made
     redo() {
@@ -2154,22 +2165,28 @@ export async function tilesGameScreen(root, id, archived = false) {
   }
   // help used, per player, for the end's card: how often the best move was shown to them, how often they undid a move
   const count = (what, p) => { if (p < 0) return; game.aids ??= {}; (game.aids[what] ??= [])[p] = (game.aids[what][p] || 0) + 1; };   // the moves the hints showed this turn
-  // Settled local plays only; wait for rarity, and never count undo-enabled games (owner, 2026-11-14).
+  // Settled local plays only. The optional frequency list can arrive after the move.
   function countAchievements(atEnd = false) {
-    if (!lex || !counts(game)) return;
-    const mine = linked ? [linkMe] : people, before = game.achDone;
-    while (game.achDone < S.moves.length) {
-      if (S.pending && game.achDone >= (S.pending.before?.moves?.length ?? S.moves.length - 1)) break;
-      const m = S.moves[game.achDone++];
+    if (!counts(game)) return;
+    const mine = linked ? [linkMe] : people, before = game.achDone, rareBefore = game.achRareDone ?? before;
+    const end = S.pending ? S.pending.before?.moves?.length ?? S.moves.length - 1 : S.moves.length;
+    for (let i = lex ? Math.min(before, rareBefore) : before; i < end; i++) {
+      const m = S.moves[i];
       if (m.kind !== 'play' || m.hinted || m.approved || cpu(m.p) || !mine.includes(m.p)) continue;
+      const rarePct = lex && i >= rareBefore ? listedPct(m.words ?? [], rankOf, lex.count) : null;
+      if (i < before) {
+        if (rarePct !== null && rarePct <= 1) grant('tiles.rare1', game);
+        continue;
+      }
       bump('tiles.words', 1, game);
       bump('tiles.letters', m.placed.length, game);
       recordAchievementBest('tiles.bestMove', m.score, game);
-      const rarePct = listedPct(m.words ?? [], rankOf, lex.count);
       for (const id of playChallenges(m, { rarePct, state: S })) grant(id, game);
     }
-    if (atEnd || S.over) for (const id of gameChallenges(S, mine)) grant(id, game);
-    if (game.achDone !== before && !S.over) putSave(game);
+    game.achDone = Math.max(before, end);
+    game.achRareDone = lex ? Math.max(rareBefore, end) : rareBefore;
+    if (atEnd) for (const id of gameChallenges(S, mine)) grant(id, game);
+    if (!S.over && (game.achDone !== before || game.achRareDone !== rareBefore)) putSave(game);
   }
   function pickLetter(ch) {
     if (blankFor < 0 || !draft[blankFor]) return;
@@ -2383,12 +2400,12 @@ export async function tilesGameScreen(root, id, archived = false) {
   }
   // A tile tapped on the board fades and shows the square under it - a bonus or a plain one (owner, 2026-09-26:
   // "click a letter to see if there is a bonus under it"). Any time, whoever's turn it is; back on a second tap, or by
-  // itself after 5 s.
+  // itself after 3 s (owner 2026-12-06; was 5 s).
   let peekAt = -1, peekTimer = 0;
   function peek(i) {
     peekAt = peekAt === i ? -1 : i;
     clearTimeout(peekTimer);
-    if (peekAt >= 0) peekTimer = setTimeout(() => { peekAt = -1; if (app.isConnected && !S.over) paintBoard(); }, 5000);
+    if (peekAt >= 0) peekTimer = setTimeout(() => { peekAt = -1; if (app.isConnected && !S.over) paintBoard(); }, 3000);
     paintBoard();
   }
   // Only the player's own draft can trade squares; hints and settled tiles stay put.
@@ -2539,7 +2556,7 @@ export async function tilesGameScreen(root, id, archived = false) {
       const who = el.dataset.who === undefined ? null : +el.dataset.who;   // a score chip: that player's History only
       panel = !wide && panel === el.dataset.open && histOf === who ? null : el.dataset.open;
       histOf = who;
-      paintMore();
+      paintMore(false, !wide && panel === 'hist');
       if (panel === 'check') {
         const input = more.querySelector('.tl-check input'), rect = input.getBoundingClientRect();
         const view = window.visualViewport, top = view ? view.offsetTop : 0;
@@ -2627,7 +2644,8 @@ export async function tilesGameScreen(root, id, archived = false) {
         : o.winner < 0 && S.scores[solo] === best ? 'draw' : 'lost';
     const what = winner == null ? t('tiles.end.' + tone) : t('tiles.end.wins', { name: esc(nameOf(S, winner)) });
     const note = withdrawn ? t(removedPlayer(S, solo) ? 'net.removed' : 'tiles.end.gaveUp') : '';
-    const head = resultBanner(tone, what, null, '', { winner, note, tiles: true });
+    const head = resultBanner(tone, what, null, '', { winner, note, tiles: true,
+      winnerIcon: winner == null ? '' : playerIcon(S, winner) });
     const order = finalOrder(S);
     // Keep the computer level next to its name (owner, 2026-09-26).
     const nameLv = p => endPlayer(S, p) + (!inPlay(p) ? ` <small>(${t('net.withdrawn')})</small>` : '') +
@@ -2865,59 +2883,105 @@ export async function tilesGameScreen(root, id, archived = false) {
 
   function openOptions() {
     if (S.over || closeOptions) return;
-    const playerItems = [
-      ...(S.rules.rating === false ? [] : [['tilesRate', t('tiles.rate.setting'), t('tiles.rate.settingHelp') + (S.rules.rating === 'score' ? ' ' + t('tiles.rate.fixed') : ' ' + t('help.bestNote')), RATE_LOOKS.map(([v, k]) => [v, t('tiles.rate.look.' + k)])]]),
-      ['tilesUnder', t('tiles.under'), t('tiles.underHelp'), ['rating', 'rarity', 'both'].map(v => [v, t('tiles.under.' + v)])],
-      ...(linked ? [['tilesReactions', t('tiles.reactions'), t('tiles.reactionsHelp')]] : [])];
-    const tile = (ch, colour = '') => `<span class="rt" aria-hidden="true"${colour ? ` style="--tl-tile:${colour}"` : ''}>${ch}<i class="p">1</i></span>`;
-    const lookItems = [['buttonSize', t('set.buttonSize'), '', ['100', '115', '130', '150', '175'].map(v => [v, t('set.buttonSizePercent', { n: v })])],
-      ['theme', t('set.theme'), '', ['dark', 'light', 'system'].map(v => [v, t('theme.' + v)])],
-      ['tilesLast', t('tiles.last'), t('tiles.lastHelp')],
-      ['tilesTile', t('tiles.tile'), t('tiles.tileHelp'), TILE_LOOKS.map(([k, c]) => [k, tile('A', c) + `<small>${t('tiles.tile.' + k)}</small>`, t('tiles.tile.' + k)])], ['tiles3d', t('tiles.raised'), t('tiles.raisedHelp')],
-      ['tilesBonusMarks', t('tiles.bonusMarks'), '', BONUS_MARKS.map(v => [v, t('tiles.bonusMarks.' + v)])]];
-    const colours = settingRows([['tilesBoardStyle', t('tiles.boardStyle'), t('tiles.boardStyleHelp'), ['classic', 'muted'].map(v => [v, t('tiles.boardStyle.' + v)])]]);
-    const tabs = [['history', t('tiles.history')], ['look', t('tiles.visual')], ['players', t('net.players')]];
-    const { dlg, close } = openDialog(t('tiles.options'), `<div class="op-tabs" role="tablist" aria-label="${t('tiles.options')}">${tabs.map(([id, label]) => `<button type="button" role="tab" id="op-tab-${id}" data-tab="${id}" aria-controls="op-${id}" aria-selected="${id === optionsTab}" tabindex="${id === optionsTab ? 0 : -1}">${label}</button>`).join('')}</div>
-      <div class="op-content">
-        <section id="op-history" role="tabpanel" aria-labelledby="op-tab-history"${optionsTab === 'history' ? '' : ' hidden'}><h2><span class="category-icon" aria-hidden="true">${UI_ICONS.time}</span>${t('tiles.history')}</h2>
+    let olderHistory;
+    const heading = (icon, label) => `<h2><span class="category-icon" aria-hidden="true">${UI_ICONS[icon]}</span>${t(label)}</h2>`;
+    const renderTab = {
+      history(restoreScroll) {
+        const history = histHtml(null, restoreScroll ? Infinity : firstHistoryRows);
+        olderHistory = history.olderRows;
+        return `${heading('time', 'tiles.history')}
           <div class="seg op-filter">
             <button type="button" data-filter="" aria-pressed="true" class="on"><span>${t('tiles.hist.all')}</span></button>
             ${S.players.map((_, p) => `<button type="button" data-filter="${p}" aria-pressed="false">${iconOf(p)}<span>${esc(nameOf(S, p))}</span></button>`).join('')}
-          </div><div class="op-history-list">${histHtml(null)}</div>
-        </section>
-        <section id="op-look" role="tabpanel" aria-labelledby="op-tab-look"${optionsTab === 'look' ? '' : ' hidden'}><div class="op-look-head"><h2><span class="category-icon" aria-hidden="true">${UI_ICONS.display}</span>${t('tiles.visual')}</h2><div class="op-preview">${[...'TILES'].map(ch => tile(ch)).join('')}</div></div>
-          ${settingRows(lookItems)}${boardMaterialPicker('gs-row col')}
+          </div><div class="op-history-list">${history.html}</div>`;
+      },
+      look() {
+        const tile = (ch, colour = '') => `<span class="rt" aria-hidden="true"${colour ? ` style="--tl-tile:${colour}"` : ''}>${ch}<i class="p">1</i></span>`;
+        const items = [['buttonSize', t('set.buttonSize'), '', ['100', '115', '130', '150', '175'].map(v => [v, t('set.buttonSizePercent', { n: v })])],
+          ['theme', t('set.theme'), '', ['dark', 'light', 'system'].map(v => [v, t('theme.' + v)])],
+          ['tilesLast', t('tiles.last'), t('tiles.lastHelp')],
+          ['tilesTile', t('tiles.tile'), t('tiles.tileHelp'), TILE_LOOKS.map(([k, c]) => [k, tile('A', c) + `<small>${t('tiles.tile.' + k)}</small>`, t('tiles.tile.' + k)])],
+          ['tiles3d', t('tiles.raised'), t('tiles.raisedHelp')],
+          ['tilesBonusMarks', t('tiles.bonusMarks'), '', BONUS_MARKS.map(v => [v, t('tiles.bonusMarks.' + v)])]];
+        const colours = settingRows([['tilesBoardStyle', t('tiles.boardStyle'), t('tiles.boardStyleHelp'), ['classic', 'muted'].map(v => [v, t('tiles.boardStyle.' + v)])]]);
+        return `<div class="op-look-head">${heading('display', 'tiles.visual')}<div class="op-preview">${[...'TILES'].map(ch => tile(ch)).join('')}</div></div>
+          ${settingRows(items)}${boardMaterialPicker('gs-row col')}
           ${boardBonusPicker('gs-row')}${settingRows([['tilesCb', t('tiles.cb'), t('tiles.cbHelp')]])}
-          <div data-board-colours${settings.tilesBoardMaterial === 'plain' ? '' : ' hidden'}>${colours}</div>
-        </section>
-        <section id="op-players" role="tabpanel" aria-labelledby="op-tab-players"${optionsTab === 'players' ? '' : ' hidden'}><h2><span class="category-icon" aria-hidden="true">${UI_ICONS.online}</span>${t('net.players')}</h2>${host ? hostSection() : `<ul class="op-players">${S.players.map((_, p) => `<li><div class="op-who pc${p}"><i class="tl-player-icon" aria-hidden="true">${iconOf(p)}</i><span>${esc(nameOf(S, p))}</span></div></li>`).join('')}</ul>`}${settingRows(playerItems)}${host ? `<button class="btn btn-ghost btn-danger op-end" type="button">${t('net.endGame')}</button>` : ''}</section>
-      </div>${optionsFooter()}`, { onClose: () => {
+          <div data-board-colours${settings.tilesBoardMaterial === 'plain' ? '' : ' hidden'}>${colours}</div>`;
+      },
+      players() {
+        const items = [
+          ...(S.rules.rating === false ? [] : [['tilesRate', t('tiles.rate.setting'), t('tiles.rate.settingHelp') + (S.rules.rating === 'score' ? ' ' + t('tiles.rate.fixed') : ' ' + t('help.bestNote')), RATE_LOOKS.map(([v, k]) => [v, t('tiles.rate.look.' + k)])]]),
+          ['tilesUnder', t('tiles.under'), t('tiles.underHelp'), ['rating', 'rarity', 'both'].map(v => [v, t('tiles.under.' + v)])],
+          ...(linked ? [['tilesReactions', t('tiles.reactions'), t('tiles.reactionsHelp')]] : [])];
+        const people = host ? hostSection() : `<ul class="op-players">${S.players.map((_, p) => `<li><div class="op-who pc${p}"><i class="tl-player-icon" aria-hidden="true">${iconOf(p)}</i><span>${esc(nameOf(S, p))}</span></div></li>`).join('')}</ul>`;
+        return `${heading('online', 'net.players')}${people}${settingRows(items)}${host ? `<button class="btn btn-ghost btn-danger op-end" type="button">${t('net.endGame')}</button>` : ''}`;
+      },
+      sound: () => heading('general', 'set.sound') + soundSettingRows('gs-row', 'op-'),
+    };
+    const tabs = [['history', t('tiles.history')], ['look', t('tiles.visual')], ['players', t('net.players')], ['sound', t('set.sound')]];
+    const { dlg, close } = openDialog(t('tiles.options'), `<div class="op-tabs" role="tablist" aria-label="${t('tiles.options')}">${tabs.map(([id, label]) => `<button type="button" role="tab" id="op-tab-${id}" data-tab="${id}" aria-controls="op-${id}" aria-selected="${id === optionsTab}" tabindex="${id === optionsTab ? 0 : -1}">${label}</button>`).join('')}</div>
+      <div class="op-content">${tabs.map(([id]) => `<section id="op-${id}" role="tabpanel" aria-labelledby="op-tab-${id}"${id === optionsTab ? `>${renderTab[id](optionsScroll)}` : ' hidden>'}</section>`).join('')}</div>${optionsFooter()}`,
+    { className: 'tl-options', onClose: () => {
       optionsScroll = content.scrollTop;
       endPreview();
       window.removeEventListener('keydown', tabKeys, true);
       closeOptions = null;
     } });
     closeOptions = close;
-    dlg.classList.add('tl-options');
     dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
     const content = dlg.querySelector('.op-content');
-    content.scrollTop = optionsScroll;
+    if (optionsScroll) content.scrollTop = optionsScroll;
+
+    function wireTab(id, panel) {
+      if (id === 'history') {
+        appendOlderHistory(panel, olderHistory);
+      } else if (id === 'look') {
+        wireBoardMaterial(panel);
+        wireBoardBonus(panel, () => paintBoard());
+      } else if (id === 'sound') {
+        wireSoundSettingRows(panel);
+      } else if (id === 'players') {
+        // The host's rating rules can hide the best move even when the player usually sees it.
+        const best = panel.querySelector('[data-key=tilesRate][data-v=true]');
+        if (S.rules.rating === 'score' && best) {
+          best.disabled = true;
+          if (best.classList.contains('on')) {
+            best.classList.remove('on');
+            panel.querySelector('[data-key=tilesRate][data-v=score]')?.classList.add('on');
+          }
+        }
+        const refitDialog = () => fitAll(dlg);
+        const skipNow = panel.querySelector('[data-skipturn]');
+        if (skipNow) confirmClick(skipNow, () => { close(); skipTurn(); }, refitDialog);
+        panel.querySelectorAll('[data-remove]').forEach(b => confirmClick(b, () => { close(); removeSeat(+b.dataset.remove); }, refitDialog));
+        const endAll = panel.querySelector('.op-end');
+        if (endAll) confirmClick(endAll, () => { close(); thinking = false; act({ type: 'end' }, true); }, refitDialog);
+      }
+    }
+    wireTab(optionsTab, dlg.querySelector('#op-' + optionsTab));
     const selectTab = id => {
       optionsTab = id;
       dlg.querySelectorAll('[data-tab]').forEach(b => { const on = b.dataset.tab === id; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
-      dlg.querySelectorAll('[role=tabpanel]').forEach(p => { p.hidden = p.id !== 'op-' + id; });
-      content.scrollTop = 0;
-      if (id === 'history') {
-        const value = dlg.querySelector('[data-filter][aria-pressed=true]').dataset.filter;
-        dlg.querySelector('.op-history-list').innerHTML = histHtml(value === '' ? null : +value);
+      const panel = dlg.querySelector('#op-' + id);
+      const firstVisit = !panel.firstElementChild;
+      if (firstVisit) {
+        panel.innerHTML = renderTab[id]();
+        wireTab(id, panel);
+      } else if (id === 'history') {
+        const value = panel.querySelector('[data-filter][aria-pressed=true]').dataset.filter;
+        panel.querySelector('.op-history-list').innerHTML = histHtml(value === '' ? null : +value).html;
       }
+      dlg.querySelectorAll('[role=tabpanel]').forEach(p => { p.hidden = p !== panel; });
+      content.scrollTop = 0;
     };
     const tabKeys = e => {
       const tab = e.target.closest('[data-tab]');
       if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
       e.preventDefault();
       const i = tabs.findIndex(([id]) => id === tab.dataset.tab);
-      const next = e.key === 'Home' ? 0 : e.key === 'End' ? 2 : (i + (e.key === 'ArrowRight' ? 1 : 2)) % 3;
+      const step = e.key === 'ArrowRight' ? 1 : -1;
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (i + step + tabs.length) % tabs.length;
       selectTab(tabs[next][0]);
       dlg.querySelector(`[data-tab="${tabs[next][0]}"]`).focus();
     };
@@ -2928,25 +2992,11 @@ export async function tilesGameScreen(root, id, archived = false) {
       const tab = e.target.closest('[data-tab]'), filter = e.target.closest('[data-filter]');
       if (tab) selectTab(tab.dataset.tab);
       if (filter) {
-        dlg.querySelector('.op-history-list').innerHTML = histHtml(filter.dataset.filter === '' ? null : +filter.dataset.filter);
+        dlg.querySelector('.op-history-list').innerHTML = histHtml(filter.dataset.filter === '' ? null : +filter.dataset.filter).html;
         dlg.querySelectorAll('[data-filter]').forEach(b => { b.classList.toggle('on', b === filter); b.setAttribute('aria-pressed', b === filter); });
       }
       if (e.target.closest('[data-guide]')) { close(); openRules('tiles', topics(S.rules)); }
     });
-    // the rules keep the best move hidden in this game (an online host's choice, fixed at the start): not the player's
-    // to switch on (owner, 2026-09-27) - ratings alone or none are
-    if (S.rules.rating === 'score') dlg.querySelectorAll('[data-key=tilesRate][data-v=true]').forEach(b => {
-      b.disabled = true;
-      if (b.classList.contains('on')) { b.classList.remove('on'); dlg.querySelector('[data-key=tilesRate][data-v=score]')?.classList.add('on'); }
-    });
-    // the host: skip the move of whoever is on turn, make a player give up, end the game - each asked twice
-    const skipNow = dlg.querySelector('[data-skipturn]');
-    if (skipNow) confirmClick(skipNow, () => { close(); skipTurn(); }, () => fitAll(dlg));
-    dlg.querySelectorAll('[data-remove]').forEach(b => confirmClick(b, () => { close(); removeSeat(+b.dataset.remove); }, () => fitAll(dlg)));
-    const endAll = dlg.querySelector('.op-end');
-    if (endAll) confirmClick(endAll, () => { close(); thinking = false; act({ type: 'end' }, true); }, () => fitAll(dlg));
-    wireBoardMaterial(dlg);
-    wireBoardBonus(dlg, () => paintBoard());
     wireSettingRows(dlg, key => { if (key === 'tilesTile') applyTileLook(); repaint(); });
     confirmClick(dlg.querySelector('.op-quit'), () => { close(); giveUp(); });
 
@@ -3001,7 +3051,9 @@ export async function tilesGameScreen(root, id, archived = false) {
   // ── several phones (owner, 2026-09-27) ──
   // The host keeps listening for the phones assigned during setup. Older saves can still fill their preassigned seats.
   // A guest that loses its connection retries until the host returns.
-  const setupOf = () => ({ lang: S.lang, board: S.board, players: S.players, first: S.start.first, seed: S.start.seed, words: S.words, rules: S.rules });
+  // Guests need the host's shared seats to distinguish four players from four phones.
+  const setupOf = () => ({ lang: S.lang, board: S.board, players: S.players, first: S.start.first, seed: S.start.seed,
+    words: S.words, rules: S.rules, hostLocal: host ? game.link.local ?? [] : S.hostLocal });
   const hostSeat = () => host ? linkMe : game.link.hostSeat ?? 0;
   const lanName = () => `${gameName(game)} · ${myPhone}`.slice(0, 60);
   // the host's players in Options (owner, 2026-09-27): the move of whoever is on turn skipped, and any player made to give
@@ -3045,10 +3097,17 @@ export async function tilesGameScreen(root, id, archived = false) {
   }
   // host: the wait over the board - while the game has no move yet, or while nobody at all is in
   const waitCard = () => host && !asked && startWaits() && !S.over;
-  // the players' names, seat by seat (from the host, or a joining phone's own)
-  function setNames(names) {
-    if (names.every((x, p) => (S.players[p]?.name ?? '') === (x ?? ''))) return;
-    S = { ...S, players: S.players.map((x, p) => ({ ...x, name: names[p] ?? x.name })) };
+  // The host supplies the player details seat by seat, including after a reconnect.
+  function setNames(names, appearances) {
+    const players = S.players.map(({ name, iconShape, iconColor, ...player }, p) => ({
+      ...player, name: names[p] ?? name,
+      ...(!player.cpu && playerAppearance(appearances?.[p] ?? { iconShape, iconColor })),
+    }));
+    if (players.every((x, p) => {
+      const current = S.players[p];
+      return x.name === current.name && x.iconShape === current.iconShape && x.iconColor === current.iconColor;
+    })) return;
+    S = { ...S, players };
     game.state = S;
     putSave(game);
     paintAll();
@@ -3083,28 +3142,35 @@ export async function tilesGameScreen(root, id, archived = false) {
     } else if (frozenLive === null) frozenLive = runMs();
   }
   async function startLink() {
+    if (closingLinks.has(kind)) await closingLinks.get(kind);
+    if (!app.isConnected) return;
     linkEvents.forEach(event => document.addEventListener(event, onShown));
     const on = async (event, fn) => { const h = await wire.on(event, fn); if (app.isConnected) handles.push(h); else h.remove(); };
     if (host) {
       setNames(distinctSeatNames(S.players.map(x => x.name)));
       const handoff = takeLobbyLink(id);
+      awaitingGuests = !handoff;
       // (a game from 0.52 remembers its one other phone as `peer`)
       const known = game.link.seats ?? (game.link.peer ? [null, { address: game.link.peer.address, device: game.link.peer.name }] : []);
       const active = known.map(seat => handoff?.active.find(p => p.address === seat?.address));
       party = createHost({ players: S.players.length, me: linkMe, known, active, local: onHost, locked: started, usable: p => !isOut(p),
         reactionsOpen, onReaction: showReaction,
-        extra: () => ({ away, ...(draftIsCurrent(linkDraft) ? { draft: linkDraft } : {}) }),
+        extra: () => ({ away, waiting: awaitingGuests, ...(draftIsCurrent(linkDraft) ? { draft: linkDraft } : {}) }),
         onApp: (p, open) => { away[p] = !open; party.announce(); paintAll(); },
         onDraft: (p, m) => { if (receiveDraft(m, p)) party.draft(m); },
-        game: () => ({ id: game.link.id, title: gameName(game), host: linkMe, started, setup: setupOf(), log: S.log, turnElapsed: turnElapsed() }),
+        game: () => ({ id: game.link.id, title: gameName(game), host: linkMe, started, room: game.link.room,
+          setup: setupOf(), log: S.log, turnElapsed: turnElapsed() }),
+        restore: restoreMoves,
+        onConflict: () => { linkNote = 'net.saveConflictHost'; paintAll(); },
         // a phone's move: its seat's turn (giving up: its own seat, any time), everyone there, the game where the phone
         // thought it was
         take: (seat, n, action) => {
+          if (startWaits()) return false;
           // Concurrent votes may name an earlier log length; the proposal and seat identify them (owner, 2026-11-14).
           if (action.type === 'vote') { const clean = guestAction(action); if (clean && voteFits(S, seat, clean)) act(clean, true); return true; }
           // ending the game for everyone and taking a player out are the host's alone (security review, 2026-11-14)
           if (action.type === 'voteEnd' || action.type === 'end' || action.removed || (S.vote && action.type === 'timeout')) return false;
-          if (S.over || n !== S.log.length || startWaits() || isOut(seat)
+          if (S.over || n !== S.log.length || isOut(seat)
             || (action.type === 'resign' ? action.p !== seat : S.turn !== seat)) return false;
           const clean = guestAction(action);
           if (!clean) return false;
@@ -3113,7 +3179,7 @@ export async function tilesGameScreen(root, id, archived = false) {
         },
         send: (conn, text) => { wire.send(conn, text).catch(() => {}); },
         drop: conn => setTimeout(() => wire.close(conn).catch(() => {}), 500),   // what was said to it goes first
-        onChange: ({ seat, name, left }) => {
+        onChange: ({ seat, name, left, iconShape, iconColor }) => {
           if (left && pickerOpen()) openReactions(false);
           // gone: since when (the host shows it); back: in the app again
           goneSince[seat] = left ? Date.now() : 0;
@@ -3121,15 +3187,27 @@ export async function tilesGameScreen(root, id, archived = false) {
           if (left && seat === S.turn) linkDraft = null;
           game.link.seats = party.known();
           if (!left) {
-            setNames(nameJoinedSeat(S.players.map(x => x.name), seat, name));
-            party.names(S.players.map(x => x.name));
+            if (awaitingGuests && !party.missing().length) {
+              awaitingGuests = false;
+              if (S.vote) seenAt = Date.now();
+            }
+            if (linkNote === 'net.saveConflictHost') linkNote = '';
+            const names = nameJoinedSeat(S.players.map(x => x.name), seat, name);
+            const appearances = S.players.map((x, p) => p === seat ? { ...playerAppearance(x), ...playerAppearance({ iconShape, iconColor }) } : playerAppearance(x));
+            setNames(names, appearances);
+            party.names(names, appearances);
           }
-          putSave(game);
-          paintAll();
-          if (!S.over && !startWaits()) next();
+          if (S.over) finish(null, true);
+          else {
+            putSave(game);
+            if (!startWaits()) next();
+            else paintAll();
+          }
         },
         onAsk: phone => { asked = phone; askSeat = phone?.seat ?? -1; paintAll(); },
       });
+      game.link.seats = party.known();
+      putSave(game);
       if (handoff) {
         handles.push({ remove: handoff.stop });
         roomCode = game.link.room;
@@ -3150,13 +3228,14 @@ export async function tilesGameScreen(root, id, archived = false) {
       }, 5000);
       if (!handoff) hosting();
     } else {
-      party = createGuest({ name: settings.myName ?? '', send: text => { if (game.link.conn) wire.send(game.link.conn, text).catch(() => {}); }, on: {
+      party = createGuest({ name: settings.myName ?? '', ...playerAppearance(settings), saved: () => ({ id: game.link.id, setup: setupOf(), log: S.log,
+        seat: linkMe, key: game.link.key }), send: text => { if (game.link.conn) wire.send(game.link.conn, text).catch(() => {}); }, on: {
         welcome: welcomed,
         act: m => { thinking = false; return act(m.a, true); },
-        names: m => setNames(m.names),
+        names: m => setNames(m.names, m.appearances),
         here: m => {
           if (pickerOpen() && hereList.some((here, p) => here && !m.here[p])) openReactions(false);
-          hereList = m.here; away = m.away ?? [];
+          hereList = m.here; away = m.away ?? []; hostWaiting = m.waiting === true;
           if (!hereList[S.turn]) linkDraft = null;
           if (netOk() && !S.over) next();
           else paintAll();
@@ -3173,6 +3252,8 @@ export async function tilesGameScreen(root, id, archived = false) {
         full: () => { ended = 'full'; closeGuest(); },
         started: () => { ended = 'started'; closeGuest(); },
         version: () => { ended = 'version'; closeGuest(); },
+        differentGame: () => { ended = 'differentGame'; closeGuest(); },
+        saveConflict: () => { ended = 'saveConflict'; closeGuest(); },
       } });
       onShown();
       await on('connected', c => { if (c.role === 'guest' && !linkUp) { game.link.conn = c.id; up(); } });
@@ -3200,29 +3281,58 @@ export async function tilesGameScreen(root, id, archived = false) {
       myWifi = s.on !== false;
       if (kind === 'bt' && party?.missing().length) await askVisible(true);
       if (!app.isConnected || !party) return;
-      const name = started && game.link.room ? 'Lexling ' + game.link.room : kind === 'bt' || kind === 'near' ? 'Lexling' : lanName();
-      const h = await wire.host(name, game.link.room).catch(() => { linkNote = 'net.cannotHost'; });
+      if (kind === 'lan' && !game.link.room) { game.link.room = newCode(); putSave(game); }
+      const name = game.link.room ? 'Lexling ' + game.link.room : 'Lexling';
+      hostingTask = wire.host(name, game.link.room).catch(() => { linkNote = 'net.cannotHost'; });
+      const h = await hostingTask;
+      if (!party || !app.isConnected) return;
       // the internet: the game's code - the same one next time, so the others' phones find it again
-      if (h?.code) { roomCode = h.code; if (game.link.room !== h.code) { game.link.room = h.code; putSave(game); } }
+      if (h?.code && game.link.room !== h.code) { game.link.room = h.code; putSave(game); }
+      roomCode = game.link.room;
       qrPayload = h ? joinPayload({ kind, ...h }) : '';
       qrImage = joinQrSvg(qrPayload);
       paintAll();
     } finally { hostStarting = false; }
+  }
+  // A resuming guest's longer save: accept only that guest's own moves, checked like live ones.
+  function restoreMoves(log, seat) {
+    let restored = S;
+    try {
+      for (const action of log.slice(S.log.length)) {
+        const clean = guestAction(action);
+        if (!clean || clean.type === 'timeout') return false;
+        if (['vote', 'resign'].includes(clean.type) ? clean.p !== seat : restored.turn !== seat) return false;
+        if (clean.type === 'vote' && !voteFits(restored, seat, clean)) return false;
+        restored = apply(restored, clean, isWord);
+      }
+    } catch { return false; }
+    finishScoreFlight();
+    S = game.state = restored;
+    game.statsDone = game.achDone = game.achRareDone = S.moves.length;
+    game.turnMs = 0;
+    turnStartedAt = null;
+    remoteMs = 0;
+    linkDraft = sentDraft = null;
+    resetTurn();
+    seeVote();
+    putSave(game);
+    return true;
   }
   // a joining phone: the whole game from the host - the moves it did not have yet played in, or (another seat, another
   // course of the game) everything rebuilt
   function beginRound(state, title, roundId) {
     endStepWaiting = false;
     finishScoreFlight();
-    const link = { ...game.link, id: roundId }, live = game.live;
+    const link = { ...game.link, id: roundId };
     const fields = { mode: 'tiles', lang, state, link, name: game.name, firstSet: true };
-    game = live ? { ...fields, id: roundId, live: true, title, status: 'playing', timeMs: 0, created: Date.now() } : makeSave(fields);
+    game = makeSave(host ? fields : { ...fields, id: roundId, title });
     counts(game);
     S = state;
     turnStartedAt = null;
-    game.statsDone = game.achDone = 0;
+    game.statsDone = game.achDone = game.achRareDone = 0;
     game.link.id = roundId ?? game.id;
-    history.replaceState(null, '', '#/game/' + game.id);
+    history.replaceState(history.state, '', '#/game/' + game.id);
+    app.dataset.linkedGame = game.id;
     finished = endStep = ratedInStats = thinking = toast = handOver = false;
     turnCuePending = true;
     voteAt = lastVote = sentVote = voteResult = null;
@@ -3250,10 +3360,13 @@ export async function tilesGameScreen(root, id, archived = false) {
   function welcomed(m) {
     hereList = m.here;
     away = m.away ?? [];
+    hostWaiting = m.waiting === true;
     guestLinkChanged();
     game.link.hostSeat = m.host;
     if (m.title) game.title = m.title;
     if (m.id !== game.link.id || m.setup.seed !== S.start.seed) beginRound(startOf(m.setup), m.title, m.id);
+    if (m.seatKey) game.link.key = m.seatKey;
+    if (kind === 'lan' && m.room) game.link.room = m.room;
     const before = S, had = S.log, now = m.log;
     const prefix = had.length <= now.length && had.every((x, i) => JSON.stringify(x) === JSON.stringify(now[i]));
     const rebuilt = m.seat !== linkMe || !prefix;
@@ -3263,14 +3376,15 @@ export async function tilesGameScreen(root, id, archived = false) {
       S = now.reduce((st, x) => apply(st, x, isWord), startOf(m.setup));
       game.state = S;
       game.statsDone = S.moves.length;
-      game.achDone = S.moves.length;   // a rebuilt history counts only from now (owner, 2026-11-14)
+      game.achDone = game.achRareDone = S.moves.length;   // a rebuilt history counts only from now (owner, 2026-11-14)
       game.evals = [];
       redoStack = [];
       remoteMs = 0;
       resetTurn();
     } else {
+      if (Array.isArray(m.setup.hostLocal)) S = game.state = { ...S, hostLocal: m.setup.hostLocal };
+      setNames(m.setup.players.map(x => x.name), m.setup.players);
       for (let i = had.length; i < now.length && !S.over; i++) { thinking = false; act(now[i], true, undefined, true); }
-      setNames(m.setup.players.map(x => x.name));
     }
     if (Number.isFinite(m.turnElapsed) && m.turnElapsed >= 0) turnStartedAt = Date.now() - m.turnElapsed;
     else if (rebuilt) turnStartedAt = null;
@@ -3278,7 +3392,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     sentDraft = null;   // tell the host again if the mover rejoined with tiles on the board
     sentVote = null;   // a reconnect may retry an unconfirmed vote
     if (!localOpen) party.app(false);
-    putSave(game);
+    if (!S.over) putSave(game);
     paintAll();
     if (S.over) finish(null, true);
     else {
@@ -3334,8 +3448,12 @@ export async function tilesGameScreen(root, id, archived = false) {
       const on = await checkConnection();
       if (!app.isConnected || linkUp || S.over || (ended && ended !== 'lost')) return;
       if (!on) return retryLater();
-      await wire.join(game.link.hostAddress);   // "connected" does the rest
-    } catch { retryLater(); }
+      const address = kind === 'lan' && game.link.room ? await findLanHost(wire, game.link.room, discovery.signal) : game.link.hostAddress;
+      if (!app.isConnected || !party || linkUp || (ended && ended !== 'lost')) return;
+      if (!address) return retryLater();
+      const connection = await wire.join(address);   // "connected" does the rest
+      if (!party && connection) await (connection.close?.() ?? wire.close(connection.id));
+    } catch { if (party) retryLater(); }
     finally { joining = false; }
   }
   const retryLater = () => { clearTimeout(retry); retry = setTimeout(connect, 4000); };
@@ -3343,12 +3461,20 @@ export async function tilesGameScreen(root, id, archived = false) {
     clearTimeout(retry);
     clearInterval(beat);
     linkEvents.forEach(event => document.removeEventListener(event, onShown));
+    discovery?.abort();
     if (party && host) party.end(S.over ? 'over' : 'left');
     else if (party && linkUp) party.leave();
     handles.splice(0).forEach(h => h.remove());
-    if (party) setTimeout(() => wire.close().catch(() => {}), 300);   // what was just said goes first
+    if (party) {
+      // Let the last messages go out before shutting down a transport the next screen may reuse.
+      const close = new Promise(resolve => setTimeout(resolve, 300))
+        .then(() => hostingTask).then(() => wire.close()).catch(() => {})
+        .finally(() => { if (closingLinks.get(kind) === close) closingLinks.delete(kind); });
+      closingLinks.set(kind, close);
+    }
     party = null;
     linkUp = false;
+    if (!host) delete game.link.conn;
   }
 
   // ── start ──
@@ -3416,7 +3542,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   // the time a person takes: counted only while it is their turn on screen (the clock, per move or per game)
   const tick = setInterval(() => {
     if (!app.isConnected) return clearInterval(tick);
-    if (S.over || (linked && (!localOpen || (!host && !netOk())))) return;
+    if (S.over || (linked && (!localOpen || !netOk()))) return;
     if (thinking) paintThinkingTime();
     if (S.vote) {
       seeVote();
@@ -3444,6 +3570,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   // just joined (the Join screen): "you are playing as …" for a moment (owner, 2026-09-27)
   joinedAs = !!game.link?.fresh;
   if (joinedAs) { delete game.link.fresh; setTimeout(() => { joinedAs = false; if (app.isConnected) paintOver(); }, 2600); }
+  if (!S.over) countAchievements();
   if (linked && !S.over) startLink();
   if (S.over) finish(null, true);                         // never saved like this; a safeguard
   else if (!S.log.length && !game.toasted && !linked) {
@@ -3477,7 +3604,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     if (closePoints) closePoints();
     if (closeMoveDetail) closeMoveDetail();
     closeOptions?.();
-    if (linked) { stopLink(); if (!host) deleteSave(game.id); if (kind === 'bt' || kind === 'near') remindBt(); }
+    if (linked) { stopLink(); if (kind === 'bt' || kind === 'near') remindBt(); }
     document.removeEventListener('keydown', onKey, true);
     clearInterval(tick);
     clearTimeout(reactionTimer);

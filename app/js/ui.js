@@ -3,12 +3,13 @@ import { BACK_ICON, CLOSE_ICON, MENU_ICON } from './close-icon.js';
 import { achievementDetail } from './achievement-view.js';
 import { settings, saveSettings, gameName, counts, getFinished, getSave, isKept, toggleKept } from './store.js';
 import { t, esc } from './i18n.js';
-import { TIERS } from './achievements.js';
-import { playCue, queueTap, syncSound } from './sound.js';
+import { TIERS, tilesSizesNeeded } from './achievements.js';
+import { playCue, queueTap, soundVolume, syncSound } from './sound.js';
 import { btStillOn, btLetBe, btSettings } from './net.js';
 import { feedback } from './letters.js';
 import { BUTTON_SCALES, TEXT_SCALES } from './fit.js';
 import { botLevelIcon } from './bot-level-icons.js';
+import { humanIcon, PLAYER_COLOURS } from './player-icons.js';
 
 // Owner-picked icons from notes/icon-places/index.html; geometry stays with its proposal.
 export const UI_ICONS = {
@@ -40,8 +41,7 @@ export const UI_ICONS = {
 const playerSvg = paths => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 export function playerIcon(S, p) {
   if (S.players[p].cpu) return botLevelIcon(S.players[p].cpu);
-  // Owner 2026-12-01: every phone uses the same star colour for a seat.
-  return `<span class="player-star pc${p}" aria-hidden="true"></span>`;
+  return humanIcon(S.players[p], p);
 }
 export const TILE_SETUP_ICONS = {
   dice: playerSvg('<rect x="3" y="3" width="18" height="18" rx="3"></rect><path d="M7 7h.01M17 7h.01M12 12h.01M7 17h.01M17 17h.01"></path>'),
@@ -53,23 +53,26 @@ const achievementQueue = [];
 let achievementNotice = null;
 function inLinkedGame() {
   const match = window.location?.hash.match(/^#\/game\/([^/]+)$/);
-  const game = match && getSave(match[1]);
-  return !!game?.link;
+  if (!match) return false;
+  const id = match[1];
+  // The live screen can still offer a rematch after the finished game has been removed from saves.
+  return !!getSave(id)?.link || document.querySelector('#root > [data-linked-game]')?.dataset.linkedGame === id;
 }
-function updateAchievementAction() {
-  const see = achievementNotice?.querySelector?.('[data-see]');
-  if (see) see.hidden = inLinkedGame();
-}
-window.addEventListener('hashchange', updateAchievementAction);
 function showAchievement() {
   if (achievementNotice || !achievementQueue.length) return;
-  const { key, linked } = achievementQueue.shift();
-  const [id, tier] = key.split('#');
+  const [id, tier] = achievementQueue.shift().split('#');
   const name = t('ach.' + id) + (tier === undefined ? '' : ' · ' + t('tier.' + TIERS[+tier]));
+  const description = t('ach.' + id + '.d', { n: tilesSizesNeeded });
   const notice = achievementNotice = document.createElement('div');
   notice.className = 'achievement-notice';
   notice.setAttribute('role', 'status');
-  notice.innerHTML = `<span class="ach-notice-icon"><img src="img/achievement.webp" alt=""></span><span><strong>${t('ach.unlocked')}</strong><b>${tier === undefined ? t('ach.earned') : t('tier.' + TIERS[+tier])}</b><span>${esc(name)}</span></span><span class="ach-notice-actions">${linked ? '' : `<button data-see>${t('ach.see')}</button>`}<button data-close>${t('ach.nice')}</button></span>`;
+  notice.innerHTML = `<div class="ach-notice-row">
+    <span class="ach-notice-icon"><img src="img/achievement.webp" alt=""></span>
+    <div class="ach-notice-text"><strong>${t('ach.unlocked')}</strong><b>${esc(name)}</b><span>${esc(description)}</span></div>
+  </div><div class="ach-notice-actions">
+    <button type="button" data-see>${t('ach.see')}</button>
+    <button type="button" data-dismiss>${t('tiles.close')}${CLOSE_ICON}</button>
+  </div>`;
   let closed = false;
   const close = () => {
     if (closed) return;
@@ -80,21 +83,24 @@ function showAchievement() {
       showAchievement();
     });
   };
-  notice.querySelector?.('[data-close]')?.addEventListener('click', close);
+  // The dismiss button and the notice body both close the notice.
+  notice.addEventListener?.('click', e => { if (!e.target.closest?.('[data-see]')) close(); });
   notice.querySelector?.('[data-see]')?.addEventListener('click', () => {
-    if (closed || inLinkedGame()) return;
+    if (closed) return;
     close();
+    if (confirmLeaveLinkedGame(() => {
+      location.hash = '#/achievements';
+      achievementDetail(id);
+    })) return;
     achievementDetail(id);
   });
-  updateAchievementAction();
   document.body.append(notice);
   animateNotice(notice, true);
   playCue('achievement');
   setTimeout(close, 3000);
 }
 document.addEventListener('lexling:achievement', e => {
-  const { keys, linked } = e.detail;
-  achievementQueue.push(...keys.map(key => ({ key, linked })));
+  achievementQueue.push(...e.detail.keys);
   showAchievement();
 });
 
@@ -154,7 +160,8 @@ document.addEventListener('pointerdown', e => { if (e.target.closest?.('.mw')) e
 // is open (a game would otherwise type into itself, and Esc would leave the screen).
 const GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
 export const gearButton = (cls = '') => `<button class="btn btn-ghost gs-open${cls ? ' ' + cls : ''}" type="button" aria-label="${t('set.title')}" title="${t('set.title')}">${GEAR}</button>`;
-export const saveExitButton = mode => `<a class="btn btn-ghost save-exit" href="#/games/${mode}">${UI_ICONS.saveExit}<span>${t('game.saveExit')}</span></a>`;
+export const gameExitLabel = linked => t(linked ? 'game.exit' : 'game.saveExit');
+export const saveExitButton = (mode, linked) => `<a class="btn btn-ghost save-exit" href="#/games/${mode}">${UI_ICONS.saveExit}<span>${gameExitLabel(linked)}</span></a>`;
 export const optionsFooter = () => `<footer class="op-foot">
   <button class="btn btn-outline op-how" type="button" data-guide>${UI_ICONS.howTo}<span>${t('howto.title')}</span></button>
   <button class="btn btn-outline btn-danger op-quit" type="button" data-confirm-label>${UI_ICONS.giveUp}<span class="give-up-label"><span class="give-up-idle">${t('game.giveUp')}</span><span class="give-up-sure">${t('sure')}</span></span></button>
@@ -192,9 +199,9 @@ export function wireGear(root, mode, { extra = [], onChange, onGiveUp } = {}) {
   });
 }
 // Esc and the backdrop can dismiss the dialog even when its actions replace the close button.
-export function openDialog(title, body, { icon = '', showClose = true, onClose } = {}) {
+export function openDialog(title, body, { icon = '', showClose = true, onClose, className = '' } = {}) {
   const dlg = document.createElement('dialog');
-  dlg.className = 'card game-settings';
+  dlg.className = className ? 'card game-settings ' + className : 'card game-settings';
   dlg.innerHTML = `<div class="gs-head"><span class="eyebrow">${icon}${title}</span>${showClose
     ? `<button class="close-button gs-close" type="button" aria-label="${t('tiles.close')}">${CLOSE_ICON}</button>` : ''}</div>${body}`;
   const keys = e => {
@@ -212,13 +219,38 @@ export function openDialog(title, body, { icon = '', showClose = true, onClose }
   dlg.showModal();
   return { dlg, close };
 }
+// Return true when the linked-game dialog has taken over the requested navigation.
+export function confirmLeaveLinkedGame(leave) {
+  if (!inLinkedGame()) return false;
+  if (document.querySelector('.leave-linked-game[open]')) return true;
+  const from = location.hash;
+  const routeChanged = () => { if (location.hash !== from) close(); };
+  const title = t('game.exit');
+  const { dlg, close } = openDialog(title,
+    `<p class="help" id="leave-game-message">${t('net.confirmLeave')}</p>
+    <div class="gs-acts"><button class="btn btn-ghost" type="button" data-stay>${t('net.stay')}</button>
+      <button class="btn btn-ghost" type="button" data-leave>${t('net.leave')}</button></div>`,
+    { className: 'leave-linked-game', showClose: false, onClose: () => window.removeEventListener('hashchange', routeChanged) });
+  // Owner, 2026-12-07: no focus ring on Zostań when the warning opens; focus the window itself.
+  dlg.tabIndex = -1;
+  dlg.focus?.();
+  dlg.setAttribute('aria-label', title);
+  dlg.setAttribute('aria-describedby', 'leave-game-message');
+  dlg.querySelector('[data-stay]').addEventListener('click', close);
+  dlg.querySelector('[data-leave]').addEventListener('click', () => {
+    close();
+    if (location.hash === from) leave();
+  });
+  dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
+  window.addEventListener('hashchange', routeChanged);
+  return true;
+}
 export function openDeleteDialog(title, description, icon) {
   const { dlg, close } = openDialog(title, `<p class="help" id="delete-description">${description}</p>
     <p class="help delete-status" role="status"></p>
     <div class="gs-acts"><button class="btn btn-ghost" type="button" data-cancel autofocus>${t('tiles.cancel')}</button>
       <button class="btn btn-ghost btn-danger" type="button" data-confirm>${t('games.delete')}</button></div>`,
-  { icon, showClose: false });
-  dlg.classList.add('delete-dialog');
+  { icon, showClose: false, className: 'delete-dialog' });
   dlg.setAttribute('aria-label', title);
   dlg.setAttribute('aria-describedby', 'delete-description');
   dlg.querySelector('[data-cancel]').addEventListener('click', close);
@@ -255,6 +287,62 @@ export function applyTextSize() {
 // One Letters display preference for Settings, the gear and the guide example (owner, 2026-11-26).
 export function applyLettersContrast() {
   document.documentElement.dataset.lettersContrast = String(settings.lettersContrast === true);
+}
+
+const soundLevels = [
+  ['volume', 'sound-volume'],
+  ['volumeMoves', 'sound-volume-moves', 'move'],
+  ['volumePoints', 'sound-volume-points', 'scoreCount'],
+  ['volumeButtons', 'sound-volume-buttons', 'tap'],
+  ['volumeResults', 'sound-volume-results', 'accepted'],
+  ['volumeAchievements', 'sound-volume-achievements', 'achievement'],
+];
+
+export function soundSettingRows(rowClass = 'row', idPrefix = '') {
+  const toggle = key => `<div class="${rowClass}"><div class="row-text"><strong>${t('set.' + key)}</strong><span>${t('set.' + key + 'Desc')}</span></div><button type="button" class="toggle${settings[key] ? ' on' : ''}" data-toggle="${key}" role="switch" aria-checked="${!!settings[key]}" aria-label="${t('set.' + key)}"></button></div>`;
+  const [master, ...kinds] = soundLevels.map(([key, id]) => `<div class="${rowClass} sound-level">
+    <label for="${idPrefix + id}"><strong>${t('set.' + key)}</strong></label>
+    <input id="${idPrefix + id}" data-sound-volume="${key}" type="range" min="0" max="100" step="5" value="${soundVolume(key)}"${settings.sound ? '' : ' disabled'}>
+    <span class="sound-percent" aria-hidden="true"></span>
+  </div>`);
+  return toggle('sound') + master + `<details class="sound-kinds">
+    <summary class="${rowClass}"><strong>${t('set.otherSounds')}</strong></summary>
+    ${kinds.join('')}
+  </details>` + toggle('vibration');
+}
+
+export function wireSoundSettingRows(root) {
+  const sliders = root.querySelectorAll('[data-sound-volume]');
+  sliders.forEach(input => {
+    const key = input.dataset.soundVolume;
+    const sample = soundLevels.find(([level]) => level === key)[2];
+    const readout = input.nextElementSibling;
+    const updateReadout = () => {
+      const percent = `${input.value}%`;
+      input.style.setProperty('--volume-fill', percent);
+      input.setAttribute('aria-valuetext', percent);
+      readout.textContent = percent;
+    };
+    updateReadout();
+    input.addEventListener('input', () => {
+      updateReadout();
+      settings[key] = +input.value;
+      saveSettings();
+      syncSound();
+    });
+    if (sample) input.addEventListener('change', () => playCue(sample));
+  });
+  root.querySelectorAll('[data-toggle="sound"], [data-toggle="vibration"]').forEach(button => button.addEventListener('click', () => {
+    const key = button.dataset.toggle;
+    settings[key] = !settings[key];
+    saveSettings();
+    button.classList.toggle('on', settings[key]);
+    button.setAttribute('aria-checked', settings[key]);
+    if (key === 'sound') {
+      sliders.forEach(input => { input.disabled = !settings.sound; });
+      syncSound();
+    }
+  }));
 }
 
 // Settings as rows: [key, label, help] a switch; [key, label, help, choices] a choice - each [value, label, name], the
@@ -351,7 +439,7 @@ export const modeTag = mode => `<span class="mode-tag">${GLYPH[mode]}${t('mode.'
 // Owner 2026-12-02: board-square pattern with one ringed mark on the left (1C).
 const RESULT_MARK = { won: 'm3.5 8 3 3 6-6.5', lost: 'm4.5 4.5 7 7m0-7-7 7', draw: 'M4.5 6h7m-7 4h7' };
 const TILES_RESULT_ICON = { won: 'crown', lost: 'sunset' };
-export function resultBanner(tone, what, count, unit, { winner, note, tiles = false } = {}) {
+export function resultBanner(tone, what, count, unit, { winner, winnerIcon, note, tiles = false } = {}) {
   const named = winner != null;
   const icon = tiles && TILES_RESULT_ICON[tone];
   return `<div class="outcome ${tone}${named ? ` named pc${winner}` : ''}${tiles ? ' tl-outcome' : ''}" role="status">
@@ -371,8 +459,7 @@ export function resultBanner(tone, what, count, unit, { winner, note, tiles = fa
         <path d="M83 21q1 5 6 6-5 1-6 6-1-5-6-6 5-1 6-6Z" fill="currentColor"/>
         <circle cx="21" cy="67" r="2.5" fill="currentColor" opacity=".7"/>
         ${named ? '' : `<path d="${RESULT_MARK[tone]}" transform="translate(31 28) scale(3)" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>`}
-      </svg>
-      ${named ? `<span class="player-star pc${winner}"></span>` : ''}`}
+      </svg>${winnerIcon ?? ''}`}
     </span>
     <span class="outcome-label"><span class="what">${what}</span>${note ? `<small>${note}</small>` : ''}</span>
     ${count == null ? '' : `<span class="count">${count}<small>${unit}</small></span>`}
@@ -387,9 +474,7 @@ export const squares = (marks, size, letters = []) => `<span class="mt-row" aria
   `<i class="mt ${mark}"${size ? ` style="--s:${size}px"` : ''}>${letters[i] ?? ''}</i>`).join('')}</span>`;
 
 // The four newer accents have a lighter variant for dark surfaces and a subtler tint for accent text.
-export const ACCENTS = { orange: '#DB5126', red: '#E03131', amber: '#E8A317', green: '#2BA84A',
-  teal: '#12A5A5', blue: '#3B7DD8', violet: '#7C5CD6', pink: '#D6459B',
-  slate: '#49566A', copper: '#943E29', olive: '#4C641F', plum: '#743664' };
+export const ACCENTS = PLAYER_COLOURS;
 export const DARK_ACCENTS = { slate: '#B6C3D4', copper: '#FFAE92', olive: '#C6D987', plum: '#F0AED9' };
 
 export function applyAccent() {
@@ -493,8 +578,7 @@ export function openRules(mode, topicsHtml = null) {
     `<div class="chapter-title"><span class="chapter-count"></span><h2 id="rules-chapter"></h2></div><div class="chapter-body"></div>
     <nav class="rules-nav"><button type="button" data-step="-1" aria-label="${t('howto.prev')}">←</button>
       <div class="chapter-dots" aria-hidden="true">${chapters.map(() => '<i></i>').join('')}</div>
-      <button type="button" data-step="1" aria-label="${t('howto.next')}">→</button></nav>`);
-  dlg.classList.add('rules-window', 'rules-a');
+      <button type="button" data-step="1" aria-label="${t('howto.next')}">→</button></nav>`, { className: 'rules-window rules-a' });
   dlg.setAttribute('aria-label', `${t('mode.' + mode)} · ${t('howto.title')}`);
   // Keep the same indicator across pages so it can slide between dots (owner, 2026-11-26).
   const dots = dlg.querySelector('.chapter-dots');
@@ -505,7 +589,7 @@ export function openRules(mode, topicsHtml = null) {
     dlg.querySelector('h2').textContent = chapters[at].title;
     const body = dlg.querySelector('.chapter-body');
     body.innerHTML = chapters[at].body;
-    body.scrollTop = 0;
+    if (body.scrollTop) body.scrollTop = 0;
     dots.style.setProperty('--chapter', at);
     prev.disabled = at === 0;
     next.disabled = at === chapters.length - 1;

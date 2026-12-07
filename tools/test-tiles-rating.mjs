@@ -63,7 +63,7 @@ const history = part('const historyAction =', '// Replay stays') + part('  funct
 const ui = { t, esc, plural, settings: { tilesRate: true }, histOf: null, iconOf: () => '', ICON: {},
   nameOf: (_, p) => ['You', 'Computer'][p], meaningWord: w => esc(w), wordLink: w => esc(w), lex: null,
   S: { rules: {}, moves: [{ kind: 'play', score: 38, words: [{ w: 'cat', score: 38 }], p: 0 }] }, game: { evals: [both] } };
-runInNewContext(ratings + gates + cards + history + '\nthis.card = () => moveCard(0, "me"); this.hist = histHtml; this.rate = rateOf; this.pct = pctOf; this.credit = creditOf;', ui);
+runInNewContext(ratings + gates + cards + history + '\nthis.card = () => moveCard(0, "me"); this.hist = filter => histHtml(filter).html; this.rate = rateOf; this.pct = pctOf; this.credit = creditOf;', ui);
 check('rating thresholds stay at 100, 85, 65 and 40 percent', [100, 85, 84, 65, 64, 40, 39].map(n => ui.rate(n, 100)),
   ['best', 'great', 'good', 'good', 'fair', 'fair', 'weak']);
 check('a play between the best familiar and overall best gets partial credit', ui.credit(39, both), 39);

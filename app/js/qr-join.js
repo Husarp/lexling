@@ -1,3 +1,4 @@
+import { replaceRoute } from './navigation.js';
 import { t } from './i18n.js';
 import { netKinds } from './net.js';
 import { cleanCode, isCode } from './net-web.js';
@@ -136,7 +137,7 @@ export function scanJoinQr(kind = 'web') {
     if (!netKinds().includes(transport)) return say('net.qr.unavailable');
     dismiss();
     const current = window.location.hash;
-    if (current === '#/join' || current.startsWith(ROUTE)) window.location.replace(route);
+    if (current === '#/join' || current.startsWith(ROUTE)) replaceRoute(route);
     else window.location.hash = route;
   }
   function join(payload) {

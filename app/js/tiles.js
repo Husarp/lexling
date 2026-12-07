@@ -4,6 +4,7 @@
 // of the game. Finding moves (the computer, hints, the look-back) is tiles-moves.js; the word list lives in a
 // word graph (dawg.js). "Scrabble" is a trademark - the game never uses the name.
 import { fromBytes, has } from './dawg.js';
+import { playerAppearance } from './player-icons.js';
 
 export const RACK = 7, BINGO = 50, BLANK = '?';
 
@@ -236,7 +237,7 @@ const shuffle = (list, seed) => {
 const draw = (bag, rack) => { const b = [...bag], r = [...rack]; while (r.length < RACK && b.length) r.push(b.pop()); return { bag: b, rack: r }; };
 
 // `first`: who starts - drawn from the seed when not given (the real game draws tiles for it).
-export function newGame({ lang, board = 'classic', players, first, seed = Math.floor(Math.random() * 2 ** 32), words = 0, rules = {} }) {
+export function newGame({ lang, board = 'classic', players, first, seed = Math.floor(Math.random() * 2 ** 32), words = 0, rules = {}, hostLocal }) {
   const max = boardPlayerLimit(board);
   if (players.length < PLAYERS_MIN || players.length > max) throw new Error(`${players.length} players: 2 to ${max} play on ${board}`);
   rules = { ...rules, wordsVote: rules.wordsVote === true && rules.check !== 'challenge' && players.filter(p => !p.cpu).length > 1 };
@@ -250,7 +251,8 @@ export function newGame({ lang, board = 'classic', players, first, seed = Math.f
   if (first === undefined) first = Math.floor(x * players.length);
   const n = sizeOf(board), none = () => players.map(() => 0);
   return { lang, board, words, rules: { ...STANDARD, ...rules }, start: { seed, first },
-    players: players.map(x => ({ name: x.name ?? '', cpu: x.cpu ?? null })),
+    ...(Array.isArray(hostLocal) ? { hostLocal } : {}),
+    players: players.map(x => ({ name: x.name ?? '', cpu: x.cpu ?? null, ...(!x.cpu && playerAppearance(x)) })),
     cells: Array(n * n).fill(null), bag, racks, scores: none(), hints: none(), clock: none(), turn: first, zeros: 0,
     moves: [], log: [], pending: null, over: null, seed: s, out: players.map(() => false) };
 }
@@ -597,7 +599,7 @@ function rejectedInHistory(state, before, action, at) {
 // The game rebuilt from its start, one action at a time, for Undo and the end review.
 export function replay(state, isWord, recordedWords = false) {
   let s = newGame({ lang: state.lang, board: state.board, players: state.players, first: state.start.first,
-    seed: state.start.seed, words: state.words, rules: state.rules });
+    seed: state.start.seed, words: state.words, rules: state.rules, hostLocal: state.hostLocal });
   const out = [s];
   state.log.forEach((action, at) => {
     const bad = recordedWords ? rejectedInHistory(state, s, action, at) : null;

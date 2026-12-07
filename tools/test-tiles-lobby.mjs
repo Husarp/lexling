@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { setImmediate } from 'node:timers/promises';
+import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import { JSDOM } from 'jsdom';
 
 const { window } = new JSDOM('<div id="root"></div>', { url: 'https://lexling.test/', pretendToBeVisual: true });
@@ -28,11 +28,11 @@ check(seatOrder(names, true, () => 0), ['Ola', 'Ada', 'Jan', 'Host'], 'random mo
 check(seatOrder(names, false, () => 0), names, 'list mode keeps the seat order');
 check(names[0], 'Host', 'shuffling keeps the room roster intact');
 
-const events = new Map(), clients = new Map(), messages = [];
+const events = new Map(), clients = new Map(), messages = [], hostedRooms = [];
 let advertised = 0, closed = 0;
 const mock = {
   state: async () => ({ supported: true, on: true }),
-  host: async () => { advertised++; return { code: 'KQ7M2P' }; },
+  host: async ({ room }) => { advertised++; hostedRooms.push(room); return { code: 'KQ7M2P' }; },
   close: async ({ id }) => { if (!id) closed++; },
   addListener: (event, fn) => { events.set(event, fn); return { remove() { events.delete(event); } }; },
   send: async ({ id, text }) => {
@@ -67,9 +67,9 @@ check($('[data-role=host]').getAttribute('href'), '#/host/bt', 'the fallback upd
 window.__netMock = { web: mock };
 const send = (id, message) => events.get('message')({ id, text: JSON.stringify(message) });
 const connect = (id, address = id) => events.get('connected')({ id, address, name: 'Phone', role: 'host' });
-const addGuest = (id, name, address = id) => {
+const addGuest = (id, name, address = id, saved, appearance) => {
   const guest = {};
-  const party = createGuest({ name, send: text => events.get('message')({ id, text }),
+  const party = createGuest({ name, ...appearance, saved: () => saved, send: text => events.get('message')({ id, text }),
     on: { lobby: room => { guest.room = room; }, welcome: game => { guest.game = game; } } });
   clients.set(id, party);
   connect(id, address);
@@ -77,7 +77,7 @@ const addGuest = (id, name, address = id) => {
   return guest;
 };
 
-Object.assign(settings, { lang: 'en', myName: 'Host', newGame: { lang: 'en' } });
+Object.assign(settings, { lang: 'en', myName: 'Host', newGame: { lang: 'en' }, iconShape: 'flower', iconColor: 'plum' });
 setLang('en');
 const closeSetup = tilesNewScreen(root, null, () => {});
 $('[data-room-kind=web]').click();
@@ -108,9 +108,12 @@ document.querySelector('.qr-fullscreen .gs-close').click();
 connect('older');
 send('older', { t: 'hello', v: PROTOCOL, big: true });
 check(messages.at(-1), { id: 'older', t: 'version' }, 'the update refusal is kept for older guests');
-const ola = addGuest('one', 'Ola');
+const ola = addGuest('one', 'Ola', undefined, undefined, { iconShape: 'mug', iconColor: 'red' });
 check([ola.room.players.length, ola.room.you, ola.game], [2, 1, undefined], 'a join before Start receives only setup');
-check([...root.querySelectorAll('.tl-prow .player-star')].map(e => e.classList[1]), ['pc0', 'pc1'], 'host and guest icons use the lobby seat colours');
+const appearance = ({ iconShape, iconColor }) => [iconShape, iconColor];
+check([...root.querySelectorAll('.tl-prow .player-icon')].map(e => [e.dataset.playerShape, e.dataset.playerColor]),
+  [['flower', 'plum'], ['mug', 'red']], 'lobby host draws the chosen player icons');
+check(ola.room.players.map(appearance), [['flower', 'plum'], ['mug', 'red']], 'lobby snapshots include both appearances');
 check($('.tl-joined-note').textContent, t('net.playerJoined', { name: 'Ola' }), 'host sees the new player');
 check($('.tl-setup-footer [type=submit]').disabled, false, 'two players can start');
 check([$('#tl-start-note').hidden, start.hasAttribute('aria-describedby')], [true, false], 'the reason disappears when Start is enabled');
@@ -121,7 +124,8 @@ $('[data-rm="1"]').click();
 events.get('disconnected')({ id: 'spare' });
 document.querySelector('[data-confirm-remove]').click();
 check([ola.room.players.length, spare.room.players.length], [2, 3], 'confirmation respects the minimum if a guest leaves meanwhile');
-const ada = addGuest('two', 'Ada');
+const ada = addGuest('two', 'Ada', undefined, undefined, { iconShape: 'constructor', iconColor: 'nowhere' });
+check(appearance(ada.room.players[ada.room.you]), [undefined, undefined], 'unknown icon choices are ignored');
 addGuest('three', 'Jan');
 check(document.querySelector('.tl-big-dialog .gs-head .tl-mini') !== null, true, 'fourth player offers Big with a board beside the title');
 document.querySelector('.tl-big-dialog .gs-close').click();
@@ -194,6 +198,9 @@ try {
 await setImmediate();
 check([advertised, closed], [1, 0], 'Start keeps the hosting transport open');
 check([ola.game.seat, ada.game.seat, ola.game.here], [2, 1, [true, true, true, true, true, true]], 'welcome uses the final roster and treats a bot as present');
+check([save.state.players, ola.game.setup.players, ada.game.setup.players].map(list => list.slice(0, 3).map(appearance)),
+  Array.from({ length: 3 }, () => [['flower', 'plum'], [undefined, undefined], ['mug', 'red']]),
+  'the saved game and both welcomes preserve the icons after reordering');
 check(messages.find(m => m.id === 'new-in-transition' && m.t === 'started')?.t, 'started', 'new joins are rejected during the handoff');
 $('[data-act=pass]').click();
 $('[data-act=passYes]').click();
@@ -218,6 +225,22 @@ const returning = addGuest('returned', 'New name', 'one');
 check([returning.game.seat, returning.game.setup.players[2].name], [2, 'Ola'], 'the original phone returns to its seat and keeps its name');
 check($('.tl-wait'), null, 'a started room has no setup wait card');
 closeGame();
+
+const reopening = await tilesGameScreen(root, save.id);
+await delay(350);
+check([advertised, closed, hostedRooms.at(-1), $('.tl-wait .tl-code').textContent], [2, 1, 'KQ7M2P', 'KQ7M2P'],
+  'reopening the host save advertises the same room and waits for players');
+const forged = { id: returning.game.id, seat: returning.game.seat, key: returning.game.seatKey,
+  setup: returning.game.setup, log: [...returning.game.log, { type: 'pass', ms: 14 }] };
+const refused = addGuest('forged', 'Forger', 'forged-address', forged);
+check(messages.filter(m => m.id === 'forged').at(-1)?.t, 'saveConflict', 'a longer guest history with another seat\'s move is refused');
+const guestCopy = { ...forged, log: [...returning.game.log, { type: 'resign', p: returning.game.seat, ms: 14 }] };
+const resumed = addGuest('resumed', 'Renamed phone', 'new-address', guestCopy);
+check([resumed.game.id, resumed.game.seat, resumed.game.log], [guestCopy.id, guestCopy.seat, guestCopy.log],
+  'the reopened host accepts the longer compatible guest history from the same seat');
+const savedHost = JSON.parse(localStorage.getItem('wg.saves')).find(g => g.id === save.id);
+check(savedHost.state.log, guestCopy.log, 'the restored host history survives a reload');
+reopening();
 
 const address = '192.168.4.17:47123';
 let advertisedCode;

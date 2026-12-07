@@ -99,7 +99,7 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
       settings: { tilesBonusMarks: 'letters' },
       S: { ...start, ...T.replayBoard(start, moves, 1), moves },
       placedOf: () => placed,
-      openDialog: (title, body) => { dlg.innerHTML = body; return { dlg }; },
+      openDialog: (title, body, { className }) => { dlg.className = className; dlg.innerHTML = body; return { dlg }; },
     };
     runInNewContext(section('export const LABEL', 'export { playerIcon').replace('export ', '') +
       section('function pointsHtml', 'const ICON =') +
@@ -125,8 +125,8 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
     check('points popup: word calculation, bonus and total',
       ['row .tl-calc-result', 'bingo', 'total'].map(row => Array.from(dlg.querySelector(`.tl-calc-${row}`).children, el => el.textContent)),
       [['19 × 6', '114 pkt'], ['Premia za siedem płytek', '+50 pkt'], ['Suma', '164 pkt']]);
-    check('points popup: full Polish bonus names', dlg.querySelector('.tl-calc-legend').textContent,
-      '3× słowo · 3× litera · 2× litera · 2× słowo');
+    check('points popup: no bonus legend, each mark names its bonus', [dlg.querySelector('.tl-calc-legend'),
+      Array.from(dlg.querySelectorAll('.tl-calc-bonus'), el => el.title).join(' · ')], [null, '3× słowo · 3× litera · 2× litera · 2× słowo']);
     const draft = dlg.innerHTML;
     context.S.cells = T.replayBoard(start, moves, moves.length).cells;
     for (const [i, trigger] of [[1, 'points']]) {
@@ -261,7 +261,7 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
     rankOf: w => ({ common: 0, half: 50, blue: 80, gold: 95, purple: 99 })[w] ?? Infinity,
     S: { rules: {}, moves: [{ kind: 'play', p: 0, score: 10, words: [{ w: 'gold', score: 10 }] }] },
     game: { evals: [{ best: 20, word: 'better' }] } };
-  runInNewContext(ratings + gates + meaningWord + cards + history + '\nthis.card = () => moveCard(0, "me"); this.hist = histHtml; this.chip = rarityChip;', context);
+  runInNewContext(ratings + gates + meaningWord + cards + history + '\nthis.card = () => moveCard(0, "me"); this.hist = filter => histHtml(filter).html; this.chip = rarityChip;', context);
   check('move words open local meanings', context.card().includes('data-definition="gold"'), true);
   check('the played move score opens the points popup', (context.card().match(/data-points="0"/g) || []).length, 1);
   check('History words open local meanings', context.hist().includes('data-definition="gold"'), true);
@@ -1251,7 +1251,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     disconnected.msg = null;
     check(`${lang}: rejected approval card says not approved`, disconnected.card().includes(t('tiles.hist.notApproved')), true);
     check(`${lang}: rejected approval card does not say vetoed`, disconnected.card().includes(t('tiles.hist.vetoed')), false);
-    check(`${lang}: rejected approval history says not approved`, disconnected.histHtml().includes(t('tiles.hist.notApproved')), true);
+    check(`${lang}: rejected approval history says not approved`, disconnected.histHtml().html.includes(t('tiles.hist.notApproved')), true);
   }
   setLang('en');
   const sound = screen(3, { veto: false });
@@ -1385,7 +1385,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     c.game.turnMs = 999;   // vote ms must never be overwritten by the mover's old accumulator
     c.voteClick({ target: { closest: () => ({ disabled: false, dataset: { voter: '1', veto: 'true' } }) } });
     check(`${lang} screen: veto keeps time, rack and hints, then hands back to the mover`, [c.S.moves.at(-1).kind, c.S.used, c.S.log.at(-1).ms, c.S.turn, c.handOver, c.shown, plain(c.turnHints), c.recorded, c.drawn.length], ['vetoed', 120, 5000, 0, true, -1, ['remember hint'], 0, 0]);
-    check(`${lang} screen: veto has an error message, a quiet history row and no points`, [c.msg.err, c.msg.html.includes('CAT'), c.msg.html.includes('P1'), c.histHtml().replace(/<[^>]*>/g, '').includes(`cat · ${t('tiles.hist.vetoed')}`), c.card().includes(t('tiles.hist.vetoed')), c.card().includes('<span class="pt">–</span>'), c.latest(() => true)], [true, true, true, true, true, true, 0]);
+    check(`${lang} screen: veto has an error message, a quiet history row and no points`, [c.msg.err, c.msg.html.includes('CAT'), c.msg.html.includes('P1'), c.histHtml().html.replace(/<[^>]*>/g, '').includes(`cat · ${t('tiles.hist.vetoed')}`), c.card().includes(t('tiles.hist.vetoed')), c.card().includes('<span class="pt">–</span>'), c.latest(() => true)], [true, true, true, true, true, true, 0]);
     c.clearNotice();
     check(`${lang} screen: veto notice clears itself`, c.msg, null);
     c.handOver = false; c.shown = 0; c.game.turnMs = 200;

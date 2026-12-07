@@ -53,7 +53,7 @@ function run(breakdown, lanes, timing = SCORE_TIMING) {
   let gained, finished = false, enabled = true;
   const cues = [];
   const cancel = animateScoreFlight($('#motion'), $('#board'), $('#grid'), 15, breakdown, false, () => $('#score'),
-    value => { gained = value; }, () => { finished = true; cancel(); }, () => enabled, { timing, cue: name => cues.push(name) });
+    value => { gained = value; }, () => { finished = true; cancel(); }, () => enabled, { timing, schedule: list => { cues.push(...list); return () => { cues.stopped = true; }; } });
   function step(ms) {
     const [[id, fn]] = frames;
     frames.delete(id);
@@ -80,14 +80,12 @@ const premiumStart = crazy.arrival(0, 0) - T.premium.span;
 check(crazy.build(premiumStart + T.premium.reveal / 2), 0);
 check(words(), [0]);
 check(spark(), ['+3']);
-check(crazy.cues, []);
 crazy.build(premiumStart + (T.premium.reveal + T.premium.release) / 2);
 check(spark(), ['3×2']);
 crazy.build(premiumStart + T.premium.release + (T.premium.span - T.premium.release) / 4);
 check(spark().includes('+6'), true);
 crazy.build(crazy.bonusStart - T.bonusWait / 2);
 check(words(), [22]);
-check(crazy.cues, ['scorePoint']);
 check(factor().style.opacity, '0');
 crazy.build(crazy.bonusStart + T.factorAppear);
 check(factor().textContent, '×2');
@@ -98,11 +96,9 @@ crazy.beforeFly();
 check(factor().style.opacity, '0');
 check($('.tl-score-value').textContent, '+44');
 crazy.flying();
-check(crazy.cues, ['scorePoint', 'scorePoint', 'scoreFly']);
 const middle = crazy.tally();
 check(middle > 0 && middle < 44, true);
 crazy.tally();
-check(crazy.cues, ['scorePoint', 'scorePoint', 'scoreFly', 'scoreCount']);
 crazy.end();
 check([crazy.finished, frames.size, $('.tl-score-flight')], [true, 0, null]);
 
@@ -242,5 +238,39 @@ const instant = run(seven, ['bingo'], { ...T, bingoBonus: 0, bingoAppear: 0, bin
 instant.finish(instant.bingoCount + 1);
 check([words(), $('.tl-score-bingo').hidden], [[seven.score], true]);
 instant.cancel();
+// Owner 2026-12-06: the sounds are planned on the animation's clock, each as its points show up.
+{
+  const breakdown = pointsBreakdown(state, placed('crazy', 7, 3));
+  const flight = run(breakdown, ['across']);
+  const sounds = flight.cues.map(cue => cue.event);
+  check([sounds[0], sounds.at(-2), sounds.at(-1)], ['scorePoint', 'scoreFly', 'scoreCount']);
+  check(flight.cues.every((cue, i) => !i || cue.at - flight.cues[i - 1].at >= 70), true);
+  const letter = breakdown.words[0].letters[0], timing = letter.multiplier > 1 ? T.premium : T.letter;
+  const hit = flight.arrival(0, 0) - (timing.span - timing.release) * .15;
+  check(flight.cues[0].at, hit / T.buildSpeed);
+  check([flight.build(hit - 1), words()[0] > 0], [0, false]);
+  flight.build(hit + 1);
+  check(words()[0], letter.value * letter.multiplier);
+  // The multiplied number counts up with ticks, the last one as it reaches the word's score.
+  const counting = flight.cues.filter(cue => cue.at > flight.bonusStart / T.buildSpeed && cue.event === 'scorePoint');
+  check(counting.length > 2, true);
+  flight.build(counting.at(-1).at * T.buildSpeed + .01);
+  check(words()[0], breakdown.score);
+  flight.cancel();
+  check(flight.cues.stopped, true);
+}
+
+// A word along the bottom row: its number and label stay clear of the point where the words join.
+{
+  const seeded = withSeeds(placed('sno', 11, 6, false));
+  const breakdown = pointsBreakdown(seeded, placed('wall', 14, 6));
+  check(breakdown.words.length, 2);
+  const flight = run(breakdown, ['main', 'right']);
+  flight.build(flight.bonusStart + T.factorAppear);
+  const names = $$('.tl-score-word-name');
+  check(names.every(name => !name.hidden && Number(name.style.opacity) > .9), true);
+  check($$('.tl-score-word').every(word => !word.hidden && Number(word.style.opacity) > .9), true);
+  flight.cancel();
+}
 window.close();
 console.log('Tiles score flight: ' + checks + ' checks passed');

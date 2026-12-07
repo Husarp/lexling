@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { boardBonusPreference, boardMaterialPreference } from '../app/js/board-material.js';
+import { playerAppearance, PLAYER_COLOURS } from '../app/js/player-icons.js';
 
 let passed = 0;
 const check = (name, actual, expected) => { assert.deepEqual(actual, expected, name); passed++; };
@@ -16,7 +17,7 @@ const init = read('app/js/store.js').split('export const stats')[0].replace(/^im
 const boot = saved => {
   stored.clear();
   if (saved) stored.set('wg.settings', JSON.stringify(saved));
-  return JSON.parse(runInNewContext(init, { localStorage: storage, navigator: { language: 'en' }, boardMaterialPreference, boardBonusPreference }));
+  return JSON.parse(runInNewContext(init, { localStorage: storage, navigator: { language: 'en' }, boardMaterialPreference, boardBonusPreference, playerAppearance }));
 };
 check('a new install starts unnamed', boot().myName, '');
 check('the old Join name is trimmed and migrated', boot({ btName: '  Łucja  ' }).myName, 'Łucja');
@@ -28,6 +29,10 @@ check('migration is persisted', JSON.parse(stored.get('wg.settings')).myName, 'O
 check('migration preserves other preferences', migrated.rememberSetup, false);
 check('clearing the name does not reimport the old one next launch', boot({ ...migrated, myName: '' }).myName, '');
 check('a blank legacy name stays blank', boot({ btName: '   ' }).myName, '');
+const appearance = ({ iconShape, iconColor }) => [iconShape, iconColor];
+check('existing settings default to a star', appearance(boot()), ['star', 'green']);
+check('the saved shape and colour survive restart', appearance(boot({ iconShape: 'ghost', iconColor: 'plum' })), ['ghost', 'plum']);
+check('invalid icon settings fall back independently', appearance(boot({ iconShape: 'constructor', iconColor: ['plum'] })), ['star', 'green']);
 
 const { window } = new JSDOM('<main id="root"></main>', { url: 'https://lexling.test/' });
 const root = window.document.querySelector('#root');
@@ -87,6 +92,12 @@ for (const lang of ['en', 'pl']) {
   setLang(lang);
   settings.myName = 'Łucja';
   await settingsScreen(root, null, () => {});
+  const iconButtons = [...root.querySelectorAll('.player-icon-picker > button')];
+  check(`${lang}: each icon button has a caption and no chevron`,
+    iconButtons.map(button => [...button.children].map(element => [element.className, element.textContent])),
+    (lang === 'pl' ? ['Ikona', 'Kolor'] : ['Icon', 'Colour']).map(caption => [
+      ['player-star player-icon', ''], ['player-icon-caption', caption],
+    ]));
   check(`${lang}: What's new follows Updates`, root.querySelector('[data-section="updates"]').nextElementSibling.dataset.section, 'whatsnew');
   check(`${lang}: Your name is in Online`, root.querySelector('[data-section="online"]').querySelector('.row').querySelector('label').textContent, t('set.myName'));
   const input = root.querySelector('#my-name');
@@ -97,6 +108,39 @@ for (const lang of ['en', 'pl']) {
   check(`${lang}: save also enforces maximum length`, savedName(), 'abcdefghijklmnop');
   for (const key of ['set.myName', 'set.myNameDesc', 'set.myNamePh', 'net.joinAs', 'net.joinAsChange', 'net.namedOnJoin']) check(`${lang}: translation for ${key}`, t(key) !== key, true);
 }
+const picker = root.querySelector('[data-section=general] .player-icon-picker');
+check('only General has the icon picker', [...root.querySelectorAll('.player-icon-picker')], [picker]);
+const openPicker = (field, scope = root) => {
+  scope.querySelector(`[data-icon-field=${field}]`).click();
+  return document.querySelector('.player-icon-dialog[open]');
+};
+const draftIcon = (dialog, choice) => {
+  dialog.querySelector(`[data-icon-option=${choice}]`).click();
+  const { playerShape, playerColor } = dialog.querySelector('.player-icon-preview .player-icon').dataset;
+  return [playerShape, playerColor];
+};
+const shapeDialog = openPicker('iconShape');
+check('shape choices have the owner’s order', [...shapeDialog.querySelectorAll('[data-icon-option]')].map(b => b.dataset.iconOption),
+  ['star', 'diamond', 'sun', 'droplet', 'cloud', 'flower', 'cat', 'rabbit', 'bear', 'octopus', 'mug', 'ghost']);
+check('the shape preview keeps the current colour', draftIcon(shapeDialog, 'flower'), ['flower', 'green']);
+const flowerFace = shapeDialog.querySelector('.player-icon-preview svg g[transform="translate(16 17)"]');
+check('the flower preview has symmetric eyes and the shared smile',
+  [...flowerFace.children].map(element => element.getAttribute('cx') ?? element.getAttribute('d')),
+  ['-4.2', '4.2', 'M-1.6 1.5q1.6 2 3.2 0']);
+check('previewing leaves the saved icon alone', appearance(settings), ['star', 'green']);
+check('the action is localised', shapeDialog.querySelector('[data-icon-confirm]').textContent, 'Wybierz');
+shapeDialog.querySelector('[data-icon-confirm]').click();
+check('confirming saves only the shape', appearance(JSON.parse(stored.get('wg.settings'))), ['flower', 'green']);
+const colourDialog = openPicker('iconColor');
+check('the colour picker uses all current colours', [...colourDialog.querySelectorAll('[data-icon-option]')].map(b => b.dataset.iconOption),
+  Object.keys(PLAYER_COLOURS));
+check('the colour preview keeps the chosen shape', draftIcon(colourDialog, 'plum'), ['flower', 'plum']);
+colourDialog.querySelector('.gs-close').click();
+check('dismissing the preview retains both choices', appearance(settings), ['flower', 'green']);
+const confirmColour = openPicker('iconColor');
+draftIcon(confirmColour, 'plum');
+confirmColour.querySelector('[data-icon-confirm]').click();
+check('confirming saves only the colour', appearance(JSON.parse(stored.get('wg.settings'))), ['flower', 'plum']);
 
 // Join through the real session protocol and a transport stand-in, without opening a browser.
 const listeners = new Map(), asks = [];
@@ -114,6 +158,8 @@ for (const [initial, typed] of [['', '  Kasia  '], ['<Ada & Jan>', null], ['', n
   settings.myName = initial; settings.btName = 'Unused legacy name';
   const cleanup = tilesJoinScreen(root, 'lan');
   await settle();
+  check('Join uses the same shared two-button row', root.querySelector('.player-icon-picker').innerHTML.replace(/player-gloss-\d+/g, 'gloss'),
+    picker.innerHTML.replace(/player-gloss-\d+/g, 'gloss').replace('>Ikona<', '>Icon<').replace('>Kolor<', '>Colour<'));
   check('Join removes the old name field', root.querySelector('#bt-name'), null);
   if (initial) {
     check('Join shows escaped bold name', root.querySelector('strong').textContent, initial);
@@ -128,16 +174,20 @@ for (const [initial, typed] of [['', '  Kasia  '], ['<Ada & Jan>', null], ['', n
   }
   const dict = await loadTileWords('en');
   const setup = { lang: 'en', players: [{ name: 'Host' }, { name: '' }], first: 0, seed: 11, words: dict.tag };
-  host = createHost({ players: 2, game: () => ({ id: 'joined', title: 'Game', setup, log: [] }), take: () => false,
+  const gameId = 'joined-' + asks.length;
+  host = createHost({ players: 2, game: () => ({ id: gameId, title: 'Game', setup, log: [] }), take: () => false,
     send: (id, text) => listeners.get('message')({ id, text }), drop() {},
-    onChange: c => { if (c.name) setup.players[c.seat].name = c.name; }, onAsk: a => { if (a) { asks.push(a); host.letIn(a.conn); } } });
+    onChange: c => { Object.assign(setup.players[c.seat], { name: c.name, ...playerAppearance(c) }); },
+    onAsk: a => { if (a) { asks.push(a); host.letIn(a.conn); } } });
   listeners.get('found')({ address: 'AA', name: 'Host phone' });
   root.querySelector('[data-address="AA"]').click();
   // The screen's click handler starts joining asynchronously; allow its dictionary load and handoff to finish.
   await settle();
   check('hello carries Your name', hello.name, expected);
+  check('hello and the welcomed game carry the chosen icon', [appearance(hello), appearance(getSave(gameId).state.players[1])],
+    [['flower', 'plum'], ['flower', 'plum']]);
   check('host receives the saved name and the device identity even when unnamed', [asks.at(-1).name, asks.at(-1).device], [expected, 'Guest phone']);
-  check('joined game receives its own seat and name', [getSave('joined').link.me, getSave('joined').state.players[1].name], [1, expected]);
+  check('joined game receives its own seat and name', [getSave(gameId).link.me, getSave(gameId).state.players[1].name], [1, expected]);
   check('joining leaves the legacy setting untouched', settings.btName, 'Unused legacy name');
   cleanup();
 }
@@ -151,16 +201,19 @@ host = createLobbyHost({
   code: () => 'KQ7M2P',
   snapshot: () => ({ board: roomBoard, lang: roomLang, rules: roomRules, host: 0, you: 1, players: [{ name: 'Ola' }, ...roster] }),
   canJoin: () => true,
-  onJoin: p => roster.push({ name: p.name, device: p.device, joined: true }),
+  onJoin: p => roster.push({ name: p.name, device: p.device, joined: true, ...playerAppearance(p) }),
   onLeave: () => { roster = []; },
   send: deliver, drop() {},
 });
 const leaveRoom = tilesJoinScreen(root, 'lan', 'KQ7M2P');
 await settle();
+root.querySelector('#join-form [type=submit]').click();
 listeners.get('found')({ address: 'AA', name: 'Lexling KQ7M2P' });
 await settle();
 check('a code matches the discovered LAN room', hello.code, 'KQ7M2P');
 check('a guest stays in setup and sees both names', [...root.querySelectorAll('.tl-setup-name strong')].map(e => e.textContent), ['Ola', 'Kasia']);
+check('the guest lobby draws the chosen icon alongside the legacy star', [...root.querySelectorAll('.tl-guest-room .player-icon')]
+  .map(el => [el.dataset.playerShape, el.dataset.playerColor]), [['star', undefined], ['flower', 'plum']]);
 check('the guest sees the host crown after the host name', root.querySelector('.tl-crown').previousElementSibling.textContent, 'Ola');
 check('guest summary is read-only and has a Leave action', [root.querySelector('.tl-guest-room').querySelectorAll('button, input, select').length,
   root.querySelector('.tl-guest-footer a').textContent, root.querySelector('.tl-guest-status').textContent], [0, t('net.leave'), t('net.waitForStart')]);
@@ -177,6 +230,7 @@ check('leaving the waiting room sends bye', roster, []);
 
 const enterAgain = tilesJoinScreen(root, 'lan', 'KQ7M2P');
 await settle();
+root.querySelector('#join-form [type=submit]').click();
 listeners.get('found')({ address: 'AA', name: 'Lexling KQ7M2P' });
 await settle();
 const dict = await loadTileWords('en');
