@@ -34,7 +34,7 @@ function screen(draft = []) {
     myTurn: () => c.active && !c.pending, waitingMove: () => !!c.pending, rackOf: () => c.tiles,
     setOrder: (_, tiles) => { c.tiles = tiles; }, putSave: () => c.saved++,
     openPicker: i => { c.picker = i; }, peek: i => { c.peeked = i; },
-    lang: 'en', fresh: null, shuffleFlights: [], incomingReveal: null, incoming: null, motionOn: () => false,
+    lang: 'en', fresh: null, shuffleFlights: [], incomingReveal: null, incoming: null, moveAnimation: null, motionOn: () => false,
     rackEl: { children: [] }, motion: { querySelectorAll: () => [] }, esc: s => s, valueOf: () => 1,
     t: (key, vars) => key === 'tiles.locate' ? `Highlight ${vars.tile} on the board` : 'Blank',
     picks: new Set(), tb: { querySelector: selector => ({ animate: (_, options) => { c.located = [selector, options.duration]; } }) },

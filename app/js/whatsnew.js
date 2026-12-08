@@ -1,6 +1,17 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
 // Owner 2026-12-03: the last three updates with every fix between them, each as its own entry.
 export const whatsnew = [
+  { version: '0.83.1', date: '2026-12-08', en: [
+    'New game: a full-width "Start game" button always at the bottom, the same in every game.',
+    'End of game: Menu and New game as two buttons, and a star in the corner to keep the game.',
+    'Tiles: the next turn and its clock wait until your move has finished animating; a faster summary screen.',
+    'New achievements stay on screen for 5 seconds.',
+  ], pl: [
+    'Nowa gra: przycisk „Rozpocznij grę” na całą szerokość, zawsze na dole, taki sam w każdej grze.',
+    'Koniec gry: Menu i Nowa gra jako dwa przyciski, a gwiazdka w rogu zapisuje grę.',
+    'Kafelki: kolejna tura i jej zegar czekają, aż skończy się animacja Twojego ruchu; szybszy ekran podsumowania.',
+    'Nowe osiągnięcia zostają na ekranie 5 sekund.',
+  ] },
   { version: '0.83.0', date: '2026-12-07', en: [
     'Every game has the same options button as Tiles, with appearance and sound inside.',
     'Connect: a lightbulb hint button that asks before your first hint; practice games show a lightbulb instead of a label.',

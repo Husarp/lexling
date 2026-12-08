@@ -12,13 +12,22 @@ window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0 });
 
 const { settings, getSave } = await import('../app/js/store.js');
 const { setLang } = await import('../app/js/i18n.js');
-const { newGameScreen, lettersNewScreen, connectNewScreen } = await import('../app/js/screens.js');
+const { newGameScreen, lettersNewScreen, connectNewScreen, tilesNewScreen } = await import('../app/js/screens.js');
 setLang('en');
 settings.lang = 'en';
 settings.langChosen = true;
 settings.newGame = { lang: 'en' };
 const root = document.querySelector('#root');
 const $ = sel => root.querySelector(sel);
+
+function checkStartFooter(label = 'Start game') {
+  const footer = $('.app > .main + .tl-start-footer.setup-start-fade');
+  assert.ok(footer);
+  const start = footer.querySelector('button[type=submit]');
+  assert.equal(start.form, $('form'));
+  assert.equal(start.querySelector('.arrow').textContent, '→');
+  assert.equal(start.textContent.trim(), label + ' →');
+}
 
 function open(screen, mode, middle) {
   location.hash = '#/new/' + mode;
@@ -28,9 +37,7 @@ function open(screen, mode, middle) {
   assert.ok(sections.every(s => s.querySelector('header > .tl-setup-art')));
   assert.ok([...root.querySelectorAll('details')].every(d => !d.open));
   assert.equal($('#game-name').closest('details').open, false);
-  const start = $('.tl-setup-footer button');
-  assert.equal(start.form, $('form'));
-  assert.equal(sections.at(-1).nextElementSibling, start.parentElement);
+  checkStartFooter();
 }
 
 async function start() {
@@ -87,6 +94,13 @@ function chooseCategory(viaKeyboard) {
 }
 const css = readFileSync(new URL('../app/css/app.css', import.meta.url), 'utf8');
 assert.match(css, /\.setup-picker-list\{[^}]*position:fixed[^}]*overflow:auto/);
+assert.match(css, /\.tl-start-footer\{[^}]*position:sticky;bottom:0;[^}]*padding:6px max\(var\(--gutter\),calc\(\(100% - var\(--col\)\) \/ 2 \+ var\(--gutter\)\)\) 8px\s*\}/);
+assert.match(css, /\.tl-start-footer > \[type=submit\]\{width:100%;min-height:calc\(43px \* var\(--button-scale\)\)/);
+assert.match(css, /\.setup-start-fade\{border-top:0\}/);
+assert.match(css, /\.setup-start-fade::before\{[^}]*height:28px;[^}]*background:linear-gradient\(/);
+assert.match(css, /\.tl-setup \.main\{[^}]*padding-bottom:24px/);
+assert.match(css, /#root\{[^}]*height:var\(--safe-height\)/);
+assert.match(css, /--safe-b:max\(env\(safe-area-inset-bottom,0px\),var\(--safe-area-inset-bottom,0px\)\)/);
 
 open(newGameScreen, 'guess', 'word');
 chooseCategory(true);
@@ -132,4 +146,19 @@ assert.equal(connect.diff, 'easy');
 assert.equal(connect.two, true);
 assert.equal(connect.name, 'Circle');
 
-console.log('3 New game setups submit after Rules, 2 category pickers cover overlay placement, dismissal and selection');
+location.hash = '#/new/tiles';
+const closeTiles = tilesNewScreen(root, 'tiles', () => {});
+checkStartFooter();
+closeTiles?.();
+
+setLang('pl');
+for (const [mode, screen] of Object.entries({
+  guess: newGameScreen, letters: lettersNewScreen, connect: connectNewScreen, tiles: tilesNewScreen,
+})) {
+  location.hash = '#/new/' + mode;
+  const close = screen(root, mode, () => {});
+  checkStartFooter('Rozpocznij grę');
+  close?.();
+}
+
+console.log('4 New game setups share a pinned Start with a fade and EN/PL labels; 3 word setups submit; 2 category pickers covered');

@@ -118,6 +118,12 @@ resized(); flush();
 check(topbar.measured, '0px');
 geometry(edge(body, 'top'), 'left:9px;top:78px;width:336px;height:28px');
 geometry(edge(body, 'bottom'), 'left:9px;top:508px;width:336px;height:28px');
+footer.className = 'setup-start-fade';
+scroll();
+check([edge(body, 'bottom').hidden, edge(body, 'top').hidden, optionsBottom.hidden], [true, false, false]);
+footer.className = '';
+scroll();
+check(edge(body, 'bottom').hidden, false);
 
 options.top = 40;
 options.scrollTop = 300;

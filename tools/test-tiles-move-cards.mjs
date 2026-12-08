@@ -485,12 +485,17 @@ try {
     result.querySelector('.tl-fs .lose b').textContent, result.querySelector('.tl-fs .lv').textContent],
   ['Wynik końcowy', '309', '321', '309', 'Średni'], 'the score card keeps seat order, winner emphasis and bot level');
   const resultActions = [...result.querySelectorAll('.result-actions .btn')];
-  check(resultActions.map(el => el.textContent.trim()), ['Menu', 'Nowa gra →', 'Zapisz grę'],
-    'menu, new game and save share the result action row in that order');
-  check(resultActions.slice(0, 2).map(el => el.getAttribute('href')), ['#/', '#/new/tiles'], 'result actions link to the menu and Tiles setup');
-  resultActions[2].click();
-  check([resultActions[2].getAttribute('aria-pressed'), resultActions[2].textContent.trim()], ['true', 'Zapisano'],
-    'the result action saves the game');
+  check(resultActions.map(el => el.textContent.trim()), ['Menu', 'Nowa gra →'],
+    'menu and new game share the result action row');
+  check(resultActions.map(el => el.getAttribute('href')), ['#/', '#/new/tiles'], 'result actions link to the menu and Tiles setup');
+  check(resultActions[0].querySelector('svg path').getAttribute('d'), result.closest('.app').querySelector('.topbar .game-menu svg path').getAttribute('d'),
+    'the result Menu reuses the topbar home icon');
+  const keep = result.querySelector('.result-head [data-keep]');
+  check([keep.getAttribute('aria-pressed'), keep.getAttribute('aria-label'), keep.title], ['false', 'Zapisz grę', 'Zapisz grę'],
+    'the unpressed corner star has a Polish label and tooltip');
+  keep.click();
+  check([keep.getAttribute('aria-pressed'), keep.getAttribute('aria-label'), keep.title], ['true', 'Zapisana', 'Zapisana'],
+    'the corner star saves the game and updates its label and tooltip');
   const botStarts = newGame({ lang: 'en', players: [{}, { cpu: 'medium' }], first: 1, seed: 1, rules: { rating: false } });
   await start(botStarts, { toasted: false, firstSet: true });
   const starter = root.querySelector('.tl-starter[role=status]');

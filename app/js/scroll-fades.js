@@ -75,7 +75,8 @@ export function watchScrollFades(page) {
       // Strength follows the distance left to scroll, so a fade eases in and out instead of popping (owner, 2026-12-07).
       const below = verticalOverflow - el.scrollTop, after = horizontalOverflow - el.scrollLeft;
       const top = vertical && el.scrollTop > 0;
-      const bottom = vertical && below > 1;
+      // New game setup already draws its own persistent footer fade.
+      const bottom = vertical && below > 1 && !(el === page && footer?.classList.contains('setup-start-fade'));
       const left = horizontal && el.scrollLeft > 0;
       const right = horizontal && after > 1;
       const strength = d => Math.min(1, d / DEPTH).toFixed(2);

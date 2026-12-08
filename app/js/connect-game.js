@@ -6,7 +6,7 @@ import { counts, getSave, getFinished, putSave, recordMove, noteMove, recordConn
 import { loadWords } from './engine.js';
 import { WORD_MIN, cellsOf, visible, isDone, nextHint, judge } from './connect.js';
 import { isLetterKey } from './letters.js';
-import { UI_ICONS, topbar, menuLink, backToResults, keepButton, wireKeep, resultHref, practiceBadge, saveExitButton, outcome, gameOptionsButton, wireGameOptions, wordLink, gameTitle, flashTap, confirmHint } from './ui.js';
+import { UI_ICONS, topbar, backToResults, resultHeading, resultActions, wireKeep, resultHref, practiceBadge, saveExitButton, outcome, gameOptionsButton, wireGameOptions, wordLink, gameTitle, flashTap, confirmHint } from './ui.js';
 import { fitAll } from './fit.js';
 import { playCue } from './sound.js';
 import { bump, recordAchievementEnd, recordConnectBonus } from './achievements.js';
@@ -495,11 +495,11 @@ export async function connectGameScreen(root, id, archived = false) {
     const head = outcome(won, t(won ? 'cn.solved' : 'end.gaveUp'), count, t('cn.wordsLow'));
     const saved = archived ? game : getFinished(id);
     const card = `<div class="card result ${won ? 'won' : 'lost'}">
-      <span class="eyebrow">${t(won ? 'cn.allLetters' : 'cn.left')}</span>
+      ${resultHeading(won ? 'cn.allLetters' : 'cn.left', saved)}
       ${won ? `<p class="display">${esc(game.key)}</p>` : `<p class="left-words">${left.map(x => `<span>${esc(x.w)}</span>`).join('')}</p>`}
       <div class="result-stats"><span><b>${count}</b> ${t('cn.wordsLow')}</span>${DOT}<span><b>${game.bonus.length}</b> ${plural(game.bonus.length, 'cn.bonusLow')}</span>${DOT}<span><b>${game.hints}</b> ${plural(game.hints, 'cn.hintsLow')}</span>${DOT}<span>${t('end.level')} <b>${t('diff.' + (game.diff ?? 'normal'))}</b></span></div>
       <p class="mean-words"><span class="eyebrow">${t('meaning.words')}</span>${board.words.map(x => wordLink(x.w, game.lang)).join('')}</p>
-      <div class="result-actions">${archived ? '' : `${menuLink()}<a class="btn btn-primary" href="#/new/connect">${t('lt.again')} <span class="arrow">→</span></a>`}${keepButton(saved)}</div>
+      ${archived ? '' : resultActions('#/new/connect')}
     </div>`;
     app.classList.remove('fit');
     main.innerHTML = `${head}${card}<div class="cw-flow">${boardHtml(40)}</div>

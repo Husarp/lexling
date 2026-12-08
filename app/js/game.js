@@ -3,7 +3,7 @@ import { replaceRoute } from './navigation.js';
 import { t, plural, esc, num, clock, languageName } from './i18n.js';
 import { counts, markPractice, settings, getSave, getFinished, putSave, recordGuess, recordEnd, noteMove, bestGuessWin, playClock } from './store.js';
 import { load, resolve, suggest, rankAll, pct, hint, HINT_FLOOR } from './engine.js';
-import { UI_ICONS, topbar, menuLink, backToResults, keepButton, wireKeep, resultHref, practiceBadge, fillColor, saveExitButton, outcome, gameOptionsButton, wireGameOptions, meaningButton, wordLink, gameTitle, flashTap, confirmHint, openDialog } from './ui.js';
+import { UI_ICONS, topbar, backToResults, resultHeading, resultActions, wireKeep, resultHref, practiceBadge, fillColor, saveExitButton, outcome, gameOptionsButton, wireGameOptions, meaningButton, wordLink, gameTitle, flashTap, confirmHint, openDialog } from './ui.js';
 import { fitAll } from './fit.js';
 import { playCue } from './sound.js';
 import { bump } from './achievements.js';
@@ -59,10 +59,11 @@ export async function gameScreen(root, id, archived = false) {
       $('#entry').outerHTML = `<div id="entry" class="ended">
       ${outcome(won, t(won ? 'end.won' : 'end.gaveUp'), num(n), plural(n, 'n.guesses'))}
       <div class="card result ${won ? 'won' : 'lost'}">
-        <span class="eyebrow">${t(won ? 'end.guessWordWon' : 'end.wordLost')}</span>
+        ${resultHeading(won ? 'end.guessWordWon' : 'end.wordLost', saved)}
         <p class="display">${esc(game.secret)}</p>
         <div class="result-stats">${facts.filter(Boolean).join(dot)}</div>
-        <div class="result-actions">${archived ? '' : `${menuLink()}<a class="btn btn-primary" href="#/new">${t('games.new')} <span class="arrow">→</span></a>`}${meaningButton(game.secret, game.lang)}${keepButton(saved)}</div>
+        ${meaningButton(game.secret, game.lang)}
+        ${archived ? '' : resultActions('#/new')}
       </div>
     </div>`;
       wireKeep($('#entry'), saved);

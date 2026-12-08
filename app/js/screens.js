@@ -558,12 +558,12 @@ const modeSetup = (mode, body) => `<div class="app tl-setup word-setup" data-scr
     <div class="word-setup-title">${screenTitle(mode, 'new.title')}${howTo(mode)}</div>
     <form class="form" id="${mode}-setup-form" novalidate>
       ${body}
-      <div class="tl-setup-footer">
-        <p class="help err" id="new-err" role="alert" hidden></p>
-        <button class="btn btn-primary" type="submit">${t('new.start')} <span class="arrow">→</span></button>
-      </div>
     </form>
   </main>
+  <div class="tl-setup-footer tl-start-footer setup-start-fade">
+    <p class="help err" id="new-err" role="alert" hidden></p>
+    <button class="btn btn-primary" type="submit" form="${mode}-setup-form">${t('new.start')} <span class="arrow">→</span></button>
+  </div>
 </div>`;
 const modeSetupDetails = (label, icon, body, state = '', open = false) => `<details class="tl-setup-details"${open ? ' open' : ''}>
   <summary>${icon}<span>${t(label)}</span>${state}${setupChevron}</summary>
@@ -1093,18 +1093,18 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
           ${nameField()}
           ${howTo('tiles')}
         </details>`)}
-      <div class="tl-setup-footer">
-        <div class="tl-invite" hidden>
-          <span class="tl-invite-code"><small>${t('net.web.code')}</small><strong>–</strong></span>
-          ${setupIconButton('copy', 'net.copy', SETUP_ICON.copy)}
-          ${setupIconButton('qr', 'net.qr', SETUP_ICON.qr)}
-          ${setupIconButton('share', 'net.share', SETUP_ICON.share)}
-        </div>
-        <button class="btn btn-primary" type="submit">${t('tiles.setup.start')} <span class="arrow">→</span></button>
-        <p class="help tl-start-note" id="tl-start-note" role="status" hidden></p>
-      </div>
     </form>
   </main>
+  <div class="tl-setup-footer tl-start-footer setup-start-fade">
+    <div class="tl-invite" hidden>
+      <span class="tl-invite-code"><small>${t('net.web.code')}</small><strong>–</strong></span>
+      ${setupIconButton('copy', 'net.copy', SETUP_ICON.copy)}
+      ${setupIconButton('qr', 'net.qr', SETUP_ICON.qr)}
+      ${setupIconButton('share', 'net.share', SETUP_ICON.share)}
+    </div>
+    <button class="btn btn-primary" type="submit" form="tiles-setup-form"><span data-start-label>${t('new.start')}</span> <span class="arrow">→</span></button>
+    <p class="help tl-start-note" id="tl-start-note" role="status" hidden></p>
+  </div>
 </div>`;
   const $ = sel => root.querySelector(sel);
   const app = root.firstElementChild, form = $('form');
@@ -1374,8 +1374,8 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     $('.tl-room-info').hidden = false;
     $('.tl-room-kind').textContent = t('net.kind.' + kind);
     $('.tl-invite').hidden = false;
-    $('.tl-setup-footer').classList.add('tl-host-footer');
-    $('[type=submit]').classList.add('btn-lg', 'btn-block');
+    $('.tl-setup-footer').classList.replace('setup-start-fade', 'tl-host-footer');
+    $('[data-start-label]').textContent = t('tiles.setup.start');
     lobby = createLobbyHost({
       code: () => kind === 'web' ? '' : code,
       snapshot, canJoin: () => o.players.length < maxPlayers, starting: () => starting,

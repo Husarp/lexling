@@ -585,7 +585,17 @@ html:not([data-kb]) [data-screen=letters].fit .play{flex:0 1 auto;min-height:0;g
 .result-stats{display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-3);font-size:15px;color:var(--text-muted)}
 .result-stats b{font:800 1.25em/1 var(--font-display);color:var(--text)}
 .result .calc{font-size:13px;color:var(--text-muted)}
-.result-actions{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.result-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
+.result-head .eyebrow{overflow-wrap:anywhere}
+.result-head .keep-game{flex:none}
+.result>.mean{justify-self:start;white-space:normal}
+.result-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2)}
+.result-actions .btn{min-width:0;padding:5px 8px;gap:6px;line-height:1.15;letter-spacing:.035em;text-align:center;white-space:normal;overflow-wrap:anywhere}
+.result-actions .app-icon{width:20px;height:20px;flex:none}
+.result-actions .btn-primary:hover{color:var(--on-accent)}
+.result-actions .btn-primary .arrow{color:inherit}
+.result-actions .btn:focus-visible,.result-head [data-keep]:focus-visible{outline:2px solid currentColor;outline-offset:2px;box-shadow:none}
+.result-actions .btn-primary:focus-visible{outline-color:var(--text)}
 /* Guess keeps both in #entry (repainted as one): let them sit in .main's column as the design has them */
 #entry.ended{display:contents}
 /* difficulty + Random switch share a row like Tries + Unlimited; with Random on, the levels step back */
@@ -1115,14 +1125,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .tl-end-player>span:last-child{min-width:0;overflow-wrap:anywhere}
 .tl-end-player :is(.player-icon,.bot-level-icon){width:18px;height:18px;flex:none}
 .tl-result{padding:var(--space-4)}
-.tl-result .result-actions{display:grid;grid-template-columns:minmax(0,.65fr) minmax(0,1.15fr) minmax(0,1.2fr);gap:5px}
-.tl-result .result-actions .btn{width:100%;padding:5px 4px;gap:4px;font-size:11px;line-height:1.15;letter-spacing:.035em;text-align:center;white-space:normal;overflow-wrap:anywhere}
-.tl-result .tl-result-menu{border-color:transparent}
 .tl-result [data-rematch]{grid-column:1/-1}
-.tl-result .keep-game{justify-self:start}
-.tl-result .result-actions .keep-game{justify-self:stretch}
-.tl-result .keep-game [data-keep]{min-width:0;border-color:var(--line-strong);color:var(--text)}
-.tl-result .result-actions .keep-star{display:none}
 .tl-fs{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);grid-template-rows:auto auto;gap:8px;text-align:center}
 .tl-fs>div{display:grid;grid-row:span 2;grid-template-rows:1fr auto;grid-template-rows:subgrid;justify-items:center;gap:8px;min-width:0}
 .tl-fs-label{min-height:36px;max-width:100%}
@@ -1173,7 +1176,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .mtl{--s:32px;position:relative;flex:none;width:var(--s);height:var(--s);display:grid;place-items:center;border-radius:calc(var(--s) * .16);background:var(--tl-tile);color:var(--tl-ink);box-shadow:inset 0 calc(var(--s) * -.08) 0 rgba(0,0,0,.2);font:700 calc(var(--s) * .56)/1 var(--font-body);font-style:normal;text-transform:uppercase}
 .mtl .p{position:absolute;right:8%;bottom:10%;font:700 calc(var(--s) * .27)/1 var(--font-body);font-style:normal}
 .tl-final{container-type:inline-size;display:grid;justify-items:center;gap:var(--space-2)}
-.tl-final .tl-board{width:min(100%,560px)}
+.tl-final .tl-board{width:min(100%,560px);content-visibility:auto}
 .tl-replay-controls{text-align:center}
 .tl-replay-steps{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--space-1);margin-bottom:var(--space-2)}
 .tl-replay-controls p{margin:0;color:var(--text-muted);overflow-wrap:anywhere}
@@ -2012,14 +2015,7 @@ h1>.menu-badge :is(svg,svg.glyph){width:.9em;height:.9em}
 .keep-game [data-keep]{gap:6px;min-width:44px;padding:0 8px;color:var(--text-muted);letter-spacing:.055em}
 .keep-game [data-keep]:hover{background:var(--surface-2);color:var(--text)}
 .last-game-row [data-keep]{width:44px;padding:0}
-@media (max-width:360px){
-  [data-screen=game] .result-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-  [data-screen=game] .result-actions .btn{padding:0 4px;gap:4px;font-size:11px;letter-spacing:.04em;white-space:normal}
-  [data-screen=game] .result-actions .keep-game .btn{width:100%}
-}
-@media (max-width:290px){
-  [data-screen=game] .result-actions{grid-template-columns:1fr;justify-items:start}
-}
+.result-head [data-keep],.result-head [data-keep]:hover{width:44px;padding:0;border:0;background:transparent}
 .delete-dialog .gs-head>.eyebrow{display:flex;align-items:center;gap:8px}
 .delete-dialog .gs-acts .btn{flex:1;padding:0 8px}
 .delete-status:empty{display:none}
@@ -3012,6 +3008,14 @@ dialog{position:fixed;top:var(--safe-t);right:var(--safe-r);left:var(--safe-l);
   background:transparent;border-color:transparent;box-shadow:none
 }
 @media(max-width:480px){#root div[data-screen] .status-actions .game-options-button.btn{--options-height:36px}}
+#root [data-screen=letters].kbon .status-actions .game-options-button.btn{
+  min-height:calc(var(--tool-height) * var(--button-scale))
+}
+@media(max-width:480px){
+  #root div[data-screen=tiles].compact-tiles .status-actions .game-options-button.btn{
+    width:calc(30px * var(--button-scale));min-height:calc(32px * var(--button-scale))
+  }
+}
 #root div[data-screen] .status-actions .game-options-button.btn:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
 #root .status-actions :is(.tl-exit,.game-options-button) svg{width:calc(18px * var(--button-scale));height:calc(18px * var(--button-scale));flex:none}
 
@@ -3127,7 +3131,7 @@ svg.app-icon{display:inline-block;flex:none;width:20px;height:20px;vertical-alig
 .ota-banner[data-notice="installing"]{align-items:center}
 .ota-banner[data-notice="retry"] [data-ota-notice-action]{justify-self:end;margin-top:5px}
 
-/* Tiles setup and waiting room */
+/* New game setups and Tiles waiting room */
 .tl-setup .main{flex:1 0 auto;padding-bottom:24px;gap:12px}
 .tl-setup .form,.tl-guest-room,.tl-join-entry{display:grid;grid-gap:10px;min-width:0}
 .tl-setup-section{min-width:0;border:1px solid var(--line-soft);border-radius:14px;background:var(--bg);background:color-mix(in srgb,var(--bg) 78%,var(--surface))}
@@ -3231,9 +3235,19 @@ svg.app-icon{display:inline-block;flex:none;width:20px;height:20px;vertical-alig
 .tl-setup .tl-rules .rule,.tl-setup .tl-assists .rule{display:grid;grid-gap:6px;padding:8px 0}
 .tl-setup .help-warn{margin:0}
 .tl-setup-footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;padding:6px 12px;background:var(--bg);border-top:1px solid var(--line)}
-.tl-setup-footer:not(.tl-host-footer) [type=submit]{margin:2px 0 2px 6px;min-height:42px;padding:0 12px}
+/* #root already ends above the safe area. Keep the footer in flow so its full
+   height, including any error or lobby message, is reserved at the end of the scroll. */
+.tl-start-footer{
+  position:sticky;bottom:0;z-index:7;flex:none;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;
+  padding:6px max(var(--gutter),calc((100% - var(--col)) / 2 + var(--gutter))) 8px
+}
+.tl-start-footer > [type=submit]{width:100%;min-height:calc(43px * var(--button-scale));padding:0 12px}
+.setup-start-fade{border-top:0}
+.setup-start-fade::before{
+  content:"";position:absolute;inset:auto 0 100%;height:28px;pointer-events:none;
+  background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--bg),var(--text) 12%) 78%,var(--bg));
+}
 .tl-setup-footer button:disabled{opacity:.5;cursor:default}
-.tl-host-footer{display:grid;grid-template-columns:minmax(0,480px);gap:6px}
 .tl-host-footer .tl-invite{justify-self:center}
 .tl-host-footer [type=submit]:disabled{opacity:1;background:var(--surface);border-color:var(--line);color:var(--text-muted)}
 .tl-start-note{margin:0;text-align:center}
@@ -3242,7 +3256,6 @@ svg.app-icon{display:inline-block;flex:none;width:20px;height:20px;vertical-alig
 .tl-setup-word{--section-rgb:240,187,88;--section-art:url("../img/setup/word.webp")}
 [data-theme=light] .tl-setup-level{--section-rgb:29,103,148}
 [data-theme=light] .tl-setup-word{--section-rgb:148,96,15}
-.word-setup .main{padding-bottom:14px}
 .word-setup-title{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .word-setup-title .title{margin-right:8px}
 .word-setup .word-setup-title .howto{width:auto;min-height:36px;padding:0 7px}
@@ -3264,7 +3277,7 @@ svg.app-icon{display:inline-block;flex:none;width:20px;height:20px;vertical-alig
 .word-setup-options{display:grid;grid-gap:7px;min-width:0}
 .word-setup-options .card{padding:7px;grid-gap:6px;border-radius:8px}
 .word-setup-options .row{flex-wrap:nowrap}
-.word-setup .tl-setup-footer .err{flex:0 0 100%;text-align:center}
+.tl-start-footer .err{text-align:center}
 .tl-invite{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,34px);align-items:center;grid-gap:0;margin:2px 0}
 .tl-invite-code{display:grid;margin-right:2px;font-size:calc(16px * var(--text-scale));line-height:1.05;white-space:nowrap;letter-spacing:.04em}
 .tl-invite-code strong{font-family:monospace}

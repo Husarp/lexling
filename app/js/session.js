@@ -325,9 +325,9 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
       review();
     },
     // the host's game moved on (its own move, or one it took from a phone): everyone gets it
-    flush(log) {
+    flush(log, latest = {}) {
       const { id } = game();
-      for (let n = sent; n < log.length; n++) everyone({ t: 'act', id, n, a: log[n] });
+      for (let n = sent; n < log.length; n++) everyone({ t: 'act', id, n, a: log[n], ...(n === log.length - 1 ? latest : {}) });
       sent = log.length;
     },
     // A fresh round uses the same welcome as reconnecting: old apps already understand it.

@@ -1236,7 +1236,7 @@ const STR = {
     'lastGames.saved': 'Zapisane', 'lastGames.recent': 'Ostatnie',
     'lastGames.sections': 'Zapisane lub ostatnie gry', 'lastGames.modes': 'Tryb gry',
     'lastGames.emptySaved': 'Brak zapisanych gier w tym trybie.', 'lastGames.emptyRecent': 'Brak ostatnich gier w tym trybie.',
-    'lastGames.keep': 'Zapisz grę', 'lastGames.kept': 'Zapisano', 'lastGames.saveFailed': 'Nie udało się zapisać gry.',
+    'lastGames.keep': 'Zapisz grę', 'lastGames.kept': 'Zapisana', 'lastGames.saveFailed': 'Nie udało się zapisać gry.',
     'lastGames.keepFailed': 'Nie udało się zaktualizować zapisanych gier.',
     'lastGames.unkeepTitle': 'Usunąć gwiazdkę?',
     'lastGames.unkeepDescription': 'Gra zostanie usunięta z zapisanych gier. Jeśli jest też w ostatnich grach, pozostanie tam.',

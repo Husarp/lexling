@@ -98,7 +98,7 @@ function showAchievement() {
   document.body.append(notice);
   animateNotice(notice, true);
   playCue('achievement');
-  setTimeout(close, 3000);
+  setTimeout(close, 5000);   // owner 2026-12-08: 3 s was too short
 }
 document.addEventListener('lexling:achievement', e => {
   achievementQueue.push(...e.detail.keys);
@@ -456,6 +456,14 @@ export const keepButton = (game, on = game && isKept(game.id), iconOnly = false)
   game ? `<span class="keep-game">
   <button class="btn" type="button" data-keep aria-pressed="${on}"${iconOnly ? ` aria-label="${keepLabel(on)}" title="${keepLabel(on)}"` : ''}>${KEEP_STAR}${iconOnly ? '' : `<span>${keepLabel(on)}</span>`}</button>
 </span>` : '';
+export const resultHeading = (label, game) => `<div class="result-head">
+  <h2 class="eyebrow">${t(label)}</h2>${keepButton(game, undefined, true)}
+</div>`;
+export const resultActions = (newHref, extra = '') => `<div class="result-actions">
+  <a class="btn btn-outline" href="#/">${MENU_ICON}<span>${t('menu')}</span></a>
+  <a class="btn btn-primary" href="${newHref}"><span>${t('games.new')}</span> <span class="arrow" aria-hidden="true">→</span></a>
+  ${extra}
+</div>`;
 export function wireKeep(root, game, changed) {
   const button = root.querySelector('[data-keep]');
   if (!button) return;
@@ -466,6 +474,10 @@ export function wireKeep(root, game, changed) {
     button.setAttribute('aria-pressed', on);
     const label = button.querySelector('span');
     if (label) label.textContent = keepLabel(on);
+    else {
+      button.setAttribute('aria-label', keepLabel(on));
+      button.title = keepLabel(on);
+    }
     return true;
   };
   button.addEventListener('click', () => {

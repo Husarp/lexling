@@ -638,7 +638,7 @@ check('notice has challenge name and accessible status', [notices[0].innerHTML.i
 const noticeArtwork = notices[0].innerHTML.split('<div class="ach-notice-actions">')[0];
 check('notice shows the artwork without the achievement overlay',
   [noticeArtwork.includes('img/achievement.webp'), noticeArtwork.includes('<svg')], [true, false]);
-check('notice lasts three seconds', timers[0].ms, 3000);
+check('notice lasts five seconds', timers[0].ms, 5000);
 announce(['tiles.len10']);
 check('later unlock joins the queue', notices.length, 1);
 root.innerHTML = '<div>another screen</div>';

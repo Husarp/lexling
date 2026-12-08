@@ -296,14 +296,14 @@ export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTil
 
   const started = performance.now() + delay / T.speed;
   const stopSounds = schedule?.(cues.map(({ event, at }) => ({ event, at: started + at / T.speed }))) ?? (() => {});
-  const visibility = () => { if (document.visibilityState === 'hidden') finish(); };
+  const visibility = () => { if (document.visibilityState === 'hidden') finish(false); };
   let frame = requestAnimationFrame(tick);
   layer.hidden = true;
   document.addEventListener('visibilitychange', visibility);
   function tick(stamp) {
-    if (!motion.isConnected || document.visibilityState === 'hidden' || !motionOn()) { finish(); return; }
+    if (!motion.isConnected || document.visibilityState === 'hidden' || !motionOn()) { finish(false); return; }
     const elapsed = (stamp - started) * T.speed;
-    if (elapsed >= buildDuration + end * quick) { finish(); return; }
+    if (elapsed >= buildDuration + end * quick) { finish(true); return; }
     if (elapsed >= 0) { layer.hidden = false; render(elapsed); }
     frame = requestAnimationFrame(tick);
   }

@@ -115,8 +115,12 @@ for (const [game, screen, mode, result] of [
   assert.equal(back.getAttribute('aria-label'), 'Back');
   assert.equal(back.querySelector('svg').getAttribute('aria-hidden'), 'true');
   assert.equal(root.querySelector('input, #give-up, .tl-play, [href^="#/new"], [data-rematch]'), null);
+  assert.ok(star().closest('.result-head'));
+  assert.equal(root.querySelector('.result-actions'), null);
   assert.equal(star().getAttribute('aria-pressed'), 'false');
-  assert.equal(star().textContent, t('lastGames.keep'));
+  assert.equal(star().textContent, '');
+  assert.equal(star().getAttribute('aria-label'), t('lastGames.keep'));
+  assert.equal(star().title, t('lastGames.keep'));
   assert.equal(star().querySelector('svg path').getAttribute('d'), starShape);
   if (game === tiles) {
     const highlighted = [...root.querySelectorAll('.tl-highlights .mt-row')];
@@ -417,9 +421,10 @@ assert.deepEqual(rows(), []);
 for (const [game, screen] of [[guess, gameScreen], [letters, lettersGameScreen]]) {
   location.hash = '#/result/' + game.id;
   await screen(root, game.id, true);
+  assert.equal(star().getAttribute('aria-label'), t('lastGames.keep'));
   star().click();
   assert.equal(star().getAttribute('aria-pressed'), 'true');
-  assert.equal(star().textContent, t('lastGames.kept'));
+  assert.equal(star().getAttribute('aria-label'), t('lastGames.kept'));
 }
 const keptOrder = [tiles, connect, letters, guess].map(g => g.id);
 assert.deepEqual(listKept().map(g => g.id), keptOrder);
@@ -466,7 +471,8 @@ for (const [game, screen] of [[connect, connectGameScreen], [letters, lettersGam
   location.hash = '#/result/' + game.id;
   const cleanup = await screen(root, game.id, true);
   assert.ok(root.querySelector('.topbar a[href="#/last-games"]'));
-  assert.equal(star().textContent, t('lastGames.kept'));
+  assert.equal(star().getAttribute('aria-label'), t('lastGames.kept'));
+  assert.equal(star().title, t('lastGames.kept'));
   star().click();
   assert.equal(document.getElementById(dialog().getAttribute('aria-describedby')).textContent,
     'The game will be removed from Saved games. If it’s also in Recent, it will stay there.');
@@ -476,7 +482,8 @@ for (const [game, screen] of [[connect, connectGameScreen], [letters, lettersGam
   star().click();
   confirmRemove();
   assert.equal(star().getAttribute('aria-pressed'), 'false');
-  assert.equal(star().textContent, t('lastGames.keep'));
+  assert.equal(star().getAttribute('aria-label'), t('lastGames.keep'));
+  assert.equal(star().title, t('lastGames.keep'));
   assert.equal(star().disabled, game === guess);
   assert.equal(getFinished(game.id)?.id, game === guess ? undefined : game.id);
   cleanup?.();

@@ -1148,13 +1148,17 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
   const { t, esc, clock, setLang } = await import('../app/js/i18n.js');
   const iconOf = () => '<svg></svg>';
   const part = (a, b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)));
-  const code = part('  function seeVote()', '  // The move as it stands:')
+  const code = part('  const turnPaused =', '  const shuffleFlights')
+    + part('  function seeVote()', '  // The move as it stands:')
     + part('  const waitingMove =', '  // several phones: every seat')
     + part('  const mmss =', '  // ── painting')
     + part('  function paintClock()', '  function paintBoard(')
     + part('  function cancelShuffle()', '  // the panel: history')
+    + part('  function finishMoveAnimation(', '  function scoreFlight(')
+    + part('  function animateMove(', '  // ── turns')
     + part('  function resetTurn(', '  // the game\'s statistics record:');
   const nextCode = part('  function next(', '  // The computer\'s turn:');
+  const hostAnimationCode = part('  function hostAnimationAt(', '  async function startLink()');
   const ratings = part('const BANDS =', '// Owner 2026-12-02: preview each bonus look').replace(/^export /gm, '');
   const linkCode = part('  function linkNotice()', '  function cancelShuffle()');
   const cards = part('  const meaningWord =', '  let meaningBusy =') + part('  const cardWords =', '  function paintSay(');
@@ -1177,13 +1181,19 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       remoteMs: 0, STILL_THINKING_MS: 30000, away: [], goneSince: [], linkNote: '', linkHtml: '', linkDraft: null, sentDraft: null,
       moveNotice: '', localOpen: true, startWaits: () => false,
       isOut: p => !!T.outOf(ctx.S)[p], say: { querySelector: selector => selector === '.mc-link' ? linkLine : null },
-      shown: 0, thinking: false, toast: false, handOver: false, linkUp: true, ended: '', party: { ready: true, seated: true },
+      shown: 0, thinking: false, toast: false, handOver: false, linkUp: true, ended: '', party: { ready: true, seated: true, flush() {}, announce() {} },
       tilesMoveCue, turnCuePending: false, turnStartedAt: null, cues: [], playCue: cue => ctx.cues.push(cue),
       draft: [], stashedDraft: null, sel: -1, mode: 'play', picks: new Set(), levels: null, cursor: null, blankFor: -1, turnHints: ['remember hint'], redoStack: [],
       press: null, rackGap: -1, fresh: null, msg: null, tb: {}, n: 15, lang: 'en', settings: {}, dict: {}, histOf: null,
       motionOn: () => false, motion: { offsetWidth: 390, querySelectorAll: () => [] }, scoreFlights: [], shuffleFlights: [], incomingReveal: null,
-      finishScoreFlight() {}, scoreCount: null, flightNext: false, turnCueAfterFlight: false,
-      scoreFlight: (move, before, waitForTiles) => ctx.scoreFlights.push({ p: move.p, score: move.score, waitForTiles }),
+      scoreCount: null, cancelScoreFlight: null, moveAnimation: null, hostAnimating: false, flightEndedAt: 0, clockResumedAt: null,
+      turnAnimationState: () => ({ active: !!ctx.moveAnimation }),
+      scoreFlight: (move, before, waitForTiles, finish) => {
+        ctx.scoreFlights.push({ p: move.p, score: move.score, waitForTiles });
+        ctx.scoreCount = { move, to: ctx.S.scores[move.p] };
+        ctx.finishAnimation = () => finish(true);
+      },
+      writeScore() {}, endStepWaiting: false, rackFlight: () => [],
       landings: [],
       BLANK, STANDARD, wordsMade, LABEL: { d: 'l2', t: 'l3', D: 'w2', T: 'w3' }, sizeOf, premiums, centre: T.centre, valueOf: T.valueOf,
       iconOf, nameOf: (s, p) => s.players[p].name, cpu: p => !!ctx.S.players[p].cpu, remote: p => ctx.linked && p !== ctx.linkMe,
@@ -1191,8 +1201,9 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       rackOf: p => [...ctx.S.racks[p]], inDraft: i => ctx.draft.some(d => d.slot === i),
       rackEl: { innerHTML: '' }, dock: { innerHTML: '' }, voteEl: { hidden: true, innerHTML: '', querySelectorAll: () => [], addEventListener: (_, fn) => { ctx.voteClick = fn; } },
       status: { querySelector: s => s === '.ps.pc0 .tm' ? chip : otherChip }, play: { classList: { toggle() {} } }, app: { isConnected: true },
-      timers: [], setTimeout: fn => { ctx.timers.push(fn); ctx.clearNotice = fn; }, document: { visibilityState: 'visible' }, setInterval: fn => { ctx.tickNow = fn; return 1; }, clearInterval() {},
-      refit() {}, zoomOut() {}, paintSay() {}, paintReactionDock() {}, paintAll: () => ctx.paintVote(), think() {}, putSave() {}, finish() {}, countAchievements() {}, quiet() {},
+      timers: [], setTimeout: fn => { ctx.timers.push(fn); ctx.clearNotice = fn; }, document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} }, setInterval: fn => { ctx.tickNow = fn; return 1; }, clearInterval() {},
+      matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+      refit() {}, zoomOut() {}, paintSay() {}, paintReactionDock() {}, paintAll: () => ctx.paintVote(), botStarts: 0, think: () => ctx.botStarts++, putSave() {}, finish() {}, countAchievements() {}, quiet() {},
       statsNow: () => ({}), recorded: 0, drawn: [], evaluated: [], recordMove: () => ctx.recorded++, noteMove() {},
       drew: (...args) => ctx.drawn.push(args), familiar: null,
       findMoves: s => { ctx.evaluated.push(s); return [{ score: 20, word: 'cat' }]; },
@@ -1200,9 +1211,9 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       rateOn: () => false, rareOn: () => false, bestOn: () => false, bonusMark: () => '', wordLink: w => esc(w), count() {}, ICON: { hint: '' } };
     const linkLine = { outerHTML: '' };
     const clean = part('export function guestAction', 'export const exchangeLetters').replace('export ', '');
-    runInNewContext(clean + ratings + code + nextCode + linkCode + cards + history + marks + board + topics + tickCode
+    runInNewContext(clean + ratings + code + nextCode + hostAnimationCode + linkCode + cards + history + marks + board + topics + tickCode
       + '\nthis.turnTime = turnMs; this.totalTime = timeOf; this.canMove = myTurn; this.card = () => moveCard(S.moves.length - 1, "me"); this.latest = lastMove;', ctx);
-    ctx.landTiles = (board, placed) => ctx.landings.push(placed.map(x => x.ch).join(''));
+    ctx.landTiles = (board, placed) => { ctx.landings.push(placed.map(x => x.ch).join('')); return []; };
     ctx.advance = ms => { now += ms; };
     ctx.number = number; ctx.chip = chip; ctx.linkLineEl = linkLine;
     return ctx;
@@ -1218,6 +1229,51 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     check(`screen: remote play with catch-up=${replaying}, motion=${motion} uses the mover's seat`,
       [c.S.turn, c.landings, plain(c.scoreFlights), c.drawn.length],
       [0, animated ? ['cat'] : [], animated ? [{ p: 1, score: c.S.moves.at(-1).score, waitForTiles: true }] : [], 0]);
+    check('a skipped animation releases the local turn and plays its cue immediately',
+      [c.canMove(), c.cues.length], [!animated, animated || replaying ? 0 : 1]);
+  }
+  {
+    const placed = [...'cat'].map((ch, i) => ({ r: 7, c: 7 + i, ch }));
+    for (const kind of ['local', 'host', 'bot']) {
+      const c = screen(2, { veto: false, open: true, time: { per: 'move', seconds: 1 } });
+      c.open = true;
+      c.motionOn = () => true;
+      if (kind === 'host') c.linked = c.host = true;
+      if (kind === 'bot') c.S.players[1].cpu = 'normal';
+      c.act({ type: 'place', placed });
+      for (let i = 0; i < 4; i++) { c.advance(1000); c.tickNow(); }
+      check(`${kind}: while scoring, no turn, time, cue, timeout, or bot search starts`,
+        [c.turnStartedAt, c.canMove(), c.totalTime(0), c.turnTime(), c.remoteMs, c.botStarts, c.S.log.length],
+        [null, false, 120, 0, 0, 0, 1]);
+      c.finishAnimation();
+      check(`${kind}: score completion releases the next turn immediately`,
+        [c.turnStartedAt, c.canMove(), c.botStarts], [104000, kind === 'local', kind === 'bot' ? 1 : 0]);
+      c.advance(250); c.tickNow();
+      check(`${kind}: the first tick counts only time since score completion`,
+        [c.turnTime(), c.S.log.length], [kind === 'bot' ? 0 : 250, 1]);
+    }
+    const guest = screen(2, { veto: false });
+    guest.linked = true; guest.S.turn = 1; guest.solo = 0;
+    guest.setHostAnimating(guest.hostAnimationAt({ turnAnimation: { id: 'game', n: 1, active: true } }, 1));
+    guest.act({ type: 'place', placed }, true);
+    guest.advance(3000); guest.tickNow();
+    check('a guest skipping animation waits for the host with its clock and notice paused',
+      [guest.canMove(), guest.turnTime(), guest.turnStartedAt, guest.cues, guest.linkLine()], [false, 0, null, [], '<p class="mc-link"></p>']);
+    guest.setHostAnimating(guest.hostAnimationAt({ turnAnimation: { id: 'game', n: 1, active: false } }));
+    guest.next();
+    check('the host release enables the guest turn and its notice',
+      [guest.canMove(), guest.cues, guest.linkLine().includes('mc-link on')], [true, ['turn'], true]);
+    const watching = screen(2, { veto: false });
+    watching.linked = true; watching.S.turn = 1; watching.solo = 0; watching.motionOn = () => true;
+    let finishLanding;
+    const landing = { finished: new Promise(resolve => { finishLanding = resolve; }), cancel() {} };
+    watching.landTiles = () => [landing];
+    watching.act({ type: 'place', placed }, true);
+    watching.finishAnimation();
+    check('a finished score flight still waits for outstanding tile motion', watching.canMove(), false);
+    finishLanding();
+    await new Promise(resolve => setImmediate(resolve));
+    check('the last animation releases the next turn', watching.canMove(), true);
   }
   for (const lang of ['en','pl']) {
     setLang(lang);
@@ -1394,7 +1450,9 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     c.motionOn = () => true;
     c.advance(800); c.castVote(1, false);
     check(`${lang} screen: acceptance scores, draws, records and animates the played move`, [c.S.moves.at(-1).kind, c.S.vote, c.S.turn, c.recorded, c.drawn.length, plain(c.drawn[0][2]), c.scoreFlights[0]?.score, plain(c.game.evals.at(-1)), c.voteEl.hidden], ['play', null, 1, 1, 1, [...'cat'], c.S.moves.at(-1).score, { best: 20, word: 'cat' }, false]);
-    check(`${lang} screen: acceptance hands over with the next rack hidden`, [c.handOver, c.shown], [true, -1]);
+    check(`${lang} screen: acceptance waits for the score animation before handing over`, [c.handOver, c.shown], [false, -1]);
+    c.finishAnimation();
+    check(`${lang} screen: score completion hands over with the next rack hidden`, [c.handOver, c.shown], [true, -1]);
     check(`${lang} screen: accepted result stays visible briefly`, c.voteEl.innerHTML.includes(t('tiles.vote.accepted')), true);
     c.timers.at(-1)();
     check(`${lang} screen: result card closes after its timer`, [c.voteEl.hidden, c.voteEl.innerHTML], [true, '']);
@@ -1515,7 +1573,8 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       check(`${lang}/${kind}: Veto stays outside the records warning`, $('.help-warn').hidden, true);
       check(`${lang}/${kind}: Veto alone does not make own rules`, $('.tl-rules .state').textContent, t('tiles.rules.standard'));
       check(`${lang}/${kind}: Start is available`, $('.tl-setup-footer [type=submit]').disabled, false);
-      check(`${lang}/${kind}: Start follows Rules in the form`, $('form > .tl-setup-rules').nextElementSibling === $('.tl-setup-footer'), true);
+      check(`${lang}/${kind}: pinned Start follows the setup content and submits its form`,
+        $('.main').nextElementSibling === $('.tl-start-footer') && $('.tl-start-footer [type=submit]').form === $('form'), true);
       check(`${lang}/${kind}: Look has a translated heading`, $('#colours summary').textContent.trim(), t('tiles.visual'));
       if (expected) {
         check(`${lang}/${kind}: Veto has its translated help`, assists.textContent.includes(t('tiles.r.vetoHelp')), true);

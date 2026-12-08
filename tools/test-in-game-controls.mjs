@@ -387,7 +387,11 @@ for (const reduce of [false, true]) {
   assert.equal(win.status, 'won');
   await new Promise(resolve => setTimeout(resolve, 260));
   assert.ok($('.outcome.won'));
-  gameMenu('.result-actions');
+  assert.deepEqual([...document.querySelectorAll('.result-actions a')].map(a => a.hash), ['#/', '#/new/letters']);
+  assert.ok($('.result-actions .btn-outline svg[aria-hidden=true]'));
+  assert.equal($('.result-actions .btn-primary span').textContent, t('games.new'));
+  assert.equal($('.result-head [data-keep]').getAttribute('aria-pressed'), 'false');
+  assert.ok($('.result .mean'));
   assert.equal(!!$('.lt-win-pulse'), !reduce);
   assert.equal(document.querySelectorAll('.lt-confetti i').length, reduce ? 0 : 48);
   stop();
@@ -395,6 +399,8 @@ for (const reduce of [false, true]) {
   await lettersGameScreen(root, win.id, true);
   assert.ok($('.outcome.won'));
   assert.equal($('.lt-confetti, .lt-win-pulse'), null);
+  assert.equal($('.result-actions'), null);
+  assert.ok($('.result-head [data-keep]'));
 }
 reducedMotion = false;
 
@@ -507,7 +513,7 @@ function stepScore(ms) {
   }
 }
 window.HTMLElement.prototype.animate = function () {
-  const animation = {};
+  const animation = { finished: Promise.resolve(), cancel() {} };
   flights.set(this, animation);
   return animation;
 };
@@ -618,25 +624,41 @@ for (const bonus of [50, 0]) {
   assert.equal($('.ps-bingo'), null);
   stop();
 }
+const resultStyles = document.createElement('style');
+resultStyles.textContent = readFileSync(new URL('../app/css/app.css', import.meta.url), 'utf8');
+document.head.append(resultStyles);
 for (const hints of [0, 1]) {
   const state = newTiles({ lang: 'en', players: [{}, { cpu: 'expert' }], first: 0, seed: 3 });
   state.hints[0] = hints;
   const game = { ...base('tiles'), id: 'tiles-result-' + hints, state: resign(state, 0), toasted: true };
   stop = await open(tilesGameScreen, game);
   // owner 2026-12-02 (4B): the round settings have their own section; the score card is just "Final score"
-  assert.equal($('.result > .eyebrow').textContent, t('tiles.end.final'));
+  assert.equal($('.result-head > .eyebrow').textContent, t('tiles.end.final'));
+  const keep = $('.result-head [data-keep]');
+  assert.equal(keep.textContent, '');
+  assert.equal(keep.getAttribute('aria-label'), t('lastGames.keep'));
+  assert.equal(keep.title, t('lastGames.keep'));
+  const button = getComputedStyle(keep);
+  assert.equal(button.width, '44px');
+  assert.equal(button.minHeight, '44px');
+  assert.equal(button.borderTopWidth, '0px');
+  assert.equal(button.backgroundColor, 'rgba(0, 0, 0, 0)');
+  const star = getComputedStyle(keep.querySelector('svg.keep-star'));
+  assert.equal(star.display, 'inline-block');
+  assert.equal(star.width, '20px');
   assert.deepEqual([...document.querySelectorAll('.result-stats span')].map(el => el.textContent),
     hints ? [`1 ${plural(1, 'tiles.end.hints')}`] : []);
   stop();
 }
+resultStyles.remove();
 assert.equal(intervals.size, 0);
 Object.assign(globalThis, { setInterval: realInterval, clearInterval: realClear });
 // Dismiss queued achievement notices before tearing down the document their callbacks use.
 while ($('.achievement-notice')) $('.achievement-notice').click();
 
 // Use the real router and browser history, including Back after going Forward.
-const waitFor = async (condition, message) => {
-  for (let attempt = 0; attempt < 100; attempt++) {
+const waitFor = async (condition, message, attempts = 100) => {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     if (condition()) return;
     await new Promise(resolve => setTimeout(resolve, 5));
   }
@@ -723,10 +745,35 @@ for (const game of [
   await screen(list, 'games');
   $(`.save[data-id="${game.id}"] .save-resume`).click();
   await screen('#/game/' + game.id, game.mode === 'guess' ? 'game' : game.mode);
-  $('.save-exit, .tl-exit').click();
+  const exit = $('.save-exit, .tl-exit');
+  assert.equal(exit.textContent, 'Save & exit');
+  assert.equal(exit.querySelector('svg').getAttribute('aria-hidden'), 'true');
+  assert.ok(exit.querySelector('svg path[d^="M5 19V5"]'));
+  exit.click();
   await screen(list, 'games');
   assert.ok($(`.save[data-id="${game.id}"] .save-resume`));
   arrow();
+  await screen('#/', 'menu');
+}
+
+// Continue shows the score immediately, then adds the interactive match details.
+{
+  let state = newTiles({ lang: 'en', players: [{ name: 'Player' }, { name: 'Opponent' }],
+    first: 0, seed: 3, rules: { rating: false } });
+  while (!state.over) state = tilesApply(state, { type: 'pass' });
+  const game = { ...base('tiles'), id: 'tiles-continue', state };
+  putSave(game);
+  location.hash = '#/game/' + game.id;
+  await screen(location.hash, 'tiles');
+  await waitFor(() => $('[data-act=endGo]'), 'rack settlement shows Continue', 500);
+  $('[data-act=endGo]').click();
+  assert.ok($('.tl-result'));
+  assert.equal($('.tl-endstep, .tl-end-summary'), null);
+  await waitFor(() => $('.tl-end-summary'), 'result details are added after the score');
+  assert.equal($('.tl-summary-moves').children.length, state.moves.length);
+  $('[data-replay]').click();
+  assert.equal($('.tl-replay-controls').hidden, false);
+  $('.result-actions a[href="#/"]').click();
   await screen('#/', 'menu');
 }
 

@@ -29,6 +29,7 @@ function table(players = 3, rules = {}, board = 'classic', saved) {
   h.session = createHost({
     players, me: 0, known: saved?.known, locked: !!saved?.known,
     game: () => ({ id: h.id, title: 'Game 1', setup: setupOf(h.S), log: h.S.log }),
+    extra: () => h.extra ?? {},
     ...(saved ? { restore: log => {
       try { h.S = log.slice(h.S.log.length).reduce((s, action) => apply(s, action, isWord), h.S); }
       catch { return false; }
@@ -86,6 +87,24 @@ function table(players = 3, rules = {}, board = 'classic', saved) {
     }
   };
   return h;
+}
+{
+  const h = table(2), guest = h.phone('phone', 'address'), messages = [];
+  h.filter = (to, m) => { if (to !== 'host' && ['act', 'here', 'welcome'].includes(m.t)) messages.push(m); return true; };
+  guest.connect(); h.run(); h.session.letIn(guest.conn); h.run();
+  h.S = apply(h.S, place(h.S), isWord);
+  const turnAnimation = { id: h.id, n: h.S.log.length, active: true };
+  h.extra = { turnAnimation };
+  h.session.flush(h.S.log, h.extra); h.run();
+  check('an optional animation pause travels alongside, outside of the committed action',
+    [messages.at(-1)?.turnAnimation, guest.S.log, guest.S.turn], [turnAnimation, h.S.log, 1]);
+  h.session.restart(); h.run();
+  check('a reconnect during an animation receives the same pause', [messages.at(-1)?.t, messages.at(-1)?.turnAnimation],
+    ['welcome', turnAnimation]);
+  h.extra = { turnAnimation: { ...turnAnimation, active: false } };
+  h.session.announce(); h.run();
+  check('animation release uses the ordinary presence update with the same log', [messages.at(-1)?.t, messages.at(-1)?.turnAnimation, guest.S.log],
+    ['here', h.extra.turnAnimation, h.S.log]);
 }
 {
   for (const [num, board] of [[2, 'classic'], [2, 'big'], [10, 'big']]) {
