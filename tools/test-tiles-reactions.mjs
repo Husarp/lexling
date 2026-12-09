@@ -21,6 +21,8 @@ globalThis.fetch = async path => {
   return { arrayBuffer: async () => Uint8Array.from(buffer).buffer };
 };
 
+localStorage.setItem('wg.settings', JSON.stringify({ tilesReactions: false }));
+
 const { tilesGameScreen } = await import('../app/js/tiles-game.js');
 const { settingsScreen } = await import('../app/js/screens.js');
 const { newGame: save } = await import('../app/js/store.js');
@@ -97,13 +99,21 @@ try {
   await new Promise(resolve => setImmediate(resolve));
   const toggle = $('.tl-reaction-toggle'), picker = $('.tl-reaction-picker'), rack = $('.tl-rack');
   check(toggle.hidden, true, 'no button while waiting for the first peer');
+  listeners.get('connected')({ id: 'other', role: 'host', address: 'BB' });
+  peer({ t: 'hello', v: PROTOCOL }, 'other');
+  $('#net-seat').click();
+  const seats = document.getElementById('net-seat-list');
+  check([seats.getAttribute('aria-label'), [...seats.children].map(option => option.dataset.value)],
+    ['Miejsce', ['1', '2']], 'the seat picker labels and offers only available seats');
+  seats.querySelector('[data-value="2"]').click();
+  check([$('#net-seat-list [aria-selected=true]').dataset.value, document.activeElement === $('#net-seat')],
+    ['2', true], 'choosing a seat updates the field and restores focus');
+  $('[data-act=netLetIn]').click();
+  check(sent.findLast(message => message.t === 'welcome').seat, 2, 'letting the peer in uses the chosen seat');
   listeners.get('connected')({ id: 'phone', role: 'host', address: 'AA' });
   peer({ t: 'hello', v: PROTOCOL });
   $('[data-act=netLetIn]').click();
-  listeners.get('connected')({ id: 'other', role: 'host', address: 'BB' });
-  peer({ t: 'hello', v: PROTOCOL }, 'other');
-  $('[data-act=netLetIn]').click();
-  check([toggle.hidden, toggle.disabled, toggle.getAttribute('aria-label')], [false, false, 'Reakcje'], 'linked play enables the translated button by default');
+  check([toggle.hidden, toggle.disabled, toggle.getAttribute('aria-label')], [false, false, 'Reakcje'], 'linked play enables the translated button with a saved reactions-off preference');
   check([$('.ps.on .ps-head .nm .you')?.textContent, $('.ps.pc1 .ps-scoreline .tm-value')?.textContent],
     ['(Ty)', '0:00'], 'linked play keeps the local seat label and the remote clock');
   document.dispatchEvent(new window.Event('pause'));
@@ -198,16 +208,7 @@ try {
   $('[data-act=options]').click();
   const dlg = document.querySelector('.game-options');
   dlg.querySelector('[data-tab=players]').click();
-  const preference = dlg.querySelector('[data-key=tilesReactions]');
-  preference.click();
-  check([toggle.hidden, picker.hidden, $('.tl-reaction-pop'), JSON.parse(localStorage.getItem('wg.settings')).tilesReactions],
-    [true, true, null, false], 'turning reactions off hides the picker and clears the current reaction immediately');
-  now += REACTION_WINDOW;
-  peer({ t: 'reaction', id: 'game', icon: 'joy' });
-  check($('.tl-reaction-pop'), null, 'muted phones ignore incoming reactions');
-  check(sent.at(-1), { t: 'reaction', id: 'game', p: 1, icon: 'joy' }, 'a muted host still relays to other phones');
-  preference.click();
-  check([toggle.hidden, JSON.parse(localStorage.getItem('wg.settings')).tilesReactions], [false, true], 'turning reactions back on restores the picker');
+  check(dlg.querySelector('[data-key=tilesReactions]'), null, 'game options omit the reactions preference');
   dlg.querySelector('.gs-close').click();
   toggle.click();
   listeners.get('disconnected')({ id: 'phone' });
@@ -219,10 +220,7 @@ try {
   await settingsScreen(root, null, () => {});
   check($('[data-section=about] a[href="img/reactions/LICENSE.txt"]').textContent,
     'Reaction icons by Google (Noto Emoji, Apache 2.0)', 'About links to the Noto Emoji licence');
-  const settingsToggle = $('[data-section=tiles] [data-toggle=tilesReactions]');
-  check([settingsToggle.getAttribute('aria-label'), settingsToggle.getAttribute('aria-checked')], ['Reactions', 'true'], 'Tiles settings expose the same preference in English');
-  settingsToggle.click();
-  check(JSON.parse(localStorage.getItem('wg.settings')).tilesReactions, false, 'Tiles settings save the preference');
+  check($('[data-section=tiles] [data-toggle=tilesReactions]'), null, 'Tiles settings omit the reactions preference');
 } finally {
   Date.now = realNow;
   globalThis.setTimeout = realSetTimeout;

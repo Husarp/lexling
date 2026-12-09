@@ -219,9 +219,11 @@ export function cleanUpdate() {
 
 // Out of the app: the desktop wrapper through its Python bridge, Android through the update plugin (window.open does
 // nothing inside the Android app - Reckless Driving found), a browser the ordinary way.
-export function openUrl(url) {
-  const api = window.pywebview?.api, P = updater();
-  if (api?.open_url) api.open_url(url);
-  else if (P?.openUrl) P.openUrl({ url }).catch(() => {});
-  else window.open(url, '_blank', 'noopener');
+export async function openUrl(url) {
+  try {
+    const api = window.pywebview?.api, P = updater();
+    if (api?.open_url) await api.open_url(url);
+    else if (P?.openUrl) await P.openUrl({ url });
+    else window.open(url, '_blank', 'noopener');
+  } catch { /* The browser may be unavailable. */ }
 }

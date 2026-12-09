@@ -65,7 +65,7 @@ const { settings } = await import('../app/js/store.js');
 const { ACCENTS, PALETTES, applyTheme, applyAccent, gameAppearanceRows, wireSettingRows } = await import('../app/js/ui.js');
 const { t, setLang } = await import('../app/js/i18n.js');
 check('old settings get Classic and retain the saved theme and accent', [settings.palette, settings.theme, settings.accent], ['classic', 'system', 'blue']);
-check('old settings get rating-only move details and default rarity limits', [settings.tilesUnder, settings.tilesRareTiers], ['rating', [1, 5, 20]]);
+check('old settings get rating-only move details and no retired defaults', [settings.tilesUnder, settings.tilesRareTiers, settings.tilesReactions], ['rating', undefined, undefined]);
 check('five whole palettes are offered', Object.keys(PALETTES), ['classic', 'paper', 'ocean', 'forest', 'contrast']);
 applyAccent();
 const accent = html.style['--accent'];
@@ -133,7 +133,7 @@ for (const lang of ['en', 'pl']) {
   const markup = root.innerHTML, updatesAt = markup.indexOf('data-section="updates"'), newsAt = markup.indexOf('href="#/whatsnew"');
   check(`${lang}: What's new comes after Updates`, updatesAt >= 0 && newsAt > updatesAt, true);
   check(`${lang}: Tiles heading is translated`, root.innerHTML.split('data-section="tiles"')[1].split('</summary>')[0].includes(t('mode.tiles')), true);
-  for (const key of ['tiles.under', 'tiles.underHelp', 'tiles.under.rating', 'tiles.under.rarity', 'tiles.under.both', 'set.rareTiers', 'set.rareTiersHelp', 'set.rareReset', 'tiles.rare.tier.purple', 'tiles.rare.tier.gold', 'tiles.rare.tier.blue']) check(`${lang}: ${key} is translated`, t(key) !== key, true);
+  for (const key of ['tiles.under', 'tiles.underHelp', 'tiles.under.rating', 'tiles.under.rarity', 'tiles.under.both']) check(`${lang}: ${key} is translated`, t(key) !== key, true);
   for (const key of ['general', 'display', 'time', 'online', 'about']) {
     check(`${lang}: ${key} category has a translated heading`, t('set.section.' + key) !== 'set.section.' + key && root.innerHTML.includes(t('set.section.' + key)), true);
   }
@@ -143,28 +143,14 @@ for (const lang of ['en', 'pl']) {
     root.querySelectorAll('[data-k="tilesUnder"]').find(b => b.dataset.v === value).fire();
     check(`${lang}: move detail choice persists and refreshes without changing theme`, [settings.tilesUnder, JSON.parse(stored.get('wg.settings')).tilesUnder, refreshes, settings.theme], [value, value, before + 1, theme]);
   }
-  const inputs = root.querySelectorAll('[data-rare-tier]');
-  check(`${lang}: three integer percentage inputs have translated accessible labels`, inputs.map(i => [i.attrs.min, i.attrs.max, i.attrs.step, i.attrs['aria-label']]), ['purple', 'gold', 'blue'].map(tier => ['1', '100', '1', t('tiles.rare.tier.' + tier)]));
-  check(`${lang}: rarity help includes both vocabulary sizes`, root.innerHTML.includes(t('set.rareTiersHelp', { pl: '60 000', en: '41 158' })), true);
-  const persisted = () => JSON.parse(stored.get('wg.settings')).tilesRareTiers;
-  for (const [values, expected] of [[[2, 10, 40], [2, 10, 40]], [[2, 2, 40], [1, 5, 20]], [[0, 5, 20], [1, 5, 20]], [[1, 5, 101], [1, 5, 20]], [[1, 5.5, 20], [1, 5, 20]], [['', 5, 20], [1, 5, 20]], [[20, 50, 100], [20, 50, 100]]]) {
-    inputs.forEach((input, i) => { input.value = String(values[i]); });
-    inputs[0].fire(inputs[0], 'change');
-    check(`${lang}: changing limits persists and displays cleaned values`, [persisted(), inputs.map(i => +i.value)], [expected, expected]);
-  }
-  root.querySelector('#rare-reset').fire();
-  check(`${lang}: Reset restores and shows 1 / 5 / 20`, [persisted(), inputs.map(i => +i.value)], [[1, 5, 20], [1, 5, 20]]);
-  settings.tilesRareTiers = [99, 2, 0];
-  const old = new Element();
-  await settingsScreen(old, null, () => {});
-  check(`${lang}: corrupt saved limits are cleaned before rendering`, old.querySelectorAll('[data-rare-tier]').map(i => +i.value), [1, 5, 20]);
+  check(`${lang}: Tiles settings omit retired controls`, /data-rare-tier|rare-reset|data-toggle="tilesReactions"/.test(root.innerHTML), false);
   const accents = root.querySelectorAll('[data-accent]');
   check(`${lang}: all accent choices expose translated names`, accents.map(b => b.attrs['aria-label']),
     Object.keys(ACCENTS).map(name => t('accent.' + name)));
-  accents.find(b => b.dataset.accent === 'slate').fire();
-  check(`${lang}: selecting Slate persists it and updates the pressed state`,
+  accents.find(b => b.dataset.accent === 'pearl').fire();
+  check(`${lang}: selecting Pearl persists it and updates the pressed state`,
     [JSON.parse(stored.get('wg.settings')).accent, accents.filter(b => b.attrs['aria-pressed'] === 'true').map(b => b.dataset.accent)],
-    ['slate', ['slate']]);
+    ['pearl', ['pearl']]);
   const buttons = root.querySelectorAll('[data-palette-choice]');
   check(`${lang}: every palette has its translated accessible name`, buttons.map(b => b.attrs['aria-label']), Object.keys(PALETTES).map(id => t('palette.' + id)));
   check(`${lang}: Colours follows Theme and precedes Accent`, root.innerHTML.indexOf(t('set.theme')) < root.innerHTML.indexOf(t('set.paletteDesc')) && root.innerHTML.indexOf(t('set.paletteDesc')) < root.innerHTML.indexOf(t('set.accentDesc')), true);
@@ -204,7 +190,9 @@ for (const id of ['paper', 'ocean', 'forest', 'contrast']) for (const theme of [
   if (id === 'contrast') check(`${theme}: high contrast muted text and boundaries`, ratio(tok['--text-dim'], tok['--surface-2']) >= 4.5 && ratio(tok['--line-soft'], tok['--surface-2']) >= 3, true);
 }
 check('two full rows of six accent choices', Object.keys(ACCENTS).length, 12);
-for (const name of ['slate', 'copper', 'olive', 'plum']) {
+const colourNames = { pearl: ['Pearl', 'Perłowa biel'], caramel: ['Caramel', 'Karmelowy'],
+  lime: ['Lime', 'Limonka'], ice: ['Ice blue', 'Lodowy błękit'] };
+for (const [name, labels] of Object.entries(colourNames)) {
   for (const [theme, surface] of [['dark', '#304536'], ['light', '#EDE3CE']]) {
     Object.assign(settings, { accent: name, theme });
     applyTheme();
@@ -217,6 +205,6 @@ for (const name of ['slate', 'copper', 'olive', 'plum']) {
     ].every(ratio => ratio >= 4.5), true);
   }
   const names = ['en', 'pl'].map(lang => { setLang(lang); return t('accent.' + name); });
-  check(`${name}: has a distinct label in both languages`, names[0] !== names[1], true);
+  check(`${name}: has the chosen label in both languages`, names, labels);
 }
 console.log(`all ${passed} theme tests passed`);

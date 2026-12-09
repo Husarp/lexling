@@ -693,7 +693,7 @@ test('visible polling and event hints leave a hidden WebView alone', async () =>
   assert.equal(game.calls('getState').length, first + 1);
 });
 
-test('Settings renders native fields and sends partials without losing an in-flight edit', async () => {
+test('Settings renders shared pickers and sends partials without losing an in-flight edit', async () => {
   const save = pending();
   const game = await boot({ hash: '#/settings', snapshot: {
     updateSettings: { ...prefs, updateNotifications: false }, staged: readyWeb,
@@ -712,30 +712,47 @@ test('Settings renders native fields and sends partials without losing an in-fli
   assert.equal(get('[data-ota-field=updateNotifications]').hidden, false);
   assert.deepEqual([...host.querySelectorAll('h3')].map(heading => heading.textContent),
     ['Update automatically', 'Notifications and new releases', 'Download limits']);
-  assert.equal(host.querySelector('select'), get('[data-ota-field=checkFrequency] select'));
-  assert.equal(host.querySelectorAll('.ota-limits select').length, 2);
-  assert.equal(host.querySelectorAll('select').length, 3);
-  assert.equal(get('[data-ota-field=wifiLimitMb] option[value="20"]').textContent, '20 MB');
+  assert.equal(host.querySelectorAll('.ota-limits .setup-picker-field').length, 2);
+  assert.equal(host.querySelectorAll('.setup-picker-field').length, 3);
   assert.ok(game.get('#support [data-ota-action=logs]'));
   assert.equal(get('[data-ota-action=logs]'), null);
   assert.equal(get('[data-ota-check]').textContent, 'Update available for Lexling ' + update);
   assert.match(get('[data-ota-check-time]').textContent, /^Last checked /);
   assert.match(game.get('[data-ota-versions]').textContent, /Published.*Available on this phone.*Downloaded.*Installed/);
-  const mobile = get('[data-ota-field=mobileLimitMb] select');
-  mobile.value = '0';
-  mobile.dispatchEvent(new game.window.Event('change', { bubbles: true }));
+  const mobile = get('#ota-mobileLimitMb');
+  mobile.click();
+  const list = game.get('#ota-mobileLimitMb-list');
+  assert.equal(list.getAttribute('aria-label'), 'Mobile data download limit');
+  list.querySelector('[data-value="0"]').click();
   await flush();
   assert.deepEqual(game.calls('setUpdateSettings'), [[{ mobileLimitMb: 0 }]]);
   await game.emit('updateSettingsChanged', { mobileLimitMb: 5 });
-  assert.equal(mobile.value, '0');
-  assert.equal(mobile.disabled, true);
+  assert.equal(list.querySelector('[aria-selected=true]').dataset.value, '0');
+  assert.equal(mobile.getAttribute('aria-disabled'), 'true');
+  mobile.click();
+  assert.equal(list.hidden, true);
   game.state.updateSettings.mobileLimitMb = 0;
   save.resolve(game.state.updateSettings);
   await flush();
-  assert.equal(mobile.disabled, false);
+  assert.equal(mobile.getAttribute('aria-disabled'), 'false');
   for (const action of ['github', 'maintenance', 'logs']) game.get('[data-ota-action=' + action + ']').click();
   await flush();
   for (const method of ['openReleases', 'settings', 'logs']) assert.equal(game.calls(method).length, 1);
+});
+
+test('Settings saves the Wi-Fi download limit as a number and restores it when rendered again', async () => {
+  const game = await boot({ hash: '#/settings' });
+  await game.ready();
+  game.renderSettings();
+  game.click('#ota-wifiLimitMb');
+  const list = game.get('#ota-wifiLimitMb-list');
+  assert.equal(list.getAttribute('aria-label'), 'Wi-Fi download limit');
+  assert.match(list.querySelector('[aria-selected=true]').textContent, /20 MB/);
+  list.querySelector('[data-value="-1"]').click();
+  await flush();
+  assert.deepEqual(game.calls('setUpdateSettings'), [[{ wifiLimitMb: -1 }]]);
+  game.renderSettings();
+  assert.equal(game.get('#ota-wifiLimitMb-list [aria-selected=true]').dataset.value, '-1');
 });
 
 test('the delay switch defaults on and saves to localStorage and the OTA bridge', async () => {
@@ -757,21 +774,33 @@ test('Settings adds When Lexling opens after the shell advertises it', async () 
     updateSettings: { ...prefs, checkFrequencies: ['open', '1h', '6h', '24h'] },
   } });
   game.renderSettings();
-  const select = game.get('[data-ota-field=checkFrequency] select');
-  const options = () => [...select.options].map(option => option.value);
+  const field = game.get('#ota-checkFrequency');
+  const list = game.get('#ota-checkFrequency-list');
+  const options = () => [...list.children].map(option => option.dataset.value);
   assert.deepEqual(options(), ['1h', '6h', '24h']);
   await game.ready();
   assert.deepEqual(options(), ['open', '1h', '6h', '24h']);
-  assert.equal(select.options[0].textContent, 'When Lexling opens');
-  assert.equal(select.value, '6h');
-  select.value = 'open';
-  select.dispatchEvent(new game.window.Event('change', { bubbles: true }));
+  assert.equal(list.firstElementChild.querySelector('span').textContent, 'When Lexling opens');
+  assert.equal(list.querySelector('[aria-selected=true]').dataset.value, '6h');
+  const key = (element, key) => element.dispatchEvent(new game.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  field.focus();
+  key(field, 'ArrowDown');
+  assert.equal(game.window.document.activeElement, list);
+  key(list, 'Home');
+  key(list, 'Escape');
+  assert.equal(game.window.document.activeElement, field);
+  assert.deepEqual(game.calls('setUpdateSettings'), []);
+  key(field, 'ArrowDown');
+  key(list, 'Home');
+  key(list, 'Enter');
+  assert.equal(game.window.document.activeElement, field);
   await flush();
   assert.deepEqual(game.calls('setUpdateSettings'), [[{ checkFrequency: 'open' }]]);
   setLang('pl');
   game.renderSettings();
-  const pl = game.get('[data-ota-field=checkFrequency] select');
-  assert.deepEqual([...pl.options].map(option => option.textContent),
+  const pl = game.get('#ota-checkFrequency-list');
+  assert.equal(pl.querySelector('[aria-selected=true]').dataset.value, 'open');
+  assert.deepEqual([...pl.children].map(option => option.querySelector('span').textContent),
     ['Przy otwarciu Lexlinga', 'Także co 1 h', 'Także co 6 h', 'Także co 24 h']);
   assert.equal(game.get('[data-ota-field=waitForUpdates] strong').textContent, 'Czekaj na sprawdzone wersje (2 h)');
   assert.equal(game.get('.ota-check-state [data-ota-action=check]').textContent, 'Sprawdź teraz');

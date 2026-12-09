@@ -589,12 +589,12 @@ for (const lang of ['en', 'pl']) {
     winsCard.match(/aria-valuemax="(\d+)" aria-valuenow="(\d+)"/)?.slice(1), ['10', '6']);
   const achievements = [...TIERED, ...CHALLENGES];
   check(`${lang}: All cards use the corresponding game glyph`,
-    cards.map(([, id, body]) => [id, body.match(/class="glyph ([^"]+)"/)?.[1]]),
-    achievements.map(d => [d.id, d.game]));
+    cards.map(([, id, body]) => [id, body.match(/class="glyph ([^"]+)"/)?.[1]]).sort(),
+    achievements.map(d => [d.id, d.game]).sort());
   for (const game of ['guess', 'letters', 'connect', 'tiles']) {
     tabClicks.get(game)();
-    check(`${lang}: ${game} tab shows only its cards`, [...root.innerHTML.matchAll(/data-ach="([^"]+)"/g)].map(m => m[1]),
-      achievements.filter(d => d.game === game).map(d => d.id));
+    check(`${lang}: ${game} tab shows only its cards`, [...root.innerHTML.matchAll(/data-ach="([^"]+)"/g)].map(m => m[1]).sort(),
+      achievements.filter(d => d.game === game).map(d => d.id).sort());
     check(`${lang}: ${game} tab cards omit game glyphs`,
       [...root.innerHTML.matchAll(/<button[^>]*data-ach="[^"]+"[^>]*>([\s\S]*?)<\/button>/g)].some(([, body]) => body.includes('class="glyph ')), false);
   }
@@ -615,6 +615,42 @@ for (const lang of ['en', 'pl']) {
   check(`${lang}: Statistics game tabs have icons and translated accessible names`, ...gameTabLabels(root.innerHTML, 'stats.general'));
   check(`${lang}: Statistics has no achievements button`, root.innerHTML.includes('href="#/achievements"'), false);
 }
+
+const achievementGrids = () => [...JSDOM.fragment(root.innerHTML).querySelectorAll('.ach-grid')]
+  .map(grid => [...grid.querySelectorAll('[data-ach]')].map(card => card.dataset.ach));
+const { n: priorProgress, got: priorAwards } = stats.ach;
+const priorTimeMs = stats.timeMs;
+stats.timeMs = 0;
+stats.ach.n = {
+  'general.time': 0.801, 'guess.finished': 4, 'letters.finished': 20,
+  'connect.words': 200, 'connect.boards': 24, 'connect.bonus': 40,
+  'letters.green': 1000, 'tiles.words': 5000,
+};
+stats.ach.got = { 'letters.yellowRow': now, 'tiles.bingo': now, 'tiles.multiplayerWins#3': now };
+setLang('en');
+achievementsScreen(root);
+check('All milestones use next-tier fractions, tier and game order, then name where applicable', achievementGrids()[0], [
+  'general.time', 'letters.finished', 'connect.bonus', 'connect.words', 'connect.boards', 'guess.finished',
+  'letters.green', 'tiles.words', multiplayerWins, 'tiles.bestMove', 'tiles.letters', 'general.days',
+]);
+check('All challenges keep their own grid and put earned cards in game order', achievementGrids()[1]?.slice(0, 3),
+  ['letters.yellowRow', 'tiles.bingo', 'letters.longHaul']);
+
+stats.ach.n['tiles.bestMove'] = 84;
+stats.ach.n['tiles.letters'] = 9000;
+tabClicks.get('tiles')();
+check('Tiles milestones use overall completion and break ties by English name', achievementGrids()[0],
+  [multiplayerWins, 'tiles.words', 'tiles.bestMove', 'tiles.letters']);
+check('Tiles challenges put earned cards first and sort locked cards by name', achievementGrids()[1]?.slice(0, 4),
+  ['tiles.bingo', 'tiles.winByHundred', 'tiles.boardSizes', 'tiles.smallTriple']);
+setLang('pl');
+achievementsScreen(root);
+check('Tiles milestone ties use the current Polish names', achievementGrids()[0],
+  ['tiles.words', multiplayerWins, 'tiles.bestMove', 'tiles.letters']);
+tabClicks.get('all')();
+Object.assign(stats.ach, { n: priorProgress, got: priorAwards });
+stats.timeMs = priorTimeMs;
+
 const { achievementIcon, tierShape } = await import('../app/js/achievement-icons.js');
 check('lifetime Connect bonus uses the plus drawing', achievementIcon('connect.bonus').includes('M17.5 6.5v10m-5-5h10'), true);
 for (const d of [...TIERED, ...CHALLENGES]) check('drawing: ' + d.id, achievementIcon(d.id).includes('undefined'), false);

@@ -5,7 +5,7 @@ import { BINGO, results, usedPremiums, sizeOf, movePointsBreakdown } from './til
 import { feedback } from './letters.js';
 import { BACKUP_SECTIONS, backupPreferences, restoreBackupSections } from './backup-data.js';
 import { boardBonusPreference, boardMaterialPreference } from './board-material.js';
-import { playerAppearance } from './player-icons.js';
+import { migratePlayerColour, playerAppearance } from './player-icons.js';
 
 // "A hard word": the top ~10 % of the uncategorised pool, for the hard-words statistic.
 // Owner, 2026-11-20: one allowance per mode; lifetime records survive eviction.
@@ -20,7 +20,7 @@ const { tilesFrame, tilesBonus, iconShape, iconColor, ...savedSettings } = read(
 export const settings = {
   lang: deviceLanguage(),
   buttonSize: '130', textSize: '100',
-  theme: 'dark', palette: 'classic', accent: 'orange', sound: true, fuzzy: true, lastCheck: 0, latest: '',
+  theme: 'dark', palette: 'classic', sound: true, fuzzy: true, lastCheck: 0, latest: '',
   gamesOrder: {},
   // Older settings may have a selected language without the flag.
   langChosen: savedSettings.lang === 'pl' || savedSettings.lang === 'en',
@@ -37,9 +37,8 @@ export const settings = {
   tilesBoardStyle: 'classic', tilesCb: false, tilesLast: true,
   // Tiles: after each of your moves, how good it was - its points against the best move there was (owner, 2026-09-26)
   tilesRate: true,
-  tilesReactions: true,
   // Under a move: rating, base-word rarity or both; adjustable rarity colour limits (owner, 2026-11-14).
-  tilesUnder: 'rating', tilesRareTiers: [1, 5, 20],
+  tilesUnder: 'rating',
   // Tiles: the tiles on the board raised, like real ones - easier to see (owner, 2026-09-26)
   tiles3d: false,
   // Tiles: the tiles' own colour - yellow, white, cream, wood or mint (owner, 2026-09-26)
@@ -59,6 +58,7 @@ export const settings = {
   // Settings → Time (owner, 2026-09-28): the current time on screen; a reminder of the time played, every remindMin minutes
   showClock: false, playRemind: false, remindMin: 90,
   ...savedSettings,
+  accent: migratePlayerColour(savedSettings.accent ?? 'orange'),
   iconShape: 'star', iconColor: 'green',
   ...playerAppearance({ iconShape, iconColor }),
   tilesBonusLook: boardBonusPreference(savedSettings.tilesBonusLook, tilesBonus) ?? 'auto',
@@ -78,7 +78,8 @@ if (!settings.buttonSize130On) {
 if (!settings.rememberSetupOn) { settings.rememberSetup = true; settings.rememberSetupOn = true; saveSettings(); }
 // Carry the old Join name over once; clearing Your name later must not bring it back (owner, 2026-11-14).
 if (!settings.myNameOn) { settings.myName = (settings.myName?.trim() || settings.btName?.trim() || '').slice(0, 16); settings.myNameOn = true; saveSettings(); }
-if (tilesFrame !== undefined || tilesBonus !== undefined) saveSettings();
+if (tilesFrame !== undefined || tilesBonus !== undefined ||
+    iconColor !== migratePlayerColour(iconColor) || savedSettings.accent !== migratePlayerColour(savedSettings.accent)) saveSettings();
 
 const defaultStats = {
   // wonGuesses / wonRated are the average-win stat; they count only the wins that qualify (see recordEnd)

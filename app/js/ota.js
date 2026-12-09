@@ -6,6 +6,7 @@ import { CLOSE_ICON } from './close-icon.js';
 import { defaults, isNewShell, offers, selectFlow, failureStatus, noticeKey, sizeText, amountText, speedText, failureKind, checkStatus, apkDownloadNote, connectionNoticeDue } from './ota-logic.js';
 
 import { animateNotice } from './notice.js';
+import { setupPicker, wireSetupPicker } from './setup-picker.js';
 
 const plugin = () => typeof window !== 'undefined' && window.Capacitor?.getPlatform?.() === 'android'
   ? window.Capacitor.Plugins?.Ota : null;
@@ -13,6 +14,7 @@ export const otaActive = () => !!plugin();
 
 const events = ['updateStateChanged', 'updateAvailable', 'updateStaged', 'updated', 'rolledBack', 'shellUpdateReady', 'updateSettingsChanged'];
 const hourlyFrequencies = ['1h', '6h', '24h'];
+const downloadLimits = { wifiLimitMb: [5, 20, 50, 100, -1], mobileLimitMb: [0, 5, 20, 50, -1] };
 const button = (action, label, style = 'outline') =>
   `<button type="button" class="btn btn-${style}" data-ota-action="${action}">${label}</button>`;
 const icons = {
@@ -45,63 +47,44 @@ const frequencyValue = (value, frequencies) => {
 const route = () => window.location.hash.replace(/^#\/?/, '').split('/')[0];
 const gameOnScreen = () => ['game', 'host', 'join', 'online'].includes(route());
 
-function selectOptions(key, values) {
-  return values.map(value => {
-    const title = key === 'checkFrequency' ? t('ota.frequency.' + value)
-      : value === -1 ? t('ota.noLimit') : value === 0 ? t('ota.never') : t('ota.mb', { n: value });
-    return `<option value="${value}">${title}</option>`;
-  }).join('');
+function pickerOptions(key, values) {
+  return values.map(value => ({
+    value: String(value),
+    label: key === 'checkFrequency' ? t('ota.frequency.' + value)
+      : value === -1 ? t('ota.noLimit') : value === 0 ? t('ota.never') : t('ota.mb', { n: value }),
+  }));
 }
 
 function controlsMarkup() {
-  const select = (key, values, shortLabel) => `<label class="ota-select" data-ota-field="${key}">
-    <span>${t('ota.' + (shortLabel || key))}</span>
-    <select class="input" aria-label="${t('ota.' + key)}">${selectOptions(key, values)}</select></label>`;
+  const picker = (key, shortLabel = key) => `<div data-ota-field="${key}">
+    ${setupPicker('ota-' + key, t('ota.' + shortLabel), '', t('ota.' + key))}</div>`;
   const switches = keys => keys.map(key => {
     const label = t(key === 'waitForUpdates' ? 'ota.verifiedReleases' : 'ota.' + key);
     return `<div class="row ota-control" data-ota-field="${key}"><strong class="row-text">${label}</strong>
       <button type="button" class="toggle" role="switch" aria-label="${label}"></button></div>`;
   }).join('');
-  return `${select('checkFrequency', hourlyFrequencies)}
+  return `${picker('checkFrequency')}
     ${settingsGroup('automatic', switches(['smallFixes', 'majorUpdates', 'shellUpdates']))}
     ${settingsGroup('notifications', switches(['updateNotifications', 'waitForUpdates']))}
     ${settingsGroup('limits', `<div class="ota-limits">
-      ${select('wifiLimitMb', [5, 20, 50, 100, -1], 'wifi')}
-      ${select('mobileLimitMb', [0, 5, 20, 50, -1], 'mobile')}</div>
+      ${picker('wifiLimitMb', 'wifi')}
+      ${picker('mobileLimitMb', 'mobile')}</div>
       <p class="ota-muted">${t('ota.limitNote')}</p>`)}`;
 }
 
 const settingsGroup = (title, contents) => `<section class="ota-group" data-ota-group="${title}">
   <h3>${t('ota.group.' + title)}</h3>${contents}</section>`;
 
-function paintControls(container, values, disabled) {
-  for (const row of container.querySelectorAll('[data-ota-field]')) {
+function paintSwitches(container, values, disabled) {
+  for (const row of container.querySelectorAll('.ota-control[data-ota-field]')) {
     const key = row.dataset.otaField;
     row.hidden = ['updateNotifications', 'waitForUpdates'].includes(key) && typeof values?.[key] !== 'boolean';
-    const control = row.querySelector('button, select');
-    if (control.matches('button')) {
-      const on = values?.[key] === true;
-      control.classList.toggle('on', on);
-      control.setAttribute('aria-checked', on);
-    } else {
-      let value = values?.[key];
-      if (key === 'checkFrequency') {
-        const frequencies = checkFrequencies(values);
-        if (control.options.length !== frequencies.length) control.innerHTML = selectOptions(key, frequencies);
-        value = frequencyValue(value, frequencies);
-      }
-      if (control.value !== String(value ?? '')) control.value = value ?? '';
-    }
+    const control = row.querySelector('button');
+    const on = values?.[key] === true;
+    control.classList.toggle('on', on);
+    control.setAttribute('aria-checked', on);
     control.disabled = disabled || !values;
   }
-}
-
-function controlChange(target) {
-  const control = target.closest('[data-ota-field] button, [data-ota-field] select');
-  if (!control) return null;
-  const key = control.closest('[data-ota-field]').dataset.otaField;
-  return { [key]: control.matches('button') ? control.getAttribute('aria-checked') !== 'true'
-    : key === 'checkFrequency' ? control.value : Number(control.value) };
 }
 
 function setText(element, text) {
@@ -147,7 +130,7 @@ function versionLine(channel, state) {
 function mount(ota) {
   const doc = window.document;
   const html = doc.documentElement;
-  let panel, versions, banner, bannerKey, shown;
+  let panel, versions, preferencePickers, banner, bannerKey, shown;
   let launch, state, unavailable = false, pendingRefresh, refreshAgain = false;
   let flow, request, actionBusy = false, actionMessage = '', messageTimer, updatedTimer;
   let requestedAt = 0, retryNotice, claiming = false, claimAttempted = false, checkBusy = false;
@@ -492,8 +475,16 @@ function mount(ota) {
 
   function paintPanel() {
     if (!panel?.isConnected) { panel = null; return; }
-    const values = state?.updateSettings;
-    paintControls(panel, saving ? { ...values, ...saving } : values, !!saving);
+    const values = saving ? { ...state.updateSettings, ...saving } : state?.updateSettings;
+    paintSwitches(panel, values, !!saving);
+    for (const { key, control, paintPicker } of preferencePickers) {
+      const isFrequency = key === 'checkFrequency';
+      const options = isFrequency ? checkFrequencies(values) : downloadLimits[key];
+      const value = isFrequency ? frequencyValue(values?.[key], options) : values?.[key] ?? defaults[key];
+      control.disabled = !values;
+      control.setAttribute('aria-disabled', !!saving);
+      paintPicker(String(value), pickerOptions(key, options));
+    }
     const find = selector => panel.querySelector(selector);
     const notifications = find('[data-ota-group=notifications]');
     notifications.hidden = !notifications.querySelector('.ota-control:not([hidden])');
@@ -582,14 +573,19 @@ function mount(ota) {
       <div class="ota-actions ota-links"><a class="btn btn-ghost" href="#/whatsnew">${t('ota.whatsNew')}</a>
       ${button('github', t('ota.github'), 'ghost')}</div>`;
     support.innerHTML = `<div class="row ota-actions">${button('maintenance', t('ota.maintenance'))}${button('logs', t('ota.logs'))}</div>`;
-    panel.onchange = event => {
-      const patch = controlChange(event.target);
-      if (patch) void savePreferences(patch);
-    };
+    preferencePickers = ['checkFrequency', ...Object.keys(downloadLimits)].map(key => {
+      const id = 'ota-' + key;
+      const control = panel.querySelector('#' + id);
+      const paintPicker = wireSetupPicker(panel, id, value => {
+        void savePreferences({ [key]: key === 'checkFrequency' ? value : Number(value) });
+      });
+      return { key, control, paintPicker };
+    });
     support.onclick = panel.onclick = event => {
-      const patch = event.target.closest('button') && controlChange(event.target);
-      if (patch) { void savePreferences(patch); return; }
-      const action = event.target.closest('button')?.dataset.otaAction;
+      const control = event.target.closest('button');
+      const row = control?.closest('.ota-control[data-ota-field]');
+      if (row) { void savePreferences({ [row.dataset.otaField]: control.getAttribute('aria-checked') !== 'true' }); return; }
+      const action = control?.dataset.otaAction;
       if (action === 'check') void check();
       if (action === 'offer') void activate(panelOffer());
       const methods = { github: 'openReleases', maintenance: 'settings', logs: 'logs' };

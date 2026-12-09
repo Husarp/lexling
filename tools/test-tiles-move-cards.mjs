@@ -32,7 +32,7 @@ globalThis.fetch = async path => {
 
 const { tilesGameScreen } = await import('../app/js/tiles-game.js');
 const { settingsScreen } = await import('../app/js/screens.js');
-const { ACCENTS, applyAccent, playerIcon } = await import('../app/js/ui.js');
+const { ACCENTS, applyAccent, playerIcon, meaningButton, wordLink, openMeaningDialog } = await import('../app/js/ui.js');
 const { settings, newGame: save, getSave, recordTilesEnd } = await import('../app/js/store.js');
 const { apply, checkWord, loadTileWords, newGame, pass } = await import('../app/js/tiles.js');
 const { findMoves } = await import('../app/js/tiles-moves.js');
@@ -67,7 +67,8 @@ try {
       `${n} players: the latest move belongs to you`);
   }
 
-  const state = newGame({ lang: 'en', players: [{ iconShape: 'cat', iconColor: 'blue' }, {}], first: 0, seed: 1, rules: { open: true, rating: false } });
+  const state = newGame({ lang: 'en', players: [{ iconShape: 'cat' }, {}], first: 0, seed: 1, rules: { open: true, rating: false } });
+  state.players[0].iconColor = 'olive'; // A game saved before the palette changed.
   await start({ ...state, moves: [wordMove('play', 0, 'example'), wordMove('play', 1, 'empty')] });
   const cardScore = side => {
     const card = root.querySelector(`.mc.${side}`);
@@ -77,8 +78,8 @@ try {
   check(cardScore('me'), ['example 5', '5'], 'own single-word card shows inline points and the move total');
   const variants = elements => [...elements].map(el => el.classList[1]);
   const icons = elements => [...elements].map(el => [el.dataset.playerShape, el.dataset.playerColor]);
-  const players = [['cat', 'blue'], ['star', undefined]];
-  check(icons(root.querySelectorAll('.pb .player-icon')), players, 'scoreboard shows the chosen icon and the legacy star');
+  const players = [['cat', 'lime'], ['star', undefined]];
+  check(icons(root.querySelectorAll('.pb .player-icon')), players, 'scoreboard migrates the saved icon colour and shows the legacy star');
   check(icons(root.querySelectorAll('.mcards .player-icon')), players, 'move cards use the same icons');
   root.querySelector('.ps[data-who="0"]').click();
   check(icons(root.querySelectorAll('.tl-panel-head .player-icon')), [players[0]], 'the History heading retains the chosen icon');
@@ -88,8 +89,13 @@ try {
   const container = document.createElement('div');
   container.innerHTML = tenPlayers.players.map((_, p) => playerIcon(tenPlayers, p)).join('');
   check(variants(container.children), tenPlayers.players.map((_, p) => 'pc' + p), 'Big board uses all ten seat classes');
-  const images = [...css.matchAll(/\.player-star\.pc\d+\{--player-star:url\("([^"]+)"\)/g)].map(([, image]) => image);
-  check(new Set(images).size, 10, 'all ten seats have distinct star images');
+  const starRules = [...css.matchAll(/^(\.player-star[^{}=]*\[data-player-color=[^{}]+)\{--player-star:url\("\.\.\/img\/player\/star-(\w+)\.webp"\)/gm)];
+  const matchingStars = icon => starRules.filter(([, selector]) => icon.matches(selector)).map(([, , colour]) => colour);
+  check([...container.children].map(matchingStars), ['green', 'violet', 'pink', 'pearl', 'amber', 'teal', 'caramel', 'blue', 'lime', 'red'].map(colour => [colour]),
+    'all ten seats have the expected fallback stars');
+  container.innerHTML = Object.keys(ACCENTS).map(iconColor => playerIcon({ players: [{ iconColor }] }, 0)).join('');
+  check([...container.children].map(matchingStars), Object.keys(ACCENTS).map(colour => [colour]),
+    'all explicit star colours override the seat fallback');
   const cpu = { players: [{ cpu: 'medium' }] };
   check(playerIcon(cpu, 0).includes('bot-level-icon'), true, 'computers keep their level icons');
   root.querySelector('.ps[data-who="0"]').click();
@@ -136,6 +142,7 @@ try {
   const setLevel = (slider, value) => {
     slider.value = value;
     slider.dispatchEvent(new window.Event('input', { bubbles: true }));
+    slider.dispatchEvent(new window.Event('change', { bubbles: true }));   // saved on release
   };
   const levels = [35, 40, 45, 50, 55, 60];
   sliders.forEach((slider, i) => setLevel(slider, levels[i]));
@@ -204,6 +211,8 @@ try {
   options.querySelector(`[data-bonus-look="${initialLook[2]}"]`).click();
   options.querySelector('.gs-close').click();
 
+  const opened = [];
+  window.open = (...args) => opened.push(args);
   word('example').click();
   const [dlg] = dialogs();
   check(dlg.querySelector('.def-loading').textContent.trim(), 'Loading meaning…', 'loading appears in the click handler');
@@ -213,8 +222,8 @@ try {
   check([dialogs().length, dialogs()[0] === dlg, requests.length], [1, true, 1], 'additional taps are ignored while the request is pending');
   requests[0]({ ok: true, json: async () => ({ en: [{ definitions: [{ definition: 'A sample.' }] }] }) });
   await settle();
-  check([dlg.querySelector('.def-loading'), dlg.querySelector('li').textContent, dlg.querySelector('[data-meaning-search]').hidden],
-    [null, 'A sample.', true], 'the same popup shows the definition without a search button');
+  check([dlg.querySelector('.def-loading'), dlg.querySelector('li').textContent, dlg.querySelector('[data-meaning-dictionary]'), opened.length],
+    [null, 'A sample.', null, 0], 'a found definition stays in the app');
   check([dlg.getAttribute('aria-label'), dlg.querySelector('.def-tiles').textContent], ['Meaning', 'EXAMPLE'],
     'a found definition stays under the tiled word');
   dlg.querySelector('.gs-close').click();
@@ -228,14 +237,13 @@ try {
   await settle();
   requests[1]({ status: 404 });
   await settle();
-  const opened = [];
-  window.open = (...args) => opened.push(args);
-  const search = () => dialogs()[0].querySelector('[data-meaning-search]');
-  check([dialogs()[0].querySelector('.word-meaning p').textContent, search().textContent, search().getAttribute('aria-label'), search().title, search().hidden],
-    ['No meaning found in the dictionary', '', 'Search the web', 'Search the web', false], 'the empty result replaces loading with a search button');
-  check(opened.length, 0, 'an empty result does not open the browser');
-  search().click();
-  check(opened.pop(), ['https://www.google.com/search?q=define+empty', '_blank', 'noopener'], 'the English search opens in a browser tab');
+  const dictionary = () => dialogs()[0].querySelector('[data-meaning-dictionary]');
+  const enUrl = 'https://en.wiktionary.org/wiki/empty';
+  check([dialogs()[0].querySelector('.def-result p').textContent, dictionary().textContent, dictionary().value, dictionary().hidden],
+    ['No definition in the app.', 'Open in dictionary', enUrl, false], 'a missing English definition shows the dictionary button');
+  check(opened.splice(0), [[enUrl, '_blank', 'noopener']], 'an explicit lookup opens English Wiktionary directly');
+  dictionary().click();
+  check(opened.pop(), [enUrl, '_blank', 'noopener'], 'the dictionary button can reopen the entry');
   cleanup();
   cleanup = null;
   check(dialogs().length, 0, 'leaving Tiles closes the meaning popup');
@@ -276,29 +284,27 @@ try {
   options = openOptions();
   check([selectedTab(options), options.querySelector('.op-content').scrollTop], ['history', 0], 'a new game starts on History');
   options.querySelector('.gs-close').click();
+  const plUrl = 'https://sjp.pl/%C5%BC%C3%B3%C5%82%C4%87';
+  window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
+    Plugins: { AppUpdate: { openUrl: async args => { opened.push(args); throw new Error('Cannot open'); } } } };
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
   word('żółć').click();
-  check([dialogs()[0].querySelector('.word-meaning p').textContent, search().hidden, requests.length],
-    ['Brak połączenia z internetem', true, 2], 'the offline message appears without a lookup or search button');
+  await settle();
+  check([dialogs()[0].querySelector('.def-result p').textContent, dictionary().textContent, dictionary().value, dictionary().hidden, requests.length],
+    ['Brak opisu w aplikacji.', 'Otwórz w słowniku', plUrl, false, 2], 'the Polish dictionary button stays visible offline even after the browser call fails');
+  check(opened.splice(0), [{ url: plUrl }], 'the explicit Polish lookup uses the Android browser bridge');
+  dictionary().click();
+  check(opened.pop(), { url: plUrl }, 'the Polish button still tries to open the dictionary while offline');
   delete navigator.onLine;
-  window.dispatchEvent(new window.Event('online'));
-  check([search().getAttribute('aria-label'), search().hidden], ['Szukaj w sieci', false], 'reconnecting reveals the Polish search button');
-  window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android',
-    Plugins: { AppUpdate: { openUrl: async args => opened.push(args) } } };
-  search().click();
-  const plUrl = 'https://www.google.com/search?q=%C5%BC%C3%B3%C5%82%C4%87+znaczenie';
-  check(opened.pop(), { url: plUrl }, 'Android sends the encoded Polish query to the external-browser bridge');
   delete window.Capacitor;
   dialogs()[0].querySelector('.gs-close').click();
 
+  window.pywebview = { api: { open_url: url => opened.push(url) } };
   word('żółć').click();
   await settle();
   requests[2]({ ok: false, status: 503 });
   await settle();
-  check(search().hidden, false, 'a failed request while online offers search');
-  window.pywebview = { api: { open_url: url => opened.push(url) } };
-  search().click();
-  check(opened.pop(), plUrl, 'Windows sends the search URL to the default-browser bridge');
+  check([dictionary().value, opened.pop()], [plUrl, plUrl], 'a failed request offers SJP and opens it through the Windows bridge');
   delete window.pywebview;
   dialogs()[0].querySelector('.gs-close').click();
   root.querySelector('[data-open=check]').click();
@@ -310,9 +316,32 @@ try {
   requests[3]({ status: 404 });
   await settle();
   check([dialogs()[0].getAttribute('aria-label'), dialogs()[0].querySelector('.def-tiles').textContent,
-    dialogs()[0].querySelector('.def-result').textContent, opened.length],
-    ['Znaczenie', 'ŻÓŁĆ', 'Brak znaczenia w słowniku', 0], 'Check Word opens the same meaning window without navigating away');
+    dictionary().value, opened.pop()],
+    ['Znaczenie', 'ŻÓŁĆ', plUrl, [plUrl, '_blank', 'noopener']], 'Check Word opens the same dictionary fallback');
+  dialogs()[0].querySelector('.gs-close').click();
   setLang('en');
+
+  const triggers = document.createElement('div');
+  triggers.innerHTML = meaningButton('EMPTY', 'en') + wordLink('ŻÓŁĆ', 'pl');
+  document.body.append(triggers);
+  for (const [trigger, url] of [[triggers.firstElementChild, enUrl], [triggers.lastElementChild, plUrl]]) {
+    trigger.click();
+    await settle();
+    check([dictionary().value, opened.pop()], [url, [url, '_blank', 'noopener']],
+      'the common results button and word link use the same fallback with the word language');
+    dialogs()[0].querySelector('.gs-close').click();
+  }
+  triggers.remove();
+  const preview = openMeaningDialog('empty', 'en');
+  await settle();
+  check([dictionary().value, opened.length], [enUrl, 0], 'a passive missing result only offers the dictionary button');
+  preview.close();
+  const pending = openMeaningDialog('dismissed', 'en', { explicit: true });
+  await settle();
+  pending.close();
+  requests.at(-1)({ status: 404 });
+  await settle();
+  check([dialogs().length, opened.length], [0, 0], 'dismissing a pending lookup prevents a late browser launch');
 
   await start({ ...state, moves: [{ kind: 'pass', p: 0 }, { kind: 'swap', p: 1, n: 2 }] });
   root.querySelector('.mc.me .w').click();
@@ -552,11 +581,11 @@ try {
   for (const [lang, credit] of [['en', 'Wiktionary, CC BY-SA'], ['pl', 'Wikisłownik, CC BY-SA']]) {
     setLang(lang);
     await settingsScreen(root, null, () => {});
-    root.querySelector('[data-accent="slate"]').click();
-    check(star(), starUrl('slate'), 'the Settings swatch updates the star immediately');
+    root.querySelector('[data-accent="pearl"]').click();
+    check(star(), starUrl('pearl'), 'the Settings swatch updates the star immediately');
     for (const theme of ['light', 'dark']) {
       root.querySelector(`[data-k="theme"][data-v="${theme}"]`).click();
-      check([document.documentElement.dataset.theme, star()], [theme, starUrl('slate')], `the same slate star is used in ${theme}`);
+      check([document.documentElement.dataset.theme, star()], [theme, starUrl('pearl')], `the same pearl star is used in ${theme}`);
     }
     check(root.querySelector('[data-section=about] [href="https://www.wiktionary.org/"]').textContent, credit,
       `${lang}: the credit is linked in About`);

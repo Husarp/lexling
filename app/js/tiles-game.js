@@ -13,19 +13,18 @@ import { newCode } from './net-web.js';
 import { takeLobbyLink } from './tiles-lobby.js';
 import { joinPayload, joinQrSvg, showQrFullscreen } from './qr-join.js';
 import { loadWords, resolve } from './engine.js';
-import { lookupMeaning, meaningBody, meaningDefinitions } from './meaning.js';
 import { has } from './dawg.js';
-import { cleanTiers, moveRarity, listedPct } from './rarity.js';
+import { moveRarity, listedPct } from './rarity.js';
 import { bump, grant, playChallenges, gameChallenges, recordAchievementBest, recordTilesBoardSize } from './achievements.js';
 import { sizeOf, centre, premiums, valueOf, letterSet, wordsMade, pointsBreakdown, checkMove, apply, canExchange, boardPlayerLimit,
   unseen, undo, loadTileWords, checkWord, fullBag, hintCost, RACK, BLANK, STANDARD, newGame as startOf, outOf, levelKey, voteFits, voteStatus, canApprove, matchSummary, replayBoard, usedPremiums, movePointsBreakdown } from './tiles.js';
 import { findMoves, evaluateMoves, hintLevels, sameMove, computerMove, lookBack, LEVELS, loadSpoken } from './tiles-moves.js';
-import { UI_ICONS, playerIcon, practiceBadge, confirmClick, confirmLeaveLinkedGame, openDialog, openRules, gameOptionsButton, openGameOptions, gameOptionsHeading, gameAppearanceRows, gameSoundTab, settingRows, meaningButton, wordLink, remindBt, topbar, backToResults, resultHeading, resultActions, wireKeep, resultHref, gameTitle, gameExitLabel, resultBanner } from './ui.js';
+import { UI_ICONS, playerIcon, practiceBadge, confirmClick, confirmLeaveLinkedGame, openDialog, openMeaningDialog, openRules, gameOptionsButton, openGameOptions, gameOptionsHeading, gameAppearanceRows, gameSoundTab, settingRows, meaningButton, remindBt, topbar, backToResults, resultHeading, resultActions, wireKeep, resultHref, gameTitle, gameExitLabel, resultBanner } from './ui.js';
 import { fitAll } from './fit.js';
 import { playCue, scheduleCues, tilesMoveCue } from './sound.js';
 import { shareTilesStory } from './tiles-share.js';
 import { animateScoreFlight, setScoreText } from './tiles-score-flight.js';
-import { openUrl } from './update.js';
+import { setupPicker, wireSetupPicker } from './setup-picker.js';
 
 // a bonus square's look and label: d / t = double / triple letter, D / T = double / triple word (tiles.js BOARDS)
 export const LABEL = { d: 'l2', t: 'l3', D: 'w2', T: 'w3' };
@@ -753,7 +752,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   const gone = () => host ? party?.missing() ?? [] : hereList.map((x, p) => x || isOut(p) ? -1 : p).filter(p => p >= 0);
   const startWaits = () => (awaitingGuests || hostWaiting || (!started && !S.log.length)) && gone().length > 0;
   const reactionsOpen = () => app.isConnected && !S.over && !startWaits();
-  const reactionsOn = () => reactions && settings.tilesReactions !== false && reactionsOpen();
+  const reactionsOn = () => reactions && reactionsOpen();
   const pickerOpen = () => reactionPicker && !reactionPicker.hidden;
 
   function openReactions(open) {
@@ -1022,47 +1021,19 @@ export async function tilesGameScreen(root, id, archived = false) {
   // ratings on, how good it was and the best move there was. The columns line up as in History. Below them, the letters
   // just drawn from the bag.
   const meaningWord = w => `<button type="button" class="mw" data-definition="${esc(w)}" title="${esc(t('meaning'))}">${esc(w)}</button>`;
-  let meaningBusy = false, closeMeaning;
-  async function showMeaning(e) {
+  let closeMeaning;
+  function showMeaning(e) {
     const button = e.target.closest('[data-definition]');
-    if (!button || meaningBusy) return;
-    meaningBusy = true;
-    const w = button.dataset.definition;
-    const title = t('def.title');
-    const { dlg, close } = openDialog(title, meaningBody(w, FIND), { className: 'meaning-dialog' });
-    dlg.setAttribute('aria-label', title);
-    closeMeaning = () => { if (dlg.open) close(); };
-    const body = dlg.querySelector('.def-result'), search = dlg.querySelector('[data-meaning-search]');
-    const showMissing = () => {
-      body.innerHTML = '<p class="muted"></p>';
-      const status = body.firstElementChild;
-      const updateConnection = () => {
-        search.hidden = navigator.onLine === false;
-        status.textContent = search.hidden ? t('def.offline') : t('def.none');
-      };
-      updateConnection();
-      window.addEventListener('online', updateConnection);
-      window.addEventListener('offline', updateConnection);
-      dlg.addEventListener('close', () => {
-        window.removeEventListener('online', updateConnection);
-        window.removeEventListener('offline', updateConnection);
-      }, { once: true });
-      search.addEventListener('click', () => {
-        if (navigator.onLine === false) return;
-        const word = encodeURIComponent(w), query = lang === 'pl' ? `${word}+znaczenie` : `define+${word}`;
-        openUrl(`https://www.google.com/search?q=${query}`);
-      });
-    };
-    try {
-      if (navigator.onLine === false) throw new Error('offline');
-      const words = lex ?? await loadWords(lang), found = resolve(words, w);
-      const result = await lookupMeaning(w, lang, found ? words.words[found.idx] : w);
-      if (!app.isConnected || !dlg.open) return;
-      if (!result.meanings.length) showMissing();
-      else body.innerHTML = meaningDefinitions(result);
-    } catch {
-      if (app.isConnected && dlg.open) showMissing();
-    } finally { meaningBusy = false; if (!dlg.open) closeMeaning = null; }
+    if (!button || closeMeaning) return;
+    const { close } = openMeaningDialog(button.dataset.definition, lang, {
+      explicit: true,
+      getBase: async word => {
+        const words = lex ?? await loadWords(lang), found = resolve(words, word);
+        return found ? words.words[found.idx] : word;
+      },
+      onClose: () => { closeMeaning = null; },
+    });
+    closeMeaning = close;
   }
   app.addEventListener('click', showMeaning);
   // The engine lists the main word first on a seven-tile play. Add the bonus there.
@@ -1094,7 +1065,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   // Base-word rarity is independent of rating rules, also for computers (owner, 2026-11-14).
   function rarityChip(m) {
     if (!rareOn() || !lex?.count || m.kind !== 'play') return '';
-    const rare = moveRarity(m.words ?? [], rankOf, lex.count, cleanTiers(settings.tilesRareTiers));
+    const rare = moveRarity(m.words ?? [], rankOf, lex.count);
     if (!rare) return '';
     const label = t(rare.pct === null ? 'tiles.rare.very' : rare.pct > 50 ? 'tiles.rare.common' : 'tiles.rare.top', { n: rare.pct });
     const about = t('tiles.rare.of', { w: rare.w });
@@ -1534,6 +1505,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   }
 
   // over everything: the blank's letters, who starts, the hand-over between people
+  let overMarkup = '', paintSeat;
   function paintOver(deferFit = false) {
     let html = '';
     if (endStep) {
@@ -1542,6 +1514,8 @@ export async function tilesGameScreen(root, id, archived = false) {
         ${S.over.late?.some(Boolean) ? `<p class="help">${t('tiles.endStep.late')}</p>` : ''}
         <button class="btn btn-primary" type="button" data-act="endGo">${t('tiles.endStep.go')} <span class="arrow">→</span></button></div>`;
       over.innerHTML = html;
+      overMarkup = html;
+      paintSeat = null;
       return;
     }
     if (blankFor >= 0) {
@@ -1559,7 +1533,7 @@ export async function tilesGameScreen(root, id, archived = false) {
       const who = asked.name ? `${esc(asked.name)} (${esc(asked.device || asked.address)})` : esc(asked.device || asked.address);
       if (!asked.seats?.includes(askSeat)) askSeat = asked.seat;
       // always show the next free seat in a small dropdown; only empty seats can be picked (owner, 2026-11-14)
-      const pick = `<label class="tl-ask-seat">${t('net.seat')}<select class="input" data-net-seat>${(asked.seats ?? []).map(p => `<option value="${p}"${p === askSeat ? ' selected' : ''}>${esc(nameOf(S, p))}</option>`).join('')}</select></label>`;
+      const pick = `<div class="tl-ask-seat">${setupPicker('net-seat', t('net.seat'))}</div>`;
       html += `<div class="tl-hand tl-wait" role="dialog"><strong>${t('tiles.bt.asks', { who })}</strong><p class="help">${t('net.asksSeat', { name: `<b>${esc(nameOf(S, askSeat))}</b>` })} ${
         t(game.link.seats?.[askSeat]?.address ? 'tiles.bt.asksOther' : 'tiles.bt.asksHelp')}</p><div class="acts"><button class="btn btn-primary" type="button" data-act="netLetIn">${
         t('tiles.bt.letIn')}</button><button class="btn btn-ghost" type="button" data-act="netRefuse">${t('tiles.bt.refuse')}</button></div>${pick}</div>`;
@@ -1591,7 +1565,18 @@ export async function tilesGameScreen(root, id, archived = false) {
       html += `<div class="tl-hand pc${S.turn}" role="dialog"><i class="tl-player-icon" aria-hidden="true">${iconOf(S.turn)}</i><strong>${t('tiles.hand.title', { name: esc(nameOf(S, S.turn)) })}</strong><p class="help">${
         t('tiles.hand.help')}</p><button class="btn btn-primary" type="button" data-act="show">${t('tiles.hand.show')} <span class="arrow">→</span></button></div>`;
     }
-    if (html || over.firstChild) over.innerHTML = html;
+    if (html !== overMarkup || (!asked && over.firstChild)) {
+      overMarkup = html;
+      over.innerHTML = html;
+      paintSeat = asked ? wireSetupPicker(over, 'net-seat', value => {
+        const seat = Number(value);
+        if (!asked?.seats?.includes(seat)) return;
+        askSeat = seat;
+        paintOver();
+        over.querySelector('#net-seat')?.focus();
+      }) : null;
+    }
+    if (paintSeat) paintSeat(String(askSeat), (asked.seats ?? []).map(p => ({ value: String(p), label: nameOf(S, p) })));
     play.classList.toggle('tl-hidden', handOver || !!asked || waitCard() || (linked && !host && !S.over && (!!ended || (party?.ready && startWaits()))));
     paintReactionDock();
     if (!deferFit) refit();
@@ -2614,12 +2599,6 @@ export async function tilesGameScreen(root, id, archived = false) {
     if (el.dataset.act === 'zoomIn') { manualOverview = false; zoom.z = Math.min(zoomMax, zoom.z + .5); zoom.x = zoom.y = clampPan((1 / zoom.z - 1) / 2, zoom.z); focusDraft(); applyZoom(); return; }
     TOOLS[el.dataset.act]?.(el);
   });
-  over.addEventListener('change', e => {
-    if (!e.target.matches('[data-net-seat]') || !asked?.seats?.includes(+e.target.value)) return;
-    askSeat = +e.target.value;
-    paintOver();
-    over.querySelector('[data-net-seat]')?.focus();
-  });
   // A button pressed with the pointer does not take the focus: Enter would press it again instead of playing.
   app.addEventListener('pointerdown', e => { if (e.target.closest('.tl-dock button, .status button')) e.preventDefault(); });
 
@@ -2627,7 +2606,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   // ← → across, ↑ ↓ down, Backspace takes the last tile back, Enter plays, Esc recalls (then leaves, main.js).
   function onKey(e) {
     if (!app.isConnected || e.defaultPrevented || S.over) return;
-    if (e.target.closest?.('input, textarea, select')) return;
+    if (e.target.closest?.('input, textarea, .setup-picker-field, .setup-picker-list')) return;
     if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button, a')) return;
     if (e.metaKey || ((e.ctrlKey || e.altKey) && !e.getModifierState?.('AltGraph'))) return;
     if (toast) endToast();
@@ -2975,7 +2954,7 @@ export async function tilesGameScreen(root, id, archived = false) {
         const items = [
           ...(S.rules.rating === false ? [] : [['tilesRate', t('tiles.rate.setting'), t('tiles.rate.settingHelp') + (S.rules.rating === 'score' ? ' ' + t('tiles.rate.fixed') : ' ' + t('help.bestNote')), RATE_LOOKS.map(([v, k]) => [v, t('tiles.rate.look.' + k)])]]),
           ['tilesUnder', t('tiles.under'), t('tiles.underHelp'), ['rating', 'rarity', 'both'].map(v => [v, t('tiles.under.' + v)])],
-          ...(linked ? [['tilesReactions', t('tiles.reactions'), t('tiles.reactionsHelp')]] : [])];
+        ];
         const people = host ? hostSection() : `<ul class="op-players">${S.players.map((_, p) => `<li><div class="op-who pc${p}"><i class="tl-player-icon" aria-hidden="true">${iconOf(p)}</i><span>${esc(nameOf(S, p))}</span></div></li>`).join('')}</ul>`;
         return `${gameOptionsHeading('online', 'net.players')}${people}${settingRows(items)}${host ? `<button class="btn btn-ghost btn-danger op-end" type="button">${t('net.endGame')}</button>` : ''}`;
       },

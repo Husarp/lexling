@@ -1245,15 +1245,15 @@ input,textarea{-webkit-user-select:text;user-select:text}
    the hand-over between people, hints in two steps, check a word, rules, the clock, the look-back, the guide. ═══ */
 /* Who put a tile down (0.36.0, owner: "no frames for players - colour the tiles"): the tile itself in that player's
    colour, the letter always dark ink. Five light tints, none of them the bonus squares' hues (light blue, blue, orange,
-   red): green, purple, pink, grey and the usual yellow - green and purple for the first two, apart for colour-blind
+   red): green, purple, pink, pearl and the usual yellow - green and purple for the first two, apart for colour-blind
    eyes too. --tl-pN is the same hue, darker: the key dot beside a name, the hand-over card. */
-:root{--tl-t0:#A8DA8F;--tl-t1:#D3B6F5;--tl-t2:#F6AFCE;--tl-t3:#CDD3DC;--tl-t4:#F3C237;
-  --tl-p0:#3E8E1F;--tl-p1:#7A45C8;--tl-p2:#C0376F;--tl-p3:#667085;--tl-p4:#A67C00}
+:root{--tl-t0:#A8DA8F;--tl-t1:#D3B6F5;--tl-t2:#F6AFCE;--tl-t3:#F6F4EE;--tl-t4:#F3C237;
+  --tl-p0:#3E8E1F;--tl-p1:#7A45C8;--tl-p2:#C0376F;--tl-p3:#5D5751;--tl-p4:#A67C00}
 .t.p0,.pc0{--pc:var(--tl-p0);--pt:var(--tl-t0)}.t.p1,.pc1{--pc:var(--tl-p1);--pt:var(--tl-t1)}
 .t.p2,.pc2{--pc:var(--tl-p2);--pt:var(--tl-t2)}.t.p3,.pc3{--pc:var(--tl-p3);--pt:var(--tl-t3)}
 .t.p4,.pc4{--pc:var(--tl-p4);--pt:var(--tl-t4)}
-.t.p5,.pc5{--pc:#167872;--pt:#91dfd6}.t.p6,.pc6{--pc:#9e4c15;--pt:#f6bf8e}
-.t.p7,.pc7{--pc:#326dbc;--pt:#a8cdfb}.t.p8,.pc8{--pc:#637718;--pt:#cddb92}
+.t.p5,.pc5{--pc:#167872;--pt:#91dfd6}.t.p6,.pc6{--pc:#794920;--pt:#dea879}
+.t.p7,.pc7{--pc:#326dbc;--pt:#a8cdfb}.t.p8,.pc8{--pc:#435d14;--pt:#b1df32}
 .t.p9,.pc9{--pc:#a33741;--pt:#f6a4a8}
 /* hint, step one: the squares where the best move goes, marked without letters (a dashed ring, the hint look) */
 .q.hs::after{content:"";position:absolute;inset:6%;border:calc(var(--cs) * .08) dashed var(--text-muted);border-radius:calc(var(--cs) * .12)}
@@ -1324,16 +1324,18 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .player-icon svg{display:block;width:100%;height:100%}
 .player-star{background:var(--player-star,url("../img/player/star-orange.webp")) center/contain no-repeat}
 [data-theme=dark] .player-icon,[data-theme=dark] .bot-level-icon{filter:url(#lx-white-1)}
-.player-star.pc0{--player-star:url("../img/player/star-green.webp")}
-.player-star.pc1{--player-star:url("../img/player/star-violet.webp")}
-.player-star.pc2{--player-star:url("../img/player/star-pink.webp")}
-.player-star.pc3{--player-star:url("../img/player/star-slate.webp")}
-.player-star.pc4{--player-star:url("../img/player/star-amber.webp")}
-.player-star.pc5{--player-star:url("../img/player/star-teal.webp")}
-.player-star.pc6{--player-star:url("../img/player/star-copper.webp")}
-.player-star.pc7{--player-star:url("../img/player/star-blue.webp")}
-.player-star.pc8{--player-star:url("../img/player/star-olive.webp")}
-.player-star.pc9{--player-star:url("../img/player/star-red.webp")}
+.player-star[data-player-color=orange]{--player-star:url("../img/player/star-orange.webp")}
+.player-star[data-player-color=red],.player-star.pc9:not([data-player-color]){--player-star:url("../img/player/star-red.webp")}
+.player-star[data-player-color=amber],.player-star.pc4:not([data-player-color]){--player-star:url("../img/player/star-amber.webp")}
+.player-star[data-player-color=green],.player-star.pc0:not([data-player-color]){--player-star:url("../img/player/star-green.webp")}
+.player-star[data-player-color=teal],.player-star.pc5:not([data-player-color]){--player-star:url("../img/player/star-teal.webp")}
+.player-star[data-player-color=blue],.player-star.pc7:not([data-player-color]){--player-star:url("../img/player/star-blue.webp")}
+.player-star[data-player-color=violet],.player-star.pc1:not([data-player-color]){--player-star:url("../img/player/star-violet.webp")}
+.player-star[data-player-color=pink],.player-star.pc2:not([data-player-color]){--player-star:url("../img/player/star-pink.webp")}
+.player-star[data-player-color=pearl],.player-star.pc3:not([data-player-color]){--player-star:url("../img/player/star-pearl.webp")}
+.player-star[data-player-color=caramel],.player-star.pc6:not([data-player-color]){--player-star:url("../img/player/star-caramel.webp")}
+.player-star[data-player-color=lime],.player-star.pc8:not([data-player-color]){--player-star:url("../img/player/star-lime.webp")}
+.player-star[data-player-color=ice]{--player-star:url("../img/player/star-ice.webp")}
 .tl-player-icon .bot-level-icon,.tl-player-icon .player-icon{width:100%;height:100%}
 .tl-prow .top .tl-player-icon{width:32px;height:32px}
 .tl-players [data-add]{display:inline-flex;align-items:center;justify-content:center;gap:8px}
@@ -1488,10 +1490,6 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .rare-gold{--rare-bg:var(--rare-gold-bg);--rare-ink:var(--rare-gold-ink)}
 .rare-blue{--rare-bg:var(--rare-blue-bg);--rare-ink:var(--rare-blue-ink)}
 .rare-grey{--rare-bg:var(--rare-grey-bg);--rare-ink:var(--rare-grey-ink)}
-.rare-tiers{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.rare-tiers label{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--text-muted)}
-.rare-tiers label i{flex:none;width:10px;height:10px;border-radius:50%;background:var(--rare-ink)}
-.rare-tiers .input{width:68px;padding:0 6px;text-align:center}
 .tl-hist .pct:has(.rare){display:flex;flex-direction:column;align-items:center;gap:2px}
 .tl-hist .pct{text-align:center}
 .tl-hist .pct :is(.rate,.rare){padding:1px 5px;font-size:10px}
@@ -1831,8 +1829,7 @@ dialog.qr-fullscreen{top:0;right:0;bottom:0;left:0;width:100%;height:100%;max-wi
 .ps.out{opacity:.45}
 .tl-moves .mc-link .mc-skip{min-height:0;margin-left:4px;padding:2px 10px;font-size:11px;letter-spacing:.04em}
 /* the joining phone's next free seat, also when there is just one choice (owner, 2026-11-14) */
-.tl-ask-seat{display:grid;gap:4px;width:min(220px,100%);font-size:12px;color:var(--text-muted)}
-.tl-ask-seat select{min-height:40px;font-size:14px}
+.tl-ask-seat{width:min(220px,100%)}
 /* the host's players in Options (0.54.4): who is on turn with Skip; each player, how their phone is, Give up */
 .op-turn{display:grid;gap:6px;margin:0 0 12px}
 .op-players{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:8px}
@@ -2263,21 +2260,18 @@ button.ach-tile>svg.glyph{position:absolute;left:6px;top:6px;width:16px;height:1
 [data-screen=achievements] .main{gap:0}
 [data-screen=achievements] .main>.title{margin-bottom:0}
 
-/* Owner, 2026-12-02: the tiled meaning window, with the search beside the missing result. */
+/* The tiled meaning window. */
 .meaning-dialog.game-settings{width:348px;padding:12px 16px 16px}
 .meaning-dialog .gs-head{gap:8px;padding-bottom:4px;margin-bottom:16px;border-bottom:1px solid var(--line-soft)}
 .meaning-dialog .gs-head .eyebrow{font:700 calc(24px * var(--text-scale))/1.1 var(--font-display);letter-spacing:normal;text-transform:none;color:var(--text)}
 .meaning-dialog .gs-close{margin-right:-8px}
-.word-meaning{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:calc(14px * var(--text-scale));line-height:1.5}
-.def-term{display:grid;min-width:0;gap:8px;overflow-wrap:anywhere}
+.word-meaning{display:grid;min-width:0;gap:8px;overflow-wrap:anywhere;font-size:calc(14px * var(--text-scale));line-height:1.5}
 .def-tiles{display:flex;flex-wrap:wrap;gap:4px}
 .def-tiles span{display:grid;place-items:center;min-width:28px;height:28px;border-radius:4px;background:#fff;color:#1a1a1a;box-shadow:inset 0 -2px #0003;font:700 19px/1 var(--font-display)}
 .word-meaning ol{padding-inline-start:22px}
 .word-meaning li+li,.def-result .help+ol{margin-top:6px}
 .word-meaning li::marker{color:var(--text-muted)}
-.def-search.btn{flex:none;width:44px;height:44px;padding:0;border:1px solid var(--line)}
-.def-search[hidden]{display:none}
-.def-search svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.def-result [data-meaning-dictionary]{margin-top:8px}
 .def-loading{display:flex;align-items:center;margin:0;color:var(--text-muted)}
 .def-loading span{flex:none;width:16px;height:16px;margin-right:8px;border:2px solid var(--line);border-top-color:currentColor;border-radius:50%;animation:tl-vote-spin .8s linear infinite}
 @media(prefers-reduced-motion:reduce){.def-loading span{animation:none}}
@@ -2837,7 +2831,7 @@ details>summary :is(.arrow,.category-arrow){display:none}
 /* drag handle: a plain white line, full bar height, at the end of the fill (owner 2026-12-07, design 1A without outline) */
 input[type=range][data-sound-volume]{
   --volume-color:var(--accent);--volume-track:linear-gradient(to right,var(--volume-color) max(0px,calc(var(--volume-fill) - 3px)),#fff max(0px,calc(var(--volume-fill) - 3px)) max(3px,var(--volume-fill)),var(--surface-2) max(3px,var(--volume-fill)));
-  appearance:none;width:100%;min-width:0;height:44px;margin:0;border-radius:8px;background:transparent;cursor:pointer
+  appearance:none;width:100%;min-width:0;height:44px;margin:0;border-radius:8px;background:transparent;cursor:pointer;touch-action:none
 }
 [data-sound-volume]::-webkit-slider-runnable-track{height:28px;border-radius:8px;background:var(--volume-track)}
 [data-sound-volume]::-moz-range-track{height:28px;border-radius:8px;background:var(--volume-track)}
@@ -3078,9 +3072,9 @@ svg.app-icon{display:inline-block;flex:none;width:20px;height:20px;vertical-alig
 .ota-settings .ota-control{min-height:45px;padding:6px 0;border-bottom:0;flex-wrap:nowrap;font-size:calc(13px * var(--text-scale))}
 .ota-control:not([hidden])+.ota-control{border-top:1px solid var(--line-soft)}
 .ota-settings .ota-control .row-text{flex:1 1 auto}
-.ota-select{min-width:0;display:grid;grid-gap:6px;font-size:calc(13px * var(--text-scale));font-weight:600}
-.ota-select .input{width:100%;min-height:42px;font-size:inherit;background:var(--surface-2)}
-.ota-limits,.ota-setup .ota-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-gap:8px}
+.ota-limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:8px}
+.ota-limits .setup-picker,.ota-limits .setup-picker-field{height:100%}
+.ota-settings .setup-picker-field[aria-disabled=true]{opacity:.5;cursor:default}
 .ota-limits + .ota-muted{margin-top:6px;font-size:calc(11px * var(--text-scale))}
 .ota-links{justify-content:space-between;border-top:1px solid var(--line-soft);padding-top:8px}
 .ota-links .btn{color:var(--text-muted);min-height:32px;padding:0 3px}
@@ -3089,6 +3083,7 @@ svg.app-icon{display:inline-block;flex:none;width:20px;height:20px;vertical-alig
 .ota-setup-head .ota-symbol{margin-right:10px}
 .ota-setup-head h2{font:700 calc(26px * var(--text-scale))/1.1 var(--font-display);outline:none}
 .ota-setup p{margin:8px 0 14px;color:var(--text-muted);font-size:calc(13px * var(--text-scale));line-height:1.5}
+.ota-setup .ota-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 [data-screen=whatsnew] .main{gap:16px}
 .wn-panel{padding:16px;background:var(--surface);border:1px solid var(--line-soft);border-radius:var(--radius-md)}
 .wn-feature{border-color:color-mix(in srgb,var(--accent) 50%,var(--line));background:linear-gradient(160deg,color-mix(in srgb,var(--accent) 13%,var(--surface)),var(--surface) 44%)}

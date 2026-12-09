@@ -129,7 +129,7 @@ function sharedOptions(mode) {
   const volume = master.value;
   for (const value of ['45', volume]) {
     master.value = value;
-    master.dispatchEvent(new window.Event('input', { bubbles: true }));
+    master.dispatchEvent(new window.Event('change', { bubbles: true }));   // saved on release
     assert.equal(JSON.parse(localStorage.getItem('wg.settings')).volume, +value);
   }
   const vibration = dialog.querySelector('[data-toggle=vibration]');
@@ -321,7 +321,7 @@ const soundSliders = [...root.querySelectorAll('[data-sound-volume]')];
 assert.deepEqual(soundSliders.map(input => input.labels[0].textContent),
   ['Głośność ogólna', 'Ruchy', 'Punkty', 'Przyciski', 'Wyniki', 'Osiągnięcia']);
 assert.deepEqual([...otherSounds.querySelectorAll('input[type=range]')], soundSliders.slice(1));
-assert.ok(soundSliders.every(input => input.type === 'range' && input.step === '5'));
+assert.ok(soundSliders.every(input => input.type === 'range' && input.step === '1'));
 assert.deepEqual(soundSliders.map(input => input.nextElementSibling.textContent),
   ['70%', '100%', '100%', '100%', '100%', '100%']);
 assert.ok(soundSliders.every(input => input.disabled));
@@ -342,14 +342,21 @@ window.AudioContext = class {
 };
 for (const [i, firstNote] of [587, 659, 520, 523, 430].entries()) {
   const input = soundSliders[i + 1];
-  input.value = '55';
+  // dragging: the bar follows smoothly, the value shown and kept snaps to 5; storage only on release
+  const stored = () => JSON.parse(localStorage.getItem('wg.settings'))[input.dataset.soundVolume];
+  const before = stored();
+  input.value = '57';
   input.dispatchEvent(new window.Event('input', { bubbles: true }));
-  assert.equal(JSON.parse(localStorage.getItem('wg.settings'))[input.dataset.soundVolume], 55);
+  await new Promise(resolve => setTimeout(resolve, 40));
   assert.equal(input.nextElementSibling.textContent, '55%');
+  assert.equal(input.style.getPropertyValue('--volume-fill'), '57%');
+  assert.equal(stored(), before);
+  previewNotes.length = 0;   // a longer cue from the previous slider may still be playing
+  input.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(stored(), 55);
+  assert.equal(input.value, '55');
   assert.equal(input.getAttribute('aria-valuetext'), '55%');
   assert.equal(input.style.getPropertyValue('--volume-fill'), '55%');
-  assert.deepEqual(previewNotes, []);
-  input.dispatchEvent(new window.Event('change', { bubbles: true }));
   assert.equal(previewNotes.splice(0)[0], firstNote);
 }
 soundSwitch.click();
@@ -377,6 +384,25 @@ stop = await open(lettersGameScreen, polishLetters);
 for (const ch of 'qvx') assert.equal($(`.kb [data-k="${ch}"]`).disabled, false);
 for (const ch of 'dux') $(`.kb [data-k="${ch}"]`).click();
 assert.equal($('.lt-row.now').textContent, 'dux');
+{ // holding backspace clears the word; the key's letter bubble lingers briefly after release (owner, 2026-12-08)
+  window.HTMLElement.prototype.setPointerCapture ??= function () {};
+  const backKey = $('.kb [data-act="back"]');
+  backKey.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
+  assert.equal($('.lt-row.now').textContent, 'du');
+  await new Promise(resolve => setTimeout(resolve, 560));
+  assert.equal($('.lt-row.now').textContent, '');
+  backKey.dispatchEvent(new window.Event('lostpointercapture'));
+  assert.ok(backKey.classList.contains('down'));
+  await new Promise(resolve => setTimeout(resolve, 160));
+  assert.ok(!backKey.classList.contains('down'));
+  for (const ch of 'du') $(`.kb [data-k="${ch}"]`).click();
+  assert.equal($('.lt-row.now').textContent, 'du');
+  // a quick tap only takes one letter
+  backKey.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
+  backKey.dispatchEvent(new window.Event('lostpointercapture'));
+  await new Promise(resolve => setTimeout(resolve, 560));
+  assert.equal($('.lt-row.now').textContent, 'd');
+}
 stop();
 
 for (const reduce of [false, true]) {

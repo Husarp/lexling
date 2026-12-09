@@ -49,25 +49,29 @@ const shapes = {
 export const PLAYER_SHAPES = ['star', ...Object.keys(shapes)];
 export const PLAYER_COLOURS = { orange: '#DB5126', red: '#E03131', amber: '#E8A317', green: '#2BA84A',
   teal: '#12A5A5', blue: '#3B7DD8', violet: '#7C5CD6', pink: '#D6459B',
-  slate: '#49566A', copper: '#943E29', olive: '#4C641F', plum: '#743664' };
+  pearl: '#F6F4EE', caramel: '#B47B4B', lime: '#B1DF32', ice: '#36C9F0' };
+
+const legacyColours = { slate: 'pearl', copper: 'caramel', olive: 'lime', plum: 'ice' };
+export const migratePlayerColour = colour =>
+  typeof colour === 'string' && Object.hasOwn(legacyColours, colour) ? legacyColours[colour] : colour;
 
 export function playerAppearance({ iconShape, iconColor }) {
+  const colour = migratePlayerColour(iconColor);
   return {
     ...(PLAYER_SHAPES.includes(iconShape) ? { iconShape } : {}),
-    ...(typeof iconColor === 'string' && Object.hasOwn(PLAYER_COLOURS, iconColor) ? { iconColor } : {}),
+    ...(typeof colour === 'string' && Object.hasOwn(PLAYER_COLOURS, colour) ? { iconColor: colour } : {}),
   };
 }
 
 // A saved or received icon can be missing either property. The seat still supplies a legacy colour.
-const seatColours = ['green', 'violet', 'pink', 'slate', 'amber', 'teal', 'copper', 'blue', 'olive', 'red'];
+const seatColours = ['green', 'violet', 'pink', 'pearl', 'amber', 'teal', 'caramel', 'blue', 'lime', 'red'];
 let nextGloss = 0;
 export function humanIcon(player, seat) {
   const { iconShape = 'star', iconColor } = playerAppearance(player);
   const seatClass = seat === undefined ? '' : ' pc' + seat;
   const colourAttr = iconColor ? ` data-player-color="${iconColor}"` : '';
   if (iconShape === 'star') {
-    const image = iconColor ? ` style="--player-star:url('../img/player/star-${iconColor}.webp')"` : '';
-    return `<span class="player-star${seatClass} player-icon" data-player-shape="star"${colourAttr}${image} aria-hidden="true"></span>`;
+    return `<span class="player-star${seatClass} player-icon" data-player-shape="star"${colourAttr} aria-hidden="true"></span>`;
   }
   const { path, face } = shapes[iconShape];
   const fill = PLAYER_COLOURS[iconColor ?? seatColours[seat] ?? 'green'];

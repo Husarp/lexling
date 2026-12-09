@@ -1,16 +1,19 @@
 import { esc, t } from './i18n.js';
 
 // Owner, 2026-12-02: the same small letter tiles sit above the status or definitions.
-export function meaningBody(word, searchIcon) {
+export function meaningBody(word) {
   const tiles = [...word.normalize('NFC').toUpperCase()].map(letter => `<span>${esc(letter)}</span>`).join('');
-  const search = esc(t('def.search'));
   return `<div class="word-meaning">
-    <div class="def-term">
-      <div class="def-tiles" role="img" aria-label="${esc(word)}">${tiles}</div>
-      <div class="def-result" aria-live="polite"><p class="def-loading"><span aria-hidden="true"></span>${t('def.loading')}</p></div>
-    </div>
-    <button type="button" class="btn btn-outline def-search" data-meaning-search hidden aria-label="${search}" title="${search}">${searchIcon}</button>
+    <div class="def-tiles" role="img" aria-label="${esc(word)}">${tiles}</div>
+    <div class="def-result" aria-live="polite"><p class="def-loading"><span aria-hidden="true"></span>${t('def.loading')}</p></div>
   </div>`;
+}
+
+export function meaningMissing(word, lang) {
+  const term = encodeURIComponent(word.normalize('NFC').toLowerCase());
+  const url = lang === 'pl' ? `https://sjp.pl/${term}` : `https://en.wiktionary.org/wiki/${term}`;
+  return `<p class="muted">${t('def.none')}</p>
+    <button type="button" class="btn btn-outline wrapped" data-meaning-dictionary value="${esc(url)}">${t('def.dictionary')}</button>`;
 }
 
 export function meaningDefinitions({ meanings, base }) {

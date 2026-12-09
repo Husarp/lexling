@@ -1,4 +1,4 @@
-// Rarity of the base word; configurable colour limits in percent (owner, 2026-11-14).
+// Rarity of the base word; default colour limits in percent (owner, 2026-11-14).
 export const RARE_TIERS = [1, 5, 20];
 export const TIER_KEYS = ['purple', 'gold', 'blue', 'grey'];
 
@@ -9,13 +9,6 @@ export function rarePct(rank, count) {
 
 export function tierOf(pct, tiers = RARE_TIERS) {
   return pct === null ? 'purple' : TIER_KEYS[tiers.findIndex(limit => pct <= limit)] ?? 'grey';
-}
-
-export function cleanTiers(list) {
-  // Accept integers and numeric input strings; any invalid value/order resets the whole list.
-  if (!Array.isArray(list) || list.length !== 3) return [...RARE_TIERS];
-  const tiers = Array.from(list, v => typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN);
-  return tiers.every((v, i) => Number.isInteger(v) && v >= 1 && v <= 100 && (!i || v > tiers[i - 1])) ? tiers : [...RARE_TIERS];
 }
 
 export function moveRarity(words, rankOf, count, tiers = RARE_TIERS) {

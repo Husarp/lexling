@@ -183,7 +183,6 @@ export default async function tilesCardBoxes(theme) {
     addListener(event, fn) { handlers.set(event, fn); return { remove() { handlers.delete(event); } }; },
     send: async ({ text }) => sent.push(JSON.parse(text)),
   } };
-  settings.tilesReactions = true;
   const linked = pass(pass(newGame({ lang: 'en', players: [{}, {}], first: 0, seed: 1, rules: { rating: false } })));
   await open(linked, true, '.mc.them', { kind: 'lan', role: 'host', me: 0, id: 'boxes' });
   await until(() => handlers.has('connected'), 'host did not start');

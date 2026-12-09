@@ -12,6 +12,9 @@ import { playCue } from './sound.js';
 import { offensive } from './offensive.js';
 import { bump, recordAchievementEnd } from './achievements.js';
 
+const KEY_BUBBLE_MS = 120;   // how long a key's letter bubble stays after the finger lifts
+const BACK_HOLD_MS = 500;    // holding backspace this long clears the word
+
 const ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
 // A row of its own in a Polish game that allows them. A game that does not has neither the letters in the
 // word nor the keys to type them: no using them to your advantage either (owner, 2026-09-25).
@@ -148,6 +151,16 @@ export async function lettersGameScreen(root, id, archived = false) {
     paintNow();
   }
 
+  // Holding backspace clears the whole word and puts the caret at its start (owner, 2026-12-08).
+  function clearWord() {
+    if (!playing() || revealing) return;
+    cur = cur.map(() => '');
+    sel = null;
+    bad = false;
+    say('');
+    paintNow();
+  }
+
   const select = i => { sel = i; paintNow(); };
 
   // Space leaves a tile empty and moves on (owner, 2026-09-25; letters.js skipTile) - on screen and on a PC.
@@ -210,9 +223,15 @@ export async function lettersGameScreen(root, id, archived = false) {
       const keyEl = e.target.closest('button');
       if (!keyEl) return;
       e.preventDefault();
+      clearTimeout(keyEl.upTimer);
       keyEl.classList.add('down');
       keyEl.setPointerCapture(e.pointerId);
-      keyEl.addEventListener('lostpointercapture', () => keyEl.classList.remove('down'), { once: true });   // at once (owner)
+      // the letter bubble stays a moment after release (owner, 2026-12-08: it vanished too abruptly)
+      const hold = keyEl.dataset.act === 'back' ? setTimeout(clearWord, BACK_HOLD_MS) : 0;
+      keyEl.addEventListener('lostpointercapture', () => {
+        clearTimeout(hold);
+        keyEl.upTimer = setTimeout(() => keyEl.classList.remove('down'), KEY_BUBBLE_MS);
+      }, { once: true });
       act(keyEl);
     });
     // a key reached with Tab and pressed with Enter / Space arrives as a click with no pointer

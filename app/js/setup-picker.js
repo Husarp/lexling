@@ -1,10 +1,12 @@
 import { esc } from './i18n.js';
 
-export function setupPicker(id, label, icon, chevron) {
+export const setupChevron = `<span class="tl-setup-chevron" aria-hidden="true"><svg class="app-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>`;
+
+export function setupPicker(id, label, icon = '', listLabel = label) {
   return `<div class="setup-picker">
     <button type="button" class="setup-picker-field" id="${id}" aria-haspopup="listbox" aria-expanded="false"
-      aria-controls="${id}-list">${icon}<span>${esc(label)}</span><span class="setup-picker-value"></span>${chevron}</button>
-    <div class="setup-picker-list" id="${id}-list" role="listbox" aria-label="${esc(label)}" tabindex="-1" hidden></div>
+      aria-controls="${id}-list">${icon}<span>${esc(label)}</span><span class="setup-picker-value"></span>${setupChevron}</button>
+    <div class="setup-picker-list" id="${id}-list" role="listbox" aria-label="${esc(listLabel)}" tabindex="-1" hidden></div>
   </div>`;
 }
 
@@ -58,6 +60,7 @@ export function wireSetupPicker(root, id, change) {
     if (focus) button.focus({ preventScroll: true });
   }
   function open() {
+    if (button.disabled || button.getAttribute('aria-disabled') === 'true' || !list.firstElementChild) return;
     // owner 2026-12-04: on top of everything - a later section painted over the bottom of the list
     doc.body.appendChild(list);
     list.hidden = false;
@@ -73,7 +76,7 @@ export function wireSetupPicker(root, id, change) {
     viewport?.addEventListener('resize', place);
     viewport?.addEventListener('scroll', place);
     observer = new win.MutationObserver(() => { if (!button.isConnected) close(); });
-    observer.observe(root, { childList: true });
+    observer.observe(doc.body, { childList: true, subtree: true });
   }
   function choose(option) {
     if (!option || option.getAttribute('aria-disabled') === 'true') return;
@@ -84,6 +87,7 @@ export function wireSetupPicker(root, id, change) {
   button.addEventListener('click', () => list.hidden ? open() : close(true));
   list.addEventListener('click', e => choose(e.target.closest('[role=option]')));
   const onKey = e => {
+    if (e.key === 'Tab' && !list.hidden) { close(true); return; }
     if (list.hidden && !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
     const keys = ['ArrowUp', 'ArrowDown', 'Home', 'End', 'Escape'];
     if (e.target === list) keys.push('Enter', ' ');
@@ -104,7 +108,8 @@ export function wireSetupPicker(root, id, change) {
 
   return (value, options) => {
     const selected = options.find(option => option.value === value);
-    label.textContent = selected?.label ?? options[0].label;
+    const name = selected?.label ?? options[0]?.label ?? '';
+    if (label.textContent !== name) label.textContent = name;
     button.setAttribute('aria-description', selected?.description ?? '');
     const markup = options.map(({ value: key, label: name, description, detail = '', icon = '', disabled = false }, i) =>
       `<div id="${id}-option-${i}" role="option" data-value="${esc(key)}" aria-selected="${key === value}" aria-disabled="${disabled}"

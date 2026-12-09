@@ -10,6 +10,8 @@ import { feedback } from './letters.js';
 import { BUTTON_SCALES, TEXT_SCALES } from './fit.js';
 import { botLevelIcon } from './bot-level-icons.js';
 import { humanIcon, PLAYER_COLOURS } from './player-icons.js';
+import { lookupMeaning, meaningBody, meaningDefinitions, meaningMissing } from './meaning.js';
+import { openUrl } from './update.js';
 
 // Owner-picked icons from notes/icon-places/index.html; geometry stays with its proposal.
 export const UI_ICONS = {
@@ -129,20 +131,10 @@ export const practiceBadge = (g, archived = false) => (archived ? !g.practice : 
 export const gameTitle = (g, archived = false) => `<span class="eyebrow gname"><span class="nm">${esc(g.name || gameName(g))}</span>${
   g.name ? `<span class="no">(${t('games.defaultName', { n: g.auto ?? 1 })})</span>` : ''}</span>` + practiceBadge(g, archived);
 
-// A word's meaning (owner, 2026-09-26: no dictionary inside the app - too big - "open the browser with the word"): sjp.pl
-// for Polish (it knows every form, and says which word it comes from), Wiktionary for English. In the phone's own
-// browser - the desktop wrapper through its bridge, Android and a browser through the ordinary way.
-const meaningUrl = (word, lang) => lang === 'pl' ? `https://sjp.pl/${encodeURIComponent(word)}`
-  : `https://en.wiktionary.org/wiki/${encodeURIComponent(word)}#English`;
-function openExternal(url) {
-  const api = window.pywebview?.api;
-  if (api?.open_url) api.open_url(url);
-  else window.open(url, '_blank', 'noopener');
-}
 const BOOK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>';
-// a button under a word ("What it means ↗"), or the word itself as a link (dotted underline) in a list
+// A button under a word ("What it means"), or the word itself in a list.
 export const meaningButton = (word, lang, { local = false } = {}) => `<button type="button" class="btn btn-ghost mean" ${local
-  ? `data-definition="${esc(word)}"` : `data-mean="${esc(word)}" data-lang="${lang}"`}>${BOOK}${t('meaning')}${local ? '' : ' <span class="arrow">↗</span>'}</button>`;
+  ? `data-definition="${esc(word)}"` : `data-mean="${esc(word)}" data-lang="${lang}"`}>${BOOK}${t('meaning')}</button>`;
 export const wordLink = (word, lang, text = word) => `<button type="button" class="mw" data-mean="${esc(word)}" data-lang="${lang}" title="${t('meaning')}">${esc(text)}</button>`;
 // Buttons that place letters or commit Tiles turns have their own feedback (owner, 2026-11-26).
 document.addEventListener('click', e => {
@@ -151,7 +143,7 @@ document.addEventListener('click', e => {
 }, true);
 document.addEventListener('click', e => {
   const el = e.target.closest?.('[data-mean]');
-  if (el) openExternal(meaningUrl(el.dataset.mean, el.dataset.lang));
+  if (el) openMeaningDialog(el.dataset.mean, el.dataset.lang, { explicit: true });
 });
 // a word link takes no focus: typing stays in the game's field (Guess)
 document.addEventListener('pointerdown', e => { if (e.target.closest?.('.mw')) e.preventDefault(); });
@@ -277,6 +269,47 @@ export function openDialog(title, body, { icon = '', showClose = true, onClose, 
   return { dlg, close };
 }
 
+export function openMeaningDialog(word, lang, { explicit = false, getBase, onClose } = {}) {
+  const title = t('def.title');
+  const { dlg, close } = openDialog(title, meaningBody(word), {
+    className: 'meaning-dialog',
+    onClose: () => {
+      window.removeEventListener('hashchange', close);
+      onClose?.();
+    },
+  });
+  dlg.setAttribute('aria-label', title);
+  window.addEventListener('hashchange', close);
+  dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
+
+  const body = dlg.querySelector('.def-result');
+  const showMissing = () => {
+    if (!dlg.open || !dlg.isConnected) return;
+    body.innerHTML = meaningMissing(word, lang);
+    const button = body.querySelector('[data-meaning-dictionary]');
+    button.addEventListener('click', () => openUrl(button.value));
+    if (explicit) openUrl(button.value);
+  };
+  if (navigator.onLine === false) {
+    showMissing();
+  } else {
+    const term = word.normalize('NFC').toLowerCase();
+    // Every mode looks up the word's base form too, as Tiles does (owner, 2026-12-08): "kotami" finds "kot".
+    getBase ??= async w => {
+      const { loadWords, resolve } = await import('./engine.js');
+      const words = await loadWords(lang), found = resolve(words, w);
+      return found ? words.words[found.idx] : w;
+    };
+    const base = Promise.resolve().then(() => getBase(term)).catch(() => term);
+    base.then(baseWord => lookupMeaning(term, lang, baseWord)).then(result => {
+      if (!dlg.open || !dlg.isConnected) return;
+      if (result.meanings.length) body.innerHTML = meaningDefinitions(result);
+      else showMissing();
+    }, showMissing);
+  }
+  return { dlg, close };
+}
+
 export function confirmHint(message, use, onClose) {
   const { dlg, close } = openDialog(t('game.hint'), `<p class="help">${t(message)}</p>
     <div class="gs-acts"><button class="btn btn-ghost" type="button" data-keep autofocus>${t('game.keepPlaying')}</button><button class="btn btn-primary" type="button" data-use>${t('game.useHint')}</button></div>`,
@@ -369,7 +402,7 @@ export function soundSettingRows(rowClass = 'row', idPrefix = '') {
   const toggle = key => `<div class="${rowClass}"><div class="row-text"><strong>${t('set.' + key)}</strong><span>${t('set.' + key + 'Desc')}</span></div><button type="button" class="toggle${settings[key] ? ' on' : ''}" data-toggle="${key}" role="switch" aria-checked="${!!settings[key]}" aria-label="${t('set.' + key)}"></button></div>`;
   const [master, ...kinds] = soundLevels.map(([key, id]) => `<div class="${rowClass} sound-level">
     <label for="${idPrefix + id}"><strong>${t('set.' + key)}</strong></label>
-    <input id="${idPrefix + id}" data-sound-volume="${key}" type="range" min="0" max="100" step="5" value="${soundVolume(key)}"${settings.sound ? '' : ' disabled'}>
+    <input id="${idPrefix + id}" data-sound-volume="${key}" type="range" min="0" max="100" step="1" value="${soundVolume(key)}"${settings.sound ? '' : ' disabled'}>
     <span class="sound-percent" aria-hidden="true"></span>
   </div>`);
   return toggle('sound') + master + `<details class="sound-kinds">
@@ -384,20 +417,34 @@ export function wireSoundSettingRows(root) {
     const key = input.dataset.soundVolume;
     const sample = soundLevels.find(([level]) => level === key)[2];
     const readout = input.nextElementSibling;
+    // The bar follows the finger smoothly (step 1); the value itself snaps to steps of 5 (owner, 2026-12-08).
+    const snapped = () => Math.round(input.value / 5) * 5;
     const updateReadout = () => {
-      const percent = `${input.value}%`;
-      input.style.setProperty('--volume-fill', percent);
+      const percent = `${snapped()}%`;
+      input.style.setProperty('--volume-fill', `${input.value}%`);
       input.setAttribute('aria-valuetext', percent);
       readout.textContent = percent;
     };
     updateReadout();
+    let frame = 0;
     input.addEventListener('input', () => {
+      // one paint and one volume update per frame; storage is written once, on release
+      if (frame) return;
+      frame = (globalThis.requestAnimationFrame ?? (f => setTimeout(f, 16)))(() => {
+        frame = 0;
+        updateReadout();
+        settings[key] = snapped();
+        syncSound();
+      });
+    });
+    input.addEventListener('change', () => {
+      input.value = snapped();
       updateReadout();
       settings[key] = +input.value;
       saveSettings();
       syncSound();
+      if (sample) playCue(sample);
     });
-    if (sample) input.addEventListener('change', () => playCue(sample));
   });
   root.querySelectorAll('[data-toggle="sound"], [data-toggle="vibration"]').forEach(button => button.addEventListener('click', () => {
     const key = button.dataset.toggle;
@@ -552,16 +599,17 @@ export const TILE = { green: 'hit', yellow: 'near', grey: 'miss' };
 export const squares = (marks, size, letters = []) => `<span class="mt-row" aria-hidden="true">${marks.map((mark, i) =>
   `<i class="mt ${mark}"${size ? ` style="--s:${size}px"` : ''}>${letters[i] ?? ''}</i>`).join('')}</span>`;
 
-// The four newer accents have a lighter variant for dark surfaces and a subtler tint for accent text.
 export const ACCENTS = PLAYER_COLOURS;
-export const DARK_ACCENTS = { slate: '#B6C3D4', copper: '#FFAE92', olive: '#C6D987', plum: '#F0AED9' };
+export const DARK_ACCENTS = { pearl: ACCENTS.pearl, caramel: '#E8B78A', lime: ACCENTS.lime, ice: ACCENTS.ice };
+// Keep accent text readable on light surfaces while the icons use the original palette.
+const LIGHT_ACCENTS = { pearl: '#5D5751', caramel: '#794920', lime: '#435D14', ice: '#12627A' };
 
 export function applyAccent() {
   const { dataset, style } = document.documentElement;
   const name = Object.hasOwn(ACCENTS, settings.accent) ? settings.accent : 'orange';
   const darkVariant = DARK_ACCENTS[name];
   const dark = dataset.theme === 'dark' && darkVariant;
-  const hex = dark || ACCENTS[name];
+  const hex = dark || LIGHT_ACCENTS[name] || ACCENTS[name];
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
   const hover = [r, g, b].map(c => Math.round(dark ? c + (255 - c) * .22 : c * .78));
   style.setProperty('--accent', hex);

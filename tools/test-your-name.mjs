@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { boardBonusPreference, boardMaterialPreference } from '../app/js/board-material.js';
-import { playerAppearance, PLAYER_COLOURS } from '../app/js/player-icons.js';
+import { migratePlayerColour, playerAppearance, PLAYER_COLOURS } from '../app/js/player-icons.js';
 
 let passed = 0;
 const check = (name, actual, expected) => { assert.deepEqual(actual, expected, name); passed++; };
@@ -17,7 +17,7 @@ const init = read('app/js/store.js').split('export const stats')[0].replace(/^im
 const boot = saved => {
   stored.clear();
   if (saved) stored.set('wg.settings', JSON.stringify(saved));
-  return JSON.parse(runInNewContext(init, { localStorage: storage, navigator: { language: 'en' }, boardMaterialPreference, boardBonusPreference, playerAppearance }));
+  return JSON.parse(runInNewContext(init, { localStorage: storage, navigator: { language: 'en' }, boardMaterialPreference, boardBonusPreference, migratePlayerColour, playerAppearance }));
 };
 check('a new install starts unnamed', boot().myName, '');
 check('the old Join name is trimmed and migrated', boot({ btName: '  Łucja  ' }).myName, 'Łucja');
@@ -31,8 +31,16 @@ check('clearing the name does not reimport the old one next launch', boot({ ...m
 check('a blank legacy name stays blank', boot({ btName: '   ' }).myName, '');
 const appearance = ({ iconShape, iconColor }) => [iconShape, iconColor];
 check('existing settings default to a star', appearance(boot()), ['star', 'green']);
-check('the saved shape and colour survive restart', appearance(boot({ iconShape: 'ghost', iconColor: 'plum' })), ['ghost', 'plum']);
-check('invalid icon settings fall back independently', appearance(boot({ iconShape: 'constructor', iconColor: ['plum'] })), ['star', 'green']);
+check('the saved shape and colour survive restart', appearance(boot({ iconShape: 'ghost', iconColor: 'ice' })), ['ghost', 'ice']);
+check('invalid icon settings fall back independently', appearance(boot({ iconShape: 'constructor', iconColor: ['ice'] })), ['star', 'green']);
+const newColours = { pearl: '#F6F4EE', caramel: '#B47B4B', lime: '#B1DF32', ice: '#36C9F0' };
+check('replacement colours have the chosen hex codes', Object.fromEntries(Object.entries(PLAYER_COLOURS).slice(8)), newColours);
+for (const [legacy, colour] of Object.entries({ slate: 'pearl', copper: 'caramel', olive: 'lime', plum: 'ice' })) {
+  const s = boot({ buttonSize130On: true, rememberSetupOn: true, myNameOn: true, iconShape: 'ghost', iconColor: legacy, accent: legacy });
+  check(`opening old settings maps ${legacy} to ${colour}`, [s.iconShape, s.iconColor, s.accent], ['ghost', colour, colour]);
+  check(`the migrated settings for ${legacy} are persisted`, JSON.parse(stored.get('wg.settings')), s);
+}
+stored.clear();
 
 const { window } = new JSDOM('<main id="root"></main>', { url: 'https://lexling.test/' });
 const root = window.document.querySelector('#root');
@@ -132,15 +140,15 @@ check('the action is localised', shapeDialog.querySelector('[data-icon-confirm]'
 shapeDialog.querySelector('[data-icon-confirm]').click();
 check('confirming saves only the shape', appearance(JSON.parse(stored.get('wg.settings'))), ['flower', 'green']);
 const colourDialog = openPicker('iconColor');
-check('the colour picker uses all current colours', [...colourDialog.querySelectorAll('[data-icon-option]')].map(b => b.dataset.iconOption),
-  Object.keys(PLAYER_COLOURS));
-check('the colour preview keeps the chosen shape', draftIcon(colourDialog, 'plum'), ['flower', 'plum']);
+check('replacement colours take the original positions in the picker', [...colourDialog.querySelectorAll('[data-icon-option]')].map(b => b.dataset.iconOption),
+  ['orange', 'red', 'amber', 'green', 'teal', 'blue', 'violet', 'pink', ...Object.keys(newColours)]);
+check('the colour preview keeps the chosen shape', draftIcon(colourDialog, 'ice'), ['flower', 'ice']);
 colourDialog.querySelector('.gs-close').click();
 check('dismissing the preview retains both choices', appearance(settings), ['flower', 'green']);
 const confirmColour = openPicker('iconColor');
-draftIcon(confirmColour, 'plum');
+draftIcon(confirmColour, 'ice');
 confirmColour.querySelector('[data-icon-confirm]').click();
-check('confirming saves only the colour', appearance(JSON.parse(stored.get('wg.settings'))), ['flower', 'plum']);
+check('confirming saves only the colour', appearance(JSON.parse(stored.get('wg.settings'))), ['flower', 'ice']);
 
 // Join through the real session protocol and a transport stand-in, without opening a browser.
 const listeners = new Map(), asks = [];
@@ -185,7 +193,7 @@ for (const [initial, typed] of [['', '  Kasia  '], ['<Ada & Jan>', null], ['', n
   await settle();
   check('hello carries Your name', hello.name, expected);
   check('hello and the welcomed game carry the chosen icon', [appearance(hello), appearance(getSave(gameId).state.players[1])],
-    [['flower', 'plum'], ['flower', 'plum']]);
+    [['flower', 'ice'], ['flower', 'ice']]);
   check('host receives the saved name and the device identity even when unnamed', [asks.at(-1).name, asks.at(-1).device], [expected, 'Guest phone']);
   check('joined game receives its own seat and name', [getSave(gameId).link.me, getSave(gameId).state.players[1].name], [1, expected]);
   check('joining leaves the legacy setting untouched', settings.btName, 'Unused legacy name');
@@ -213,7 +221,7 @@ await settle();
 check('a code matches the discovered LAN room', hello.code, 'KQ7M2P');
 check('a guest stays in setup and sees both names', [...root.querySelectorAll('.tl-setup-name strong')].map(e => e.textContent), ['Ola', 'Kasia']);
 check('the guest lobby draws the chosen icon alongside the legacy star', [...root.querySelectorAll('.tl-guest-room .player-icon')]
-  .map(el => [el.dataset.playerShape, el.dataset.playerColor]), [['star', undefined], ['flower', 'plum']]);
+  .map(el => [el.dataset.playerShape, el.dataset.playerColor]), [['star', undefined], ['flower', 'ice']]);
 check('the guest sees the host crown after the host name', root.querySelector('.tl-crown').previousElementSibling.textContent, 'Ola');
 check('guest summary is read-only and has a Leave action', [root.querySelector('.tl-guest-room').querySelectorAll('button, input, select').length,
   root.querySelector('.tl-guest-footer a').textContent, root.querySelector('.tl-guest-status').textContent], [0, t('net.leave'), t('net.waitForStart')]);

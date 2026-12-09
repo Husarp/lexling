@@ -1,5 +1,5 @@
 import { boardBonusPreference, boardMaterialPreference } from './board-material.js';
-import { playerAppearance } from './player-icons.js';
+import { migratePlayerColour, playerAppearance } from './player-icons.js';
 
 export const BACKUP_SECTIONS = ['stats', 'achievements', 'games', 'collection', 'settings'];
 const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
@@ -17,7 +17,7 @@ const union = (a = [], b = []) => [...new Set([...a, ...b])];
 const earlier = (a, b) => a && b ? Math.min(a, b) : a || b;
 
 const switches = ['langChosen', 'sound', 'fuzzy', 'vibration', 'phoneKb', 'lettersContrast', 'tilesCb',
-  'tilesLast', 'tilesRate', 'tilesReactions', 'tiles3d', 'rememberSetup', 'btRemind', 'updateCheck',
+  'tilesLast', 'tilesRate', 'tiles3d', 'rememberSetup', 'btRemind', 'updateCheck',
   'waitForUpdates', 'showClock', 'playRemind'];
 const choices = {
   lang: ['en', 'pl'], theme: ['light', 'dark', 'system'],
@@ -38,6 +38,7 @@ export function backupPreferences(source, edited = false) {
   const material = boardMaterialPreference(source.tilesBoardMaterial, source.tilesFrame);
   if (material !== undefined) prefs.tilesBoardMaterial = material;
   for (const key of appearanceKeys) if (typeof source[key] === 'string' && /^[a-z]{1,24}$/.test(source[key])) prefs[key] = source[key];
+  if (prefs.accent !== undefined) prefs.accent = migratePlayerColour(prefs.accent);
   for (const key of ['buttonSize', 'textSize']) {
     if ((typeof source[key] === 'string' || typeof source[key] === 'number') && /^\d{2,3}$/.test(source[key])) prefs[key] = String(source[key]);
   }
@@ -47,8 +48,6 @@ export function backupPreferences(source, edited = false) {
   if (count(source.remindMin) && source.remindMin >= 5 && source.remindMin <= 779) prefs.remindMin = source.remindMin;
   if (typeof source.myName === 'string') prefs.myName = source.myName.slice(0, 16);
   Object.assign(prefs, playerAppearance(source));
-  if (Array.isArray(source.tilesRareTiers) && source.tilesRareTiers.length === 3 &&
-      source.tilesRareTiers.every(n => Number.isInteger(n) && n >= 1 && n <= 100)) prefs.tilesRareTiers = source.tilesRareTiers;
   if (object(source.newGame) && (source.newGame.lang === null || lang(source.newGame.lang))) prefs.newGame = { lang: source.newGame.lang };
   if (object(source.polish) && typeof source.polish.letters === 'boolean' && typeof source.polish.connect === 'boolean') {
     prefs.polish = { letters: source.polish.letters, connect: source.polish.connect };

@@ -1,6 +1,19 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
 // Owner 2026-12-03: the last three updates with every fix between them, each as its own entry.
 export const whatsnew = [
+  { version: '0.84.0', date: '2026-12-09', en: [
+    'No meaning in the app? A button opens the word in an online dictionary; word forms now find their meaning too.',
+    '4 new icon colours: pearl, lime, ice blue and caramel.',
+    'Smoother volume sliders; settings pickers like the Your games filter; fewer, clearer settings.',
+    'Achievements sorted by progress; Saved games remembers its tab.',
+    'Letters: hold backspace to clear the word; and small fixes.',
+  ], pl: [
+    'Brak opisu w aplikacji? Przycisk otwiera słowo w słowniku online; formy słów też znajdują znaczenie.',
+    '4 nowe kolory ikon: perłowa biel, limonka, lodowy błękit i karmelowy.',
+    'Płynniejsze suwaki głośności; listy w ustawieniach jak filtr Twoich gier; mniej, ale jaśniejszych ustawień.',
+    'Osiągnięcia ułożone według postępu; Zapisane gry pamiętają zakładkę.',
+    'Litery: przytrzymaj kasowanie, by wyczyścić słowo; oraz drobne poprawki.',
+  ] },
   { version: '0.83.1', date: '2026-12-08', en: [
     'New game: a full-width "Start game" button always at the bottom, the same in every game.',
     'End of game: Menu and New game as two buttons, and a star in the corner to keep the game.',
@@ -37,19 +50,6 @@ export const whatsnew = [
     'Dźwięk: jedna głośność ogólna, a pod nią osobne suwaki dla rodzajów dźwięków.',
     'Kafelki: statystyki pokazują najlepsze słowo z premią +50; Twoje gry można sortować i filtrować.',
     'Szybsze okna i drobne poprawki.',
-  ] },
-  { version: '0.81.0', date: '2026-12-06', en: [
-    '13 new achievements and a new General tab; clearer achievement names.',
-    'Tiles: a new end-of-game screen with three highlights and bonus stats.',
-    'Tiles: who starts is shown on the board; quiet sounds as points add up.',
-    'Game setup: Start is now below the rules.',
-    'Smoother app and small fixes.',
-  ], pl: [
-    '13 nowych osiągnięć i nowa zakładka Ogólne; jaśniejsze nazwy osiągnięć.',
-    'Kafelki: nowy ekran końca gry z trzema najciekawszymi momentami i statystyką premii.',
-    'Kafelki: kto zaczyna widać na planszy; ciche dźwięki przy liczeniu punktów.',
-    'Ustawienia gry: Start jest teraz pod zasadami.',
-    'Płynniejsza aplikacja i drobne poprawki.',
   ] },
 ];
 

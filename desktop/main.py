@@ -148,16 +148,15 @@ def wait_ready(window, seconds: float) -> str | None:
 class Bridge:
     """What the page may ask the desktop app to do, reachable as window.pywebview.api.
 
-    Open a link in the real browser. A link cannot simply be followed here, because this window IS
-    the browser - following it would replace the game with a web page and leave no way back. Android
-    and a plain browser need none of this; they use window.open. And install an update (below).
+    Open links in the system browser, keeping the game in its own window. The bridge also
+    supports saving game images and installing updates.
     """
     _progress = {"done": 0, "total": 0}
 
     def open_url(self, url: str) -> bool:
-        # never hand an arbitrary string to the shell: only ordinary web links, and only ours
-        # GitHub releases, and the "look it up" web search for a word with no meaning (owner, 2026-12-01)
+        # Allow release links, dictionary entries and search links from older builds.
         if not (re.fullmatch(r"https://github\.com/[\w.\-/]+", url or "")
+                or re.fullmatch(r"https://(?:sjp\.pl/|en\.wiktionary\.org/wiki/)(?:[\w.!'()*~\-]|%[0-9a-fA-F]{2})+", url or "")
                 or re.fullmatch(r"https://www\.google\.com/search\?q=[\w%.+\-]+", url or "")):
             return False
         webbrowser.open(url)

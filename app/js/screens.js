@@ -1,5 +1,5 @@
 import { replaceRoute } from './navigation.js';
-import { setupPicker, wireSetupPicker } from './setup-picker.js';
+import { setupChevron, setupPicker, wireSetupPicker } from './setup-picker.js';
 import { BACK_ICON, CLOSE_ICON, MENU_ICON } from './close-icon.js';
 import { achievementIcon, tierShape } from './achievement-icons.js';
 import { achievementInk, achievementState, achievementPips, achievementBar, achievementDetail } from './achievement-view.js';
@@ -12,8 +12,7 @@ import { createGuest, createLobbyHost, seatName, distinctSeatNames, seatOrder, M
 import { lobbyLink } from './tiles-lobby.js';
 import { joinPayload, joinQrSvg, scanJoinQr, showQrFullscreen } from './qr-join.js';
 import { has } from './dawg.js';
-import { cleanTiers, RARE_TIERS } from './rarity.js';
-import { TIERS, TIERED, CHALLENGES, gotAt, achievementDots, clearAchievementDot } from './achievements.js';
+import { TIERS, TIERED, CHALLENGES, progress, gotAt, achievementDots, clearAchievementDot } from './achievements.js';
 const NEW_DOT = '<i class="new-dot" aria-hidden="true"></i>';
 import { load, loadWords, preload, resolve, pickSecret, secretPool, secretWords, lengthStats } from './engine.js';
 import { feedback, pool, pick, LEN_MIN, LEN_MAX, TRIES_MAX } from './letters.js';
@@ -193,8 +192,13 @@ export function menu(root, _, refresh) {
   });
 }
 
-let lastGamesSegment = 'saved';
-const lastGamesMode = { saved: 'guess', recent: 'guess' };
+// The last tab and game are remembered across restarts (owner, 2026-12-08).
+const lastGamesView = () => {
+  const view = settings.lastGamesView ??= {};
+  if (!['saved', 'recent'].includes(view.segment)) view.segment = 'saved';
+  for (const k of ['saved', 'recent']) if (!GAMES.includes(view[k])) view[k] = 'guess';
+  return view;
+};
 
 export function lastGamesScreen(root) {
   const segmentButton = (segment, icon) => `<button type="button" data-segment="${segment}" aria-pressed="false">${icon}${t('lastGames.' + segment)}</button>`;
@@ -216,10 +220,10 @@ export function lastGamesScreen(root) {
   const segments = root.querySelectorAll('[data-segment]');
   const modes = root.querySelectorAll('[data-mode]');
   function paint() {
-    const saved = lastGamesSegment === 'saved', mode = lastGamesMode[lastGamesSegment];
+    const view = lastGamesView(), saved = view.segment === 'saved', mode = view[view.segment];
     const kept = listKept(), keptIds = new Set(kept.map(g => g.id));
     const games = saved ? kept.filter(g => (g.mode || 'guess') === mode) : listRecentFinished(mode, kept);
-    segments.forEach(button => button.setAttribute('aria-pressed', button.dataset.segment === lastGamesSegment));
+    segments.forEach(button => button.setAttribute('aria-pressed', button.dataset.segment === view.segment));
     modes.forEach(button => button.setAttribute('aria-pressed', button.dataset.mode === mode));
     if (!games.length) {
       list.innerHTML = `<div class="empty"><span class="menu-badge" data-icon="last-games" aria-hidden="true">${saved ? KEEP_STAR : UI_ICONS.time}</span>
@@ -248,11 +252,14 @@ export function lastGamesScreen(root) {
     });
   }
   segments.forEach(button => button.addEventListener('click', () => {
-    lastGamesSegment = button.dataset.segment;
+    lastGamesView().segment = button.dataset.segment;
+    saveSettings();
     paint();
   }));
   modes.forEach(button => button.addEventListener('click', () => {
-    lastGamesMode[lastGamesSegment] = button.dataset.mode;
+    const view = lastGamesView();
+    view[view.segment] = button.dataset.mode;
+    saveSettings();
     paint();
   }));
   paint();
@@ -455,7 +462,7 @@ export function games(root, mode, refresh) {
   ${topbar({ left: backLink('#/'), right: modeTag(mode) })}
   <main class="main">
     ${saves.length ? `<div class="head">${screenTitle(mode, 'games.title')}</div>` : ''}
-    ${saves.length ? setupPicker('games-order', t('games.order'), '', setupChevron) : ''}
+    ${saves.length ? setupPicker('games-order', t('games.order')) : ''}
     <div class="games-scroll">${visibleSaves.length ? `<div class="saves">${visibleSaves.map(renderCard).join('')}</div>`
       : saves.length ? `<p class="help" role="status">${t('games.emptyFilter')}</p>` : `<div class="empty">
       <img class="empty-art" src="img/empty.webp" alt=""><img class="empty-art empty-art-light" src="img/empty-light.webp" alt=""><p class="display">${t('games.emptyTitle')}</p>
@@ -572,7 +579,7 @@ const modeSetupDetails = (label, icon, body, state = '', open = false) => `<deta
 const modeSetupLevel = (label, diff, help) => setupSection('level', label,
   setupSeg('diff', label, DIFFS.map(d => [d, t('diff.' + d)]), diff) + help);
 const modeSetupLanguage = lang => setupSeg('lang', 'new.lang', ['pl', 'en'].map(l => [l, languageName(l)]), lang);
-const modeSetupCategory = () => setupPicker('category', t('new.cat'), UI_ICONS.rules, setupChevron);
+const modeSetupCategory = () => setupPicker('category', t('new.cat'), UI_ICONS.rules);
 const categoryOptions = letters => CATS.map(value => ({
   value, label: t('cat.' + value),
   description: t('about.' + value) + (letters && value !== 'all' && value !== 'verbs' ? ' ' + t('lt.catNouns') : ''),
@@ -978,10 +985,8 @@ const SETUP_ICON = {
   share: setupSvg('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/>'),
   qr: setupSvg('<path d="M3 3h6v6H3zm12 0h6v6h-6zM3 15h6v6H3zm12-3v3h-3v6m6-6h3v6h-6v-3h3z"/>'),
   scan: setupSvg('<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M6 12h12"/>'),
-  down: setupSvg('<path d="m6 9 6 6 6-6"/>'),
 };
 const hostCrown = () => `<span class="tl-crown" role="img" aria-label="${t('net.hostLabel')}" title="${t('net.hostLabel')}">${SETUP_ICON.crown}</span>`;
-const setupChevron = `<span class="tl-setup-chevron" aria-hidden="true">${SETUP_ICON.down}</span>`;
 const setupSection = (key, title, body) => `<section class="tl-setup-section tl-setup-${key}"><header><h2>${t(title)}</h2>
   ${key === 'players' ? '<span class="tl-setup-count"></span>' : ''}<span class="tl-setup-art" aria-hidden="true"></span></header>
   <div class="tl-setup-content">${body}</div></section>`;
@@ -1059,7 +1064,7 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
         <div class="tl-order"></div>
         <div class="tl-players"></div><p class="tl-joined-note" role="status"></p>`)}
       ${setupSection('board', 'tiles.setup.boardLang', `
-        ${setupPicker('board-size', t('tiles.new.board'), '', setupChevron)}
+        ${setupPicker('board-size', t('tiles.new.board'))}
         <span class="tl-setup-label">${t('new.lang')}</span>
         ${setupSeg('lang', 'new.lang', ['pl', 'en'].map(l => [l, languageName(l)]), o.lang)}
         <details class="tl-setup-details" id="colours"><summary>${UI_ICONS.display}<span>${t('tiles.visual')}</span>${setupChevron}</summary>
@@ -1982,6 +1987,32 @@ const gameTabs = (tabs, selected, attr, firstLabel) => `<div class="seg st-tabs"
 }).join('')}</div>`;
 // Approved square achievement grid; progress and dates come from the live ledger.
 let achievementTab = 'all';
+function sortedAchievements(definitions, tab) {
+  const all = tab === 'all';
+  const byName = (a, b) => a.name.localeCompare(b.name, getLang());
+  const entries = definitions.filter(d => all || d.game === tab).map(d => {
+    const p = d.th ? progress(d) : null;
+    const finished = p ? p.next === null : gotAt(d.id) !== null;
+    const started = p && (p.value > 0 || p.tiers > 0);
+    return {
+      d,
+      name: t('ach.' + d.id),
+      game: d.game ? GAMES.indexOf(d.game) : GAMES.length,
+      group: finished ? 1 : started ? 0 : 2,
+      tiers: p?.tiers ?? 0,
+      nextProgress: p?.next ? p.value / p.next : 0,
+      completion: finished ? 1 : p ? Math.max(p.value, d.th[p.tiers - 1] ?? 0) / d.th.at(-1) : 0,
+    };
+  });
+  return entries.sort((a, b) => {
+    if (!all) return b.completion - a.completion || byName(a, b);
+    if (a.group !== b.group) return a.group - b.group;
+    if (a.group === 0) return b.nextProgress - a.nextProgress || b.tiers - a.tiers || a.game - b.game || byName(a, b);
+    if (a.group === 1) return b.tiers - a.tiers || a.game - b.game;
+    return a.game - b.game || byName(a, b);
+  }).map(({ d }) => d);
+}
+
 export function achievementsScreen(root) {
   if (achievementTab === 'general') achievementTab = 'all';
   clearAchievementDot('menu');
@@ -1989,7 +2020,8 @@ export function achievementsScreen(root) {
   const fresh = achievementDots().ids;
   const reached = TIERED.reduce((n, d) => n + d.th.filter((_, i) => gotAt(`${d.id}#${i}`) !== null).length, 0);
   const total = TIERED.reduce((n, d) => n + d.th.length, 0);
-  const filtered = ds => ds.filter(d => achievementTab === 'all' || d.game === achievementTab);
+  const milestones = sortedAchievements(TIERED, achievementTab);
+  const challenges = sortedAchievements(CHALLENGES, achievementTab);
   const tile = d => {
     const level = achievementState(d);
     const game = achievementTab === 'all' && d.game ? `${t('mode.' + d.game)} · ` : '';
@@ -2005,8 +2037,8 @@ export function achievementsScreen(root) {
         }).join('')}</div>
       </div>
       ${gameTabs(['all', ...GAMES], achievementTab, 'ach-tab', 'col.all')}
-      ${filtered(TIERED).length ? `<h2 class="ach-heading">${t('ach.milestones')}</h2><div class="ach-grid">${filtered(TIERED).map(tile).join('')}</div>` : ''}
-      ${filtered(CHALLENGES).length ? `<h2 class="ach-heading">${t('ach.challenges')} · ${num(filtered(CHALLENGES).filter(d => gotAt(d.id) !== null).length)} / ${num(filtered(CHALLENGES).length)}</h2><div class="ach-grid">${filtered(CHALLENGES).map(tile).join('')}</div>` : ''}
+      ${milestones.length ? `<h2 class="ach-heading">${t('ach.milestones')}</h2><div class="ach-grid">${milestones.map(tile).join('')}</div>` : ''}
+      ${challenges.length ? `<h2 class="ach-heading">${t('ach.challenges')} · ${num(challenges.filter(d => gotAt(d.id) !== null).length)} / ${num(challenges.length)}</h2><div class="ach-grid">${challenges.map(tile).join('')}</div>` : ''}
     </main></div>`;
   root.querySelectorAll('[data-ach-tab]').forEach(b => {
     b.addEventListener('click', () => { achievementTab = b.dataset.achTab; achievementsScreen(root); root.querySelector('[aria-selected=true]')?.focus(); });
@@ -2274,7 +2306,6 @@ const settingsSections = new Set(['general']);
 export async function settingsScreen(root, _, refresh) {
   dataIndex ??= await fetch('data/index.json').then(r => r.json());
   const seg = (key, values, label, labelId) => `<div class="seg"${labelId ? ` role="group" aria-labelledby="${labelId}"` : ''}>${values.map(v => `<button type="button" data-k="${key}" data-v="${v}" class="${on(settings[key] === v)}"${labelId ? ` aria-pressed="${settings[key] === v}"` : ''}>${label(v)}</button>`).join('')}</div>`;
-  const rareTiers = cleanTiers(settings.tilesRareTiers);
   const ota = otaActive();
   const waiting = updateWaiting();
   const updateLine = !REPO ? t('set.noRepo')
@@ -2294,11 +2325,7 @@ export async function settingsScreen(root, _, refresh) {
       ${boardBonusPicker()}
       <div class="row"><div class="row-text"><strong>${t('tiles.cb')}</strong><span>${t('tiles.cbHelp')}</span></div><button type="button" class="toggle ${on(settings.tilesCb)}" data-toggle="tilesCb" role="switch" aria-checked="${!!settings.tilesCb}" aria-label="${t('tiles.cb')}"></button></div>
       <div class="row"><div class="row-text"><strong id="tiles-bonus-marks-label">${t('tiles.bonusMarks')}</strong></div>${seg('tilesBonusMarks', BONUS_MARKS, v => t('tiles.bonusMarks.' + v), 'tiles-bonus-marks-label')}</div>
-      <div class="row"><div class="row-text"><strong>${t('tiles.reactions')}</strong><span>${t('tiles.reactionsHelp')}</span></div><button type="button" class="toggle ${on(settings.tilesReactions)}" data-toggle="tilesReactions" role="switch" aria-checked="${!!settings.tilesReactions}" aria-label="${t('tiles.reactions')}"></button></div>
       <div class="row"><div class="row-text"><strong>${t('tiles.under')}</strong><span>${t('tiles.underHelp')}</span></div>${seg('tilesUnder', ['rating', 'rarity', 'both'], v => t('tiles.under.' + v))}</div>
-      <div class="row"><div class="row-text"><strong>${t('set.rareTiers')}</strong><span id="rare-help">${t('set.rareTiersHelp', { pl: num(dataIndex.counts.pl), en: num(dataIndex.counts.en) })}</span></div>
-        <div class="rare-tiers">${['purple', 'gold', 'blue'].map((tier, i) => `<label class="rare-${tier}"><i aria-hidden="true"></i><input class="input" type="number" inputmode="numeric" min="1" max="100" step="1" data-rare-tier="${i}" value="${rareTiers[i]}" aria-label="${t('tiles.rare.tier.' + tier)}" aria-describedby="rare-help"><span>%</span></label>`).join('')}
-        <button type="button" class="btn btn-ghost" id="rare-reset">${t('set.rareReset')}</button></div></div>
 
     </div></details>
     <details class="settings-section" data-section="display"${settingsSections.has('display') ? ' open' : ''}><summary><span class="category-icon" aria-hidden="true">${UI_ICONS.display}</span><span>${t('set.section.display')}</span><span class="category-arrow" aria-hidden="true">⌄</span></summary><div class="section-content">
@@ -2404,15 +2431,6 @@ export async function settingsScreen(root, _, refresh) {
   wirePlayerIconPicker(root);
   wireBoardMaterial(root);
   wireBoardBonus(root);
-  // Save and show the same cleaned limits; invalid edits reset all three (owner, 2026-11-14).
-  const tierInputs = [...root.querySelectorAll('[data-rare-tier]')];
-  const saveTiers = values => {
-    settings.tilesRareTiers = cleanTiers(values);
-    saveSettings();
-    tierInputs.forEach((input, i) => { input.value = settings.tilesRareTiers[i]; });
-  };
-  tierInputs.forEach(input => input.addEventListener('change', () => saveTiers(tierInputs.map(el => el.value))));
-  root.querySelector('#rare-reset').addEventListener('click', () => saveTiers(RARE_TIERS));
   root.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => {
     if (b.dataset.k === 'lang') return switchLang(b.dataset.v, refresh);
     settings[b.dataset.k] = b.dataset.v;

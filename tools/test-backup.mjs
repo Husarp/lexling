@@ -78,6 +78,15 @@ test('player icon shape and colour can be backed up and restored independently',
   }
   assert.deepEqual(checkedBackup({ data: { settings: { iconShape: 'mug', iconColor: 'constructor' } }, edited: true }),
     { settings: { iconShape: 'mug' } });
+  assert.deepEqual(checkedBackup({ data: { settings: { iconShape: 'mug', iconColor: 'olive', accent: 'plum' } }, edited: true }),
+    { settings: { iconShape: 'mug', iconColor: 'lime', accent: 'ice' } });
+});
+
+test('old Tiles rarity limits and reaction preferences are ignored on backup import', async () => {
+  const data = { settings: { tilesRareTiers: [10, 30, 50], tilesReactions: false, tilesUnder: 'both' } };
+  const expected = { settings: { tilesUnder: 'both' } };
+  assert.deepEqual(checkedBackup(await readBackupFile(await makeBackupFile(data))), expected);
+  assert.deepEqual(checkedBackup({ data, edited: true }), expected);
 });
 
 test('old bonus settings migrate on authenticated and edited backup import', async () => {

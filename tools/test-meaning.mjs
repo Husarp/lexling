@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { setLang } from '../app/js/i18n.js';
-import { plain, parseMeaning, lookupMeaning, meaningBody, meaningDefinitions } from '../app/js/meaning.js';
+import { plain, parseMeaning, lookupMeaning, meaningBody, meaningDefinitions, meaningMissing } from '../app/js/meaning.js';
 let passed = 0;
 const check = (name, actual, expected) => { assert.deepEqual(actual, expected, name); passed++; };
 const pl = text => ({ parse: { wikitext: { '*': `== kot ({{język polski}}) ==\n{{znaczenia}}\n${text}\n{{odmiana}}\n: (1.1) ignored\n== cat ({{język angielski}}) ==\n{{znaczenia}}\n: (1.1) ignored` } } });
@@ -43,15 +43,22 @@ const { window } = new JSDOM();
 globalThis.document = window.document;
 const container = document.createElement('div');
 setLang('pl');
-container.innerHTML = meaningBody('z\u0307ółć', '<svg aria-hidden="true"></svg>');
+container.innerHTML = meaningBody('z\u0307ółć');
 check('one tile per Polish letter, including decomposed input',
   [...container.querySelectorAll('.def-tiles span')].map(tile => tile.textContent), ['Ż', 'Ó', 'Ł', 'Ć']);
-const search = container.querySelector('[data-meaning-search]');
-check('Polish search starts hidden with an accessible label',
-  [search.hidden, search.textContent, search.title, search.getAttribute('aria-label')], [true, '', 'Szukaj w sieci', 'Szukaj w sieci']);
+check('loading does not show the dictionary button', container.querySelector('[data-meaning-dictionary]'), null);
 const result = container.querySelector('.def-result');
 result.innerHTML = meaningDefinitions({ base: 'test <b>', meanings: ['A <sample>.', 'Drugie znaczenie.'] });
 check('base and definitions display as text', [result.querySelector('p').textContent, [...result.querySelectorAll('li')].map(li => li.textContent)],
   ['Forma słowa test <b>', ['A <sample>.', 'Drugie znaczenie.']]);
+for (const [lang, word, label, url] of [
+  ['pl', 'Z\u0307ÓŁĆ', 'Otwórz w słowniku', 'https://sjp.pl/%C5%BC%C3%B3%C5%82%C4%87'],
+  ['en', 'TWO WORDS#', 'Open in dictionary', 'https://en.wiktionary.org/wiki/two%20words%23'],
+]) {
+  setLang(lang);
+  result.innerHTML = meaningMissing(word, lang);
+  const button = result.querySelector('[data-meaning-dictionary]');
+  check(`${lang} missing meaning has a labeled button with an encoded, lower-case URL`, [button.textContent, button.value], [label, url]);
+}
 window.close();
 console.log(`Meaning: ${passed} checks passed`);

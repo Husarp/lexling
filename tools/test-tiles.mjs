@@ -198,7 +198,7 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
 
 // ── rarity ──
 {
-  const { RARE_TIERS, TIER_KEYS, rarePct, tierOf, cleanTiers, moveRarity, listedPct } = await import('../app/js/rarity.js');
+  const { RARE_TIERS, TIER_KEYS, rarePct, tierOf, moveRarity, listedPct } = await import('../app/js/rarity.js');
   check('rarity: default limits and colours', [RARE_TIERS, TIER_KEYS], [[1, 5, 20], ['purple', 'gold', 'blue', 'grey']]);
   check('rarity: first, last and only rank', [rarePct(0, 100), rarePct(99, 100), rarePct(0, 1)], [100, 1, 100]);
   check('rarity: rounds up', rarePct(98, 101), 3);
@@ -207,14 +207,6 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
   check('rarity: clamped at 100', rarePct(-1, 100), 100);
   check('rarity: default inclusive boundaries', [null, 1, 2, 5, 6, 20, 21, 100].map(pct => tierOf(pct)), ['purple', 'purple', 'gold', 'gold', 'blue', 'blue', 'grey', 'grey']);
   check('rarity: custom inclusive boundaries', [null, 2, 3, 10, 11, 50, 51].map(pct => tierOf(pct, [2, 10, 50])), ['purple', 'purple', 'gold', 'gold', 'blue', 'blue', 'grey']);
-  check('rarity: valid settings', cleanTiers([2, 10, 100]), [2, 10, 100]);
-  check('rarity: typed settings', cleanTiers([' 2 ', '10', '50']), [2, 10, 50]);
-  for (const list of [undefined, null, '1,5,20', [], [1, 5], [1, 5, 20, 30], [5, 1, 20], [1, 1, 20], [0, 5, 20], [1, 5, 101], [1, 5.5, 20], [1, 'junk', 20], [1, '', 20], [true, 5, 20], [null, 5, 20], [1, NaN, 20], [1, Infinity, 20], Array(3)]) {
-    check(`rarity: invalid setting ${JSON.stringify(list)} resets all limits`, cleanTiers(list), [1, 5, 20]);
-  }
-  const cleaned = cleanTiers(RARE_TIERS), fallback = cleanTiers();
-  cleaned[0] = 2; fallback[0] = 3;
-  check('rarity: cleaned settings do not mutate defaults', RARE_TIERS, [1, 5, 20]);
   const ranks = { common: 0, rare: 98, rarest: 99, unknown: Infinity, outside: 100 }, rankOf = w => ranks[w];
   check('listed rarity: empty move', listedPct([], rankOf, 100), null);
   check('listed rarity: unknown-only move', listedPct([{ w: 'unknown' }, { w: 'outside' }], rankOf, 100), null);
@@ -247,16 +239,16 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
 // The real move-card / History renderers and background load, without a browser (owner, 2026-11-14).
 {
   const source = readFileSync(new URL('../app/js/tiles-game.js', import.meta.url), 'utf8');
-  const { cleanTiers, moveRarity } = await import('../app/js/rarity.js');
+  const { moveRarity } = await import('../app/js/rarity.js');
   const { t, esc, setLang } = await import('../app/js/i18n.js');
   globalThis.document = { documentElement: {} };
   const ratings = source.slice(source.indexOf('const BANDS ='), source.indexOf('// Owner 2026-12-02: preview each bonus look')).replace(/^export /gm, '');
   const gates = source.slice(source.indexOf('  const rateOn ='), source.indexOf('  // Whose turn now:'));
-  const meaningWord = source.slice(source.indexOf('  const meaningWord ='), source.indexOf('  let meaningBusy ='));
+  const meaningWord = source.slice(source.indexOf('  const meaningWord ='), source.indexOf('  let closeMeaning;'));
   const cards = source.slice(source.indexOf('  const cardWords ='), source.indexOf('  function paintSay('));
   const history = source.slice(source.indexOf('const historyAction ='), source.indexOf('// Replay stays'))
     + source.slice(source.indexOf('  function histHtml('), source.indexOf('  function unseenHtml()'));
-  const context = { iconOf: () => '<svg></svg>', t, esc, cleanTiers, moveRarity, ICON: { hint: '' }, nameOf: (_, p) => ['You', 'Computer'][p],
+  const context = { iconOf: () => '<svg></svg>', t, esc, moveRarity, ICON: { hint: '' }, nameOf: (_, p) => ['You', 'Computer'][p],
     lang: 'en', histOf: null, wordLink: w => esc(w), settings: {}, lex: { count: 100 },
     rankOf: w => ({ common: 0, half: 50, blue: 80, gold: 95, purple: 99 })[w] ?? Infinity,
     S: { rules: {}, moves: [{ kind: 'play', p: 0, score: 10, words: [{ w: 'gold', score: 10 }] }] },
@@ -265,7 +257,7 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
   check('move words open local meanings', context.card().includes('data-definition="gold"'), true);
   check('the played move score opens the points popup', (context.card().match(/data-points="0"/g) || []).length, 1);
   check('History words open local meanings', context.hist().includes('data-definition="gold"'), true);
-  check('move words never invoke external meanings', context.card().includes('data-mean='), false);
+  check('move words use the Tiles lookup handler', context.card().includes('data-mean='), false);
   const hasRating = html => /class="rate rate-/.test(html), hasRare = html => /class="rare rare-/.test(html);
   const hasBest = html => /class="(bw|best)"/.test(html);
   for (const lang of ['en', 'pl']) {
@@ -291,11 +283,8 @@ const seeded = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul
     const malicious = '"><img src=x onerror=alert(1)>';
     check(`${lang}: rarity tooltip escapes word markup`, context.chip({ kind: 'play', words: [{ w: malicious }] }).includes('<img'), false);
     context.settings.tilesRareTiers = [10, 30, 50];
-    check(`${lang}: custom limits are used on cards`, context.card().includes('rare-purple'), true);
-    context.settings.tilesRareTiers = [100, 100, 100];
-    check(`${lang}: invalid saved limits are cleaned for display`, context.card().includes('rare-gold'), true);
-    context.settings.tilesRareTiers = [98, 99, 100];
-    check(`${lang}: common words stay grey even with high custom limits`, context.chip({ kind: 'play', words: [{ w: 'common' }] }).includes('rare-grey'), true);
+    check(`${lang}: saved custom limits have no effect on move cards or History`,
+      [context.card(), context.hist()].map(html => html.includes('rare-gold')), [true, true]);
     context.lex = null;
     check(`${lang}: loading frequencies shows rating but no provisional rarity`, [hasRating(context.card()), hasRare(context.card()), hasRare(context.hist())], [true, false, false]);
     context.lex = { count: 100 };
@@ -1161,7 +1150,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
   const hostAnimationCode = part('  function hostAnimationAt(', '  async function startLink()');
   const ratings = part('const BANDS =', '// Owner 2026-12-02: preview each bonus look').replace(/^export /gm, '');
   const linkCode = part('  function linkNotice()', '  function cancelShuffle()');
-  const cards = part('  const meaningWord =', '  let meaningBusy =') + part('  const cardWords =', '  function paintSay(');
+  const cards = part('  const meaningWord =', '  let closeMeaning;') + part('  const cardWords =', '  function paintSay(');
   const history = part('  function histHtml(', '  function unseenHtml()');
   const marks = part('const svg =', 'const ICON =') + part('const LETTER_PREMIUM', 'export const boardStyleSeg');
   const board = part('function boardMarks(', 'export async function tilesGameScreen(').replace('export ', '');

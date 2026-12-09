@@ -585,5 +585,21 @@ for (const [players, scores, winner, tone, title, link] of [
   cleanup?.();
 }
 
+{ // The last segment and game tab survive a restart through settings (owner, 2026-12-08).
+  lastGamesScreen(root);
+  root.querySelector('[data-segment="recent"]').click();
+  root.querySelector('[data-mode="tiles"]').click();
+  const view = JSON.parse(localStorage.getItem('wg.settings')).lastGamesView;
+  assert.deepEqual([view.segment, view.recent], ['recent', 'tiles']);
+  lastGamesScreen(root);
+  assert.equal(root.querySelector('[data-segment="recent"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(root.querySelector('[data-mode="tiles"]').getAttribute('aria-pressed'), 'true');
+  settings.lastGamesView = { segment: 'bogus', saved: 'nope' };
+  lastGamesScreen(root);
+  assert.equal(root.querySelector('[data-segment="saved"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(root.querySelector('[data-mode="guess"]').getAttribute('aria-pressed'), 'true');
+  delete settings.lastGamesView;
+}
+
 window.close();
 console.log('Saved games, home cards, game lists and statistics duration tests passed');

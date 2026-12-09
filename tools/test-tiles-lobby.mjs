@@ -70,7 +70,11 @@ const send = (id, message) => events.get('message')({ id, text: JSON.stringify(m
 const connect = (id, address = id) => events.get('connected')({ id, address, name: 'Phone', role: 'host' });
 const addGuest = (id, name, address = id, saved, appearance) => {
   const guest = {};
-  const party = createGuest({ name, ...appearance, saved: () => saved, send: text => events.get('message')({ id, text }),
+  const party = createGuest({ name, saved: () => saved, send: text => {
+    const message = JSON.parse(text);
+    // Send the supplied appearance as received from another version of the app.
+    send(id, message.t === 'hello' ? { ...message, ...appearance } : message);
+  },
     on: { lobby: room => { guest.room = room; }, welcome: game => { guest.game = game; } } });
   clients.set(id, party);
   connect(id, address);
@@ -78,7 +82,7 @@ const addGuest = (id, name, address = id, saved, appearance) => {
   return guest;
 };
 
-Object.assign(settings, { lang: 'en', myName: 'Host', newGame: { lang: 'en' }, iconShape: 'flower', iconColor: 'plum' });
+Object.assign(settings, { lang: 'en', myName: 'Host', newGame: { lang: 'en' }, iconShape: 'flower', iconColor: 'ice' });
 setLang('en');
 const closeSetup = tilesNewScreen(root, null, () => {});
 $('[data-room-kind=web]').click();
@@ -110,12 +114,12 @@ document.querySelector('.qr-fullscreen .gs-close').click();
 connect('older');
 send('older', { t: 'hello', v: PROTOCOL, big: true });
 check(messages.at(-1), { id: 'older', t: 'version', app: VERSION, min: MIN_VERSION }, 'the lobby refusal includes version details for guests that understand them');
-const ola = addGuest('one', 'Ola', undefined, undefined, { iconShape: 'mug', iconColor: 'red' });
+const ola = addGuest('one', 'Ola', undefined, undefined, { iconShape: 'mug', iconColor: 'copper' });
 check([ola.room.players.length, ola.room.you, ola.game], [2, 1, undefined], 'a join before Start receives only setup');
 const appearance = ({ iconShape, iconColor }) => [iconShape, iconColor];
 check([...root.querySelectorAll('.tl-prow .player-icon')].map(e => [e.dataset.playerShape, e.dataset.playerColor]),
-  [['flower', 'plum'], ['mug', 'red']], 'lobby host draws the chosen player icons');
-check(ola.room.players.map(appearance), [['flower', 'plum'], ['mug', 'red']], 'lobby snapshots include both appearances');
+  [['flower', 'ice'], ['mug', 'caramel']], 'lobby host draws the chosen player icons');
+check(ola.room.players.map(appearance), [['flower', 'ice'], ['mug', 'caramel']], 'lobby snapshots include the migrated guest colour');
 check($('.tl-joined-note').textContent, t('net.playerJoined', { name: 'Ola' }), 'host sees the new player');
 check($('.tl-setup-footer [type=submit]').disabled, false, 'two players can start');
 check([$('#tl-start-note').hidden, start.hasAttribute('aria-describedby')], [true, false], 'the reason disappears when Start is enabled');
@@ -201,7 +205,7 @@ await setImmediate();
 check([advertised, closed], [1, 0], 'Start keeps the hosting transport open');
 check([ola.game.seat, ada.game.seat, ola.game.here], [2, 1, [true, true, true, true, true, true]], 'welcome uses the final roster and treats a bot as present');
 check([save.state.players, ola.game.setup.players, ada.game.setup.players].map(list => list.slice(0, 3).map(appearance)),
-  Array.from({ length: 3 }, () => [['flower', 'plum'], [undefined, undefined], ['mug', 'red']]),
+  Array.from({ length: 3 }, () => [['flower', 'ice'], [undefined, undefined], ['mug', 'caramel']]),
   'the saved game and both welcomes preserve the icons after reordering');
 check(messages.find(m => m.id === 'new-in-transition' && m.t === 'started')?.t, 'started', 'new joins are rejected during the handoff');
 $('[data-act=pass]').click();
