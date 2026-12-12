@@ -140,19 +140,32 @@ class UpdateStartupTest {
         assertEquals(TimeUnit.HOURS.toMillis(24), activePeriodicWork().single().periodicityInfo?.repeatIntervalMillis)
     }
 
-    @Test fun youngStagedBundleWaitsByDefaultAndCanBeUsedForRecovery() {
+    @Test fun youngStagedFixForAnUninstalledMainVersionWaitsAndCanBeUsedForRecovery() {
         val updater = updater()
         val engine = updater.engine
-        val young = engine.embedded.copy(version = "0.74.1", publishedAt = System.currentTimeMillis())
-        val staging = engine.root.resolve("staging/${young.version}")
-        atomicWrite(staging.resolve("bundle.json"), json.toJson(young).toByteArray())
-        engine.commit(young, staging)
+        val young = stage(engine, "0.75.1")
 
         assertTrue(updater.settingsJson().getBoolean("waitForUpdates"))
         assertNull(updater.info().optJSONObject("staged"))
         assertEquals(young.version, engine.snapshot().pending)
 
         updater.prepareLaunch(startingBuiltIn = true, recovery = true) {}
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (updater.launching && System.nanoTime() < deadline) Thread.sleep(10)
+        assertEquals(young.version, updater.launch.version)
+    }
+
+    @Test fun youngStagedFixForTheInstalledWebVersionIsOfferedAndAppliedImmediately() {
+        val engine = engine()
+        val main = stage(engine, "0.75.0", kind = "feature")
+        val installed = engine.coldStart()
+        assertEquals(main.version, installed.version)
+        assertTrue(engine.ready(installed.version, installed.token))
+        val young = stage(engine, "0.75.1")
+        val updater = updater(engine)
+
+        assertEquals(young.version, updater.info().getJSONObject("staged").getString("version"))
+        updater.prepareLaunch(startingBuiltIn = true) {}
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
         while (updater.launching && System.nanoTime() < deadline) Thread.sleep(10)
         assertEquals(young.version, updater.launch.version)
@@ -269,6 +282,14 @@ class UpdateStartupTest {
     }
 
     private fun updater(engine: Engine = engine()) = Updater(app, engine, ManifestVerifier(ByteArray(32)))
+
+    private fun stage(engine: Engine, version: String, kind: String = "fix"): Manifest {
+        val bundle = engine.embedded.copy(version = version, kind = kind, publishedAt = System.currentTimeMillis())
+        val staging = engine.root.resolve("staging/$version")
+        atomicWrite(staging.resolve("bundle.json"), json.toJson(bundle).toByteArray())
+        engine.commit(bundle, staging)
+        return bundle
+    }
 
     private fun engine(): Engine {
         val root = tmp.newFolder()

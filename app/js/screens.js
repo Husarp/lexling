@@ -31,7 +31,7 @@ import { checkUpdate, updateWaiting, recentUpdateShown, closeRecentUpdate, updat
 import { whatsnew, changesFor, updateLabel } from './whatsnew.js';
 import { otaActive, renderOtaSettings } from './ota.js';
 import { backupMarkup, wireBackup } from './backup-ui.js';
-import { playerAppearance } from './player-icons.js';
+import { humanIcon, playerAppearance, PLAYER_COLOURS, PLAYER_SHAPES } from './player-icons.js';
 import { playerIconPicker, wirePlayerIconPicker } from './player-icon-picker.js';
 
 const CATS = ['all', 'animals', 'food', 'household', 'clothing', 'tools', 'tech', 'vehicles', 'buildings',
@@ -192,10 +192,15 @@ export function menu(root, _, refresh) {
   });
 }
 
+// Unfinished games live in each mode's own list, not here (owner, 2026-12-12).
+const LAST_GAMES_SEGMENTS = ['saved', 'recent'];
+const LAST_GAMES_ICONS = { saved: KEEP_STAR, recent: UI_ICONS.time };
+
 // The last tab and game are remembered across restarts (owner, 2026-12-08).
 const lastGamesView = () => {
   const view = settings.lastGamesView ??= {};
-  if (!['saved', 'recent'].includes(view.segment)) view.segment = 'saved';
+  if (!LAST_GAMES_SEGMENTS.includes(view.segment)) view.segment = 'saved';
+  delete view.inProgress;
   for (const k of ['saved', 'recent']) if (!GAMES.includes(view[k])) view[k] = 'guess';
   return view;
 };
@@ -210,7 +215,7 @@ export function lastGamesScreen(root) {
     ${topbar({ left: backLink('#/') })}
     <main class="main">${screenTitle('last-games', 'menu.lastGames')}
       <div class="seg last-games-segments" role="group" aria-label="${t('lastGames.sections')}">
-        ${segmentButton('saved', KEEP_STAR)}${segmentButton('recent', UI_ICONS.time)}
+        ${LAST_GAMES_SEGMENTS.map(segment => segmentButton(segment, LAST_GAMES_ICONS[segment])).join('')}
       </div>
       <div class="seg last-games-modes" role="group" aria-label="${t('lastGames.modes')}">${GAMES.map(modeButton).join('')}</div>
       <div class="last-games-list"></div>
@@ -220,14 +225,16 @@ export function lastGamesScreen(root) {
   const segments = root.querySelectorAll('[data-segment]');
   const modes = root.querySelectorAll('[data-mode]');
   function paint() {
-    const view = lastGamesView(), saved = view.segment === 'saved', mode = view[view.segment];
+    const view = lastGamesView(), segment = view.segment, mode = view[segment];
+    segments.forEach(button => button.setAttribute('aria-pressed', button.dataset.segment === segment));
+    modes.forEach(button => button.setAttribute('aria-pressed', button.dataset.mode === mode));
+    const empty = key => `<div class="empty"><span class="menu-badge" data-icon="last-games" aria-hidden="true">${LAST_GAMES_ICONS[segment]}</span>
+      <p class="help">${t(key)}</p></div>`;
+    const saved = segment === 'saved';
     const kept = listKept(), keptIds = new Set(kept.map(g => g.id));
     const games = saved ? kept.filter(g => (g.mode || 'guess') === mode) : listRecentFinished(mode, kept);
-    segments.forEach(button => button.setAttribute('aria-pressed', button.dataset.segment === view.segment));
-    modes.forEach(button => button.setAttribute('aria-pressed', button.dataset.mode === mode));
     if (!games.length) {
-      list.innerHTML = `<div class="empty"><span class="menu-badge" data-icon="last-games" aria-hidden="true">${saved ? KEEP_STAR : UI_ICONS.time}</span>
-        <p class="help">${t(saved ? 'lastGames.emptySaved' : 'lastGames.emptyRecent')}</p></div>`;
+      list.innerHTML = empty(saved ? 'lastGames.emptySaved' : 'lastGames.emptyRecent');
       return;
     }
     list.innerHTML = `<div class="saves">${games.map(g => {
@@ -380,26 +387,9 @@ function tilesMeta(g) {
     .map(v => `<span>${v}</span>`).join(DOT);
 }
 
-export function games(root, mode, refresh) {
-  if (!['letters', 'connect', 'tiles'].includes(mode)) mode = 'guess';
-  const saves = listSaves().filter(g => g.mode === mode);
-  const choices = mode === 'tiles' ? ['newest', 'oldest', 'computer', 'multi'] : ['newest', 'oldest'];
-  const savedOrder = settings.gamesOrder?.[mode];
-  const order = choices.includes(savedOrder) ? savedOrder : 'newest';
-  const visibleSaves = order === 'oldest' ? [...saves].reverse()
-    : order === 'multi' ? saves.filter(g => !!g.link)
-    : order === 'computer' ? saves.filter(g => g.state.players.some(p => p.cpu))
-    : saves;
-  // Warm the word data for the most likely game to be resumed.
-  const newest = visibleSaves[0];
-  if (newest) {
-    if (mode === 'guess') preload(newest.lang);
-    else loadWords(newest.lang).catch(() => {});
-    if (mode === 'tiles') {
-      loadTileWords(newest.lang, newest.state.rules).catch(() => {});
-      if (newest.state.rules?.rating !== false) loadTileWords(newest.lang, { dictionary: 'familiar' }).catch(() => {});
-    }
-  }
+const savesForMode = mode => listSaves().filter(g => g.mode === mode);
+
+function saveList(saves, mode) {
   const card = (g, meta, progress) => {
     const updated = new Date(g.updated || g.created);
     const title = mode === 'tiles' && g.link ? esc(g.name || linkedGameTitle(g.state)) : nameHtml(g);
@@ -454,32 +444,10 @@ export function games(root, mode, refresh) {
     return card(g, tilesMeta(g), vs);
   };
   const renderCard = { guess: guessCard, letters: lettersCard, connect: connectCard, tiles: tilesCard }[mode];
-  // Tiles online (several phones): hosting and joining both start here - only where there is Bluetooth or Wi-Fi to do it
-  const join = mode === 'tiles' && netKinds().length ? `<a class="btn btn-outline" href="#/online">${t('net.online')}</a>` : '';
-  const start = () => `<a class="btn btn-primary new-game-action" href="${NEW_OF[mode]}">${t('games.new')} <span class="arrow">→</span></a>`;
-  // The section heading is for saved rows; the empty message sits on the page (owner, 2026-11-26).
-  root.innerHTML = `<div class="app" data-screen="games" data-game="${mode}">
-  ${topbar({ left: backLink('#/'), right: modeTag(mode) })}
-  <main class="main">
-    ${saves.length ? `<div class="head">${screenTitle(mode, 'games.title')}</div>` : ''}
-    ${saves.length ? setupPicker('games-order', t('games.order')) : ''}
-    <div class="games-scroll">${visibleSaves.length ? `<div class="saves">${visibleSaves.map(renderCard).join('')}</div>`
-      : saves.length ? `<p class="help" role="status">${t('games.emptyFilter')}</p>` : `<div class="empty">
-      <img class="empty-art" src="img/empty.webp" alt=""><img class="empty-art empty-art-light" src="img/empty-light.webp" alt=""><p class="display">${t('games.emptyTitle')}</p>
-      <p class="help" style="max-width:36ch">${t('games.emptyText')}</p>
-    </div>`}</div>
-    <div class="games-actions">${join}${start()}</div>
-  </main>
-</div>`;
-  if (saves.length) {
-    const pick = wireSetupPicker(root, 'games-order', value => {
-      settings.gamesOrder = { ...settings.gamesOrder, [mode]: value };
-      saveSettings();
-      refresh();
-      root.querySelector('#games-order')?.focus({ preventScroll: true });
-    });
-    pick(order, choices.map(value => ({ value, label: t('games.order.' + value) })));
-  }
+  return `<div class="saves active-saves" data-game="${mode}">${saves.map(renderCard).join('')}</div>`;
+}
+
+function wireSaveCards(root, mode, refresh) {
   let resuming = false;
   root.querySelectorAll('.save').forEach(el => {
     const id = el.dataset.id;
@@ -503,6 +471,73 @@ export function games(root, mode, refresh) {
     });
     el.querySelector('[data-act=rename]').addEventListener('click', () => rename(el, getSave(id), refresh, mode !== 'tiles'));
   });
+}
+
+const SAVE_ORDERS = ['newest', 'oldest'];
+const TILE_SAVE_FILTERS = { computer: g => g.state.players.some(p => p.cpu), multi: g => !!g.link };
+
+export function games(root, mode, refresh) {
+  if (!GAMES.includes(mode)) mode = 'guess';
+  const saves = savesForMode(mode);
+  const filters = mode === 'tiles' ? Object.keys(TILE_SAVE_FILTERS) : [];
+  const savedOrder = settings.gamesOrder?.[mode];
+  const order = SAVE_ORDERS.includes(savedOrder) ? savedOrder : 'newest';
+  // Older settings stored Tiles filters as sort orders.
+  const savedFilter = settings.gamesFilter?.[mode] ?? savedOrder;
+  const filter = filters.includes(savedFilter) ? savedFilter : 'all';
+  const visibleSaves = filter === 'all' ? saves : saves.filter(TILE_SAVE_FILTERS[filter]);
+  if (order === 'oldest') visibleSaves.reverse();
+  // Warm the word data for the most likely game to be resumed.
+  const newest = visibleSaves[0];
+  if (newest) {
+    if (mode === 'guess') preload(newest.lang);
+    else loadWords(newest.lang).catch(() => {});
+    if (mode === 'tiles') {
+      loadTileWords(newest.lang, newest.state.rules).catch(() => {});
+      if (newest.state.rules?.rating !== false) loadTileWords(newest.lang, { dictionary: 'familiar' }).catch(() => {});
+    }
+  }
+  // Tiles online (several phones): hosting and joining both start here - only where there is Bluetooth or Wi-Fi to do it
+  const join = mode === 'tiles' && netKinds().length ? `<a class="btn btn-outline" href="#/online">${t('net.online')}</a>` : '';
+  const start = () => `<a class="btn btn-primary new-game-action" href="${NEW_OF[mode]}">${t('games.new')} <span class="arrow">→</span></a>`;
+  // The section heading is for saved rows; the empty message sits on the page (owner, 2026-11-26).
+  root.innerHTML = `<div class="app" data-screen="games" data-game="${mode}">
+  ${topbar({ left: backLink('#/'), right: modeTag(mode) })}
+  <main class="main">
+    ${saves.length ? `<div class="head">${screenTitle(mode, 'games.title')}</div>` : ''}
+    ${saves.length ? `<div class="games-controls">
+      ${setupPicker('games-order', '', UI_ICONS.sort, t('games.order'))}
+      ${filters.length ? setupPicker('games-filter', '', UI_ICONS.filter, t('games.filter')) : ''}
+    </div>` : ''}
+    <div class="games-scroll">${visibleSaves.length ? saveList(visibleSaves, mode)
+      : saves.length ? `<p class="help" role="status">${t('games.emptyFilter')}</p>` : `<div class="empty">
+      <img class="empty-art" src="img/empty.webp" alt=""><img class="empty-art empty-art-light" src="img/empty-light.webp" alt=""><p class="display">${t('games.emptyTitle')}</p>
+      <p class="help" style="max-width:36ch">${t('games.emptyText')}</p>
+    </div>`}</div>
+    <div class="games-actions">${join}${start()}</div>
+  </main>
+</div>`;
+  if (saves.length) {
+    const change = (nextOrder, nextFilter, id) => {
+      settings.gamesOrder = { ...settings.gamesOrder, [mode]: nextOrder };
+      if (filters.length) settings.gamesFilter = { ...settings.gamesFilter, [mode]: nextFilter };
+      saveSettings();
+      refresh();
+      root.querySelector('#' + id)?.focus({ preventScroll: true });
+    };
+    const pickOrder = wireSetupPicker(root, 'games-order', value => change(value, filter, 'games-order'));
+    pickOrder(order, SAVE_ORDERS.map(value => ({ value, label: t('games.order.' + value) })));
+    if (filters.length) {
+      const button = root.querySelector('#games-filter');
+      button.dataset.active = filter !== 'all';
+      const label = t('games.filter');
+      button.setAttribute('aria-label', filter === 'all' ? label : `${label} (${t('games.filter.' + filter)})`);
+      const pickFilter = wireSetupPicker(root, 'games-filter', value => change(order, value, 'games-filter'),
+        root.querySelector('.games-controls'));
+      pickFilter(filter, ['all', ...filters].map(value => ({ value, label: t('games.filter.' + value) })));
+    }
+  }
+  wireSaveCards(root, mode, refresh);
 }
 
 function linkedGameTitle(state) {
@@ -980,6 +1015,7 @@ const SETUP_ICON = {
   crown: setupSvg('<path d="m3 7 4.5 4L12 4l4.5 7L21 7l-2 11H5z" fill="currentColor" fill-opacity=".26"/><path d="M6 21h12"/>'),
   person: setupSvg('<circle cx="12" cy="7" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>'),
   computer: setupSvg('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4m-5 0h10"/>'),
+  edit: setupSvg('<path d="m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11z"/>'),
   grip: setupSvg('<path d="M8 5h.01M16 5h.01M8 12h.01M16 12h.01M8 19h.01M16 19h.01" stroke-width="3"/>'),
   copy: setupSvg('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M14 4H6a2 2 0 0 0-2 2v8"/>'),
   share: setupSvg('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/>'),
@@ -1125,23 +1161,20 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     $('.tl-setup-count').textContent = `${o.players.length} / ${maxPlayers}`;
     $('.tl-order').innerHTML = setupSeg('order', 'tiles.setup.order', [['random', t('tiles.setup.random')], ['list', t('tiles.setup.list')]], o.random ? 'random' : 'list');
     $('.tl-players').innerHTML = o.players.map((x, p) => {
-      const editable = !x.address && !x.cpu, label = esc(displayName(x, p));
+      const label = esc(displayName(x, p));
       const icon = playerIcon(o, p);
-      const placeholder = esc(nameOf({ players: o.players.map(player => ({ cpu: player.cpu })) }, p));
-      const input = `<input class="input" type="text" maxlength="16" data-name="${p}" value="${esc(x.name)}" placeholder="${placeholder}" aria-label="${t('tiles.nameAria', { n: p + 1 })}">`;
-      const face = x.cpu ? `<button type="button" class="tl-player-icon tl-level-trigger" data-pick-level="${p}" aria-haspopup="dialog"
-        aria-label="${esc(t('tiles.computerLevel') + ': ' + t(levelKey(x.cpu)))}" title="${t('tiles.computerLevel')}">${icon}</button>`
-        : `<i class="tl-player-icon" aria-hidden="true">${icon}</i>`;
       const remove = x.host ? '<span class="tl-remove-slot" aria-hidden="true"></span>'
         : `<button type="button" class="tl-setup-tool tl-remove-slot" data-rm="${p}" aria-label="${esc(t('tiles.remove', { name: displayName(x, p) }))}"${canRemove(x) ? '' : ' disabled aria-describedby="tl-min-players"'}>${CLOSE_ICON}</button>`;
       return `<div class="tl-prow pc${p}" data-seat="${p}">
-        <div class="top">${face}
+        <div class="top"><i class="tl-player-icon" aria-hidden="true">${icon}</i>
           <div class="tl-setup-who">
-            <div class="tl-setup-name"${x.host ? ` data-host-name="${x.name ? esc(x.name) : placeholder}"` : ''}>${editable ? input : `<strong>${label}</strong>`}${x.host ? hostCrown() : ''}</div>
+            <div class="tl-setup-name"><strong>${label}</strong>${x.host ? hostCrown() : ''}</div>
+            ${x.cpu ? `<small>${t(levelKey(x.cpu))}</small>` : ''}
             ${x.address && x.device ? `<small>${esc(x.device)}</small>` : ''}
           </div>
           <div class="tl-setup-row-actions">
             ${x.address ? `<small class="tl-setup-joined">${t('net.joined')}</small>` : ''}
+            <button type="button" class="tl-setup-tool tl-edit-player" data-edit-player="${p}" aria-haspopup="dialog" aria-label="${t('tiles.editPlayer')}" title="${t('tiles.editPlayer')}">${SETUP_ICON.edit}</button>
             ${!o.random ? `<button type="button" class="tl-setup-tool tl-grip" data-grip="${p}" aria-label="${esc(t('tiles.setup.reorder', { name: displayName(x, p) }))}" title="${esc(t('tiles.setup.reorderHelp'))}">${SETUP_ICON.grip}</button>` : ''}
             ${remove}
           </div>
@@ -1164,7 +1197,7 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     return opened;
   }
   function showPlayerPicker(player) {
-    const addTitle = t('tiles.addPlayer'), levelTitle = t('tiles.computerLevel');
+    const addTitle = t('tiles.addPlayer'), levelTitle = t('tiles.computerLevel'), personTitle = t('tiles.person');
     const types = `<div class="tl-player-types">
       <button type="button" data-player-type="person" autofocus>${SETUP_ICON.person}${t('tiles.person')}</button>
       <button type="button" data-player-type="computer">${SETUP_ICON.computer}${t('tiles.cpu')}</button>
@@ -1177,35 +1210,69 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
         ${selected ? '<span aria-hidden="true">✓</span>' : ''}
       </button>`;
     }).join('')}</div>`;
+    const seat = player ? o.players.indexOf(player) : o.players.length;
+    const appearance = playerAppearance(player ?? {});
+    const human = () => {
+      const prospective = player ? o.players : [...o.players, { cpu: null }];
+      const placeholder = nameOf({ players: prospective.map(x => ({ cpu: x.cpu })) }, seat);
+      const select = (field, label, values, names, current) => `<label class="field"><span>${t(label)}</span>
+        <select class="input" name="${field}">${values.map(value =>
+          `<option value="${value}"${value === current ? ' selected' : ''}>${esc(names(value))}</option>`).join('')}</select></label>`;
+      return `<form class="tl-person-form">
+        <label class="field"><span>${t('tiles.nameAria', { n: seat + 1 })}</span>
+          <input class="input" name="name" maxlength="16" value="${esc(player?.name ?? '')}" placeholder="${esc(placeholder)}" autofocus></label>
+        <span class="tl-person-preview pc${seat}">${humanIcon(appearance, seat)}</span>
+        ${select('iconShape', 'player.shape', PLAYER_SHAPES, value => t('player.shape.' + value), appearance.iconShape ?? 'star')}
+        ${select('iconColor', 'player.colour', ['', ...Object.keys(PLAYER_COLOURS)],
+          value => t(value ? 'accent.' + value : 'tiles.seatColour'), appearance.iconColor ?? '')}
+        <button type="submit" class="btn btn-primary">${t('save')}</button>
+      </form>`;
+    };
     let added;
-    const focusPlayer = x => $(`[data-pick-level="${o.players.indexOf(x)}"],[data-name="${o.players.indexOf(x)}"]`);
-    const title = player ? levelTitle : addTitle;
-    const { dlg, close } = showSetupDialog(title, `<div class="tl-picker-body">${player ? levels() : types}</div>`,
+    const focusPlayer = x => $(`[data-edit-player="${o.players.indexOf(x)}"]`);
+    const title = player ? (player.cpu ? levelTitle : personTitle) : addTitle;
+    const markup = player ? (player.cpu ? levels() : human()) : types;
+    const { dlg, close } = showSetupDialog(title, `<div class="tl-picker-body">${markup}</div>`,
       {}, 'tl-level-dialog', () => player ? focusPlayer(player) : $('[data-add]') || (added && focusPlayer(added)));
     dlg.setAttribute('aria-label', title);
     const heading = dlg.querySelector('.gs-head .eyebrow'), body = dlg.querySelector('.tl-picker-body');
     const showStep = (title, markup) => {
-      heading.innerHTML = title === levelTitle ? `<button type="button" class="tl-setup-tool" data-player-back aria-label="${t('back')}">${BACK_ICON}</button>${title}` : title;
+      heading.innerHTML = title === addTitle ? title
+        : `<button type="button" class="tl-setup-tool" data-player-back aria-label="${t('back')}">${BACK_ICON}</button>${title}`;
       dlg.setAttribute('aria-label', title);
       body.innerHTML = markup;
       body.querySelector('[autofocus]').focus();
     };
-    dlg.addEventListener('click', e => {
-      const button = e.target.closest('button');
-      if (!button) return;
-      if (button.hasAttribute('data-player-back')) { showStep(addTitle, types); return; }
-      if (button.dataset.playerType === 'computer') { showStep(levelTitle, levels()); return; }
-      const level = button.dataset.levelColour;
-      if (!level && button.dataset.playerType !== 'person') return;
-      if (player) {
-        player.cpu = level;
-      } else if (o.players.length < maxPlayers) {
-        added = { name: '', cpu: level || null };
+    const confirm = changes => {
+      if (player && o.players.includes(player)) Object.assign(player, changes);
+      else if (!player && o.players.length < maxPlayers) {
+        added = { name: '', cpu: null, ...changes };
         o.players.push(added);
       }
       sync();
       close();
       if (added) suggestBig();
+    };
+    const readAppearance = fields => ({ iconShape: fields.iconShape.value, iconColor: fields.iconColor.value || undefined });
+    body.addEventListener('change', e => {
+      if (e.target.matches('select')) {
+        const preview = body.querySelector('.tl-person-preview');
+        preview.innerHTML = humanIcon(readAppearance(e.target.form.elements), seat);
+      }
+    });
+    body.addEventListener('submit', e => {
+      e.preventDefault();
+      const fields = e.target.elements;
+      confirm({ name: fields.name.value, ...readAppearance(fields) });
+    });
+    dlg.addEventListener('click', e => {
+      const button = e.target.closest('button');
+      if (!button) return;
+      if (button.hasAttribute('data-player-back')) { showStep(addTitle, types); return; }
+      if (button.dataset.playerType === 'computer') { showStep(levelTitle, levels()); return; }
+      if (button.dataset.playerType === 'person') { showStep(personTitle, human()); return; }
+      const level = button.dataset.levelColour;
+      if (level) confirm({ cpu: level });
     });
   }
   function confirmGuestRemoval(player) {
@@ -1291,14 +1358,7 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
   const paintBoard = wireSetupPicker(root, 'board-size', value => { o.board = value; sync(false); });
   function sync(players = true, broadcast = true) {
     if (o.players.length > boardPlayerLimit(o.board)) o.board = 'big';
-    const active = document.activeElement;
-    if (players) {
-      paintPlayers();
-      if (active && active.dataset.name !== undefined) {
-        const input = $(`[data-name="${active.dataset.name}"]`);
-        if (input) { input.focus(); input.setSelectionRange(active.selectionStart, active.selectionEnd); }
-      }
-    }
+    if (players) paintPlayers();
     paintBoard(o.board, Object.keys(BOARDS).map(value => {
       const max = boardPlayerLimit(value), disabled = o.players.length > max;
       return { value, label: t('tiles.board.' + value), disabled, icon: boardMini(value, 42),
@@ -1434,15 +1494,6 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     e.preventDefault();
     movePlayer(+grip.dataset.grip, +grip.dataset.grip + (e.key === 'ArrowUp' ? -1 : 1));
   });
-  playersEl.addEventListener('input', e => {
-    const p = e.target.dataset.name;
-    if (p === undefined) return;
-    const player = o.players[+p];
-    player.name = e.target.value;
-    if (player.host) e.target.parentNode.dataset.hostName = player.name || e.target.placeholder;
-    if (lobby) lobby.update();
-  });
-
   app.addEventListener('click', async e => {
     const b = e.target.closest('button');
     if (!b || b.disabled) return;
@@ -1458,7 +1509,7 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
       o.random = d.order === 'random';
       sync();
       $(`[data-order="${d.order}"]`).focus();
-    } else if (d.pickLevel !== undefined) showPlayerPicker(o.players[+d.pickLevel]);
+    } else if (d.editPlayer !== undefined) showPlayerPicker(o.players[+d.editPlayer]);
     else if (d.rm !== undefined) {
       const player = o.players[+d.rm];
       if (!canRemove(player)) return;
@@ -2373,7 +2424,7 @@ export async function settingsScreen(root, _, refresh) {
     <details class="settings-section" data-section="about"${settingsSections.has('about') ? ' open' : ''}><summary><span class="category-icon" aria-hidden="true">${UI_ICONS.about}</span><span>${t('set.section.about')}</span><span class="category-arrow" aria-hidden="true">⌄</span></summary><div class="section-content">
       ${ota ? '<div data-ota-versions></div>' : `<p>${t('set.version', { v: VERSION })}</p>`}
       <div class="card about">
-        <p>${t('set.aboutText')}</p>
+        <p>${t('set.aboutText', Object.fromEntries(GAMES.map(mode => [mode, t('mode.' + mode)])))}</p>
         <dl class="kv">
           <dt>${t('set.vocab')}</dt><dd>${t('set.vocabText', { pl: num(dataIndex.counts.pl), en: num(dataIndex.counts.en) })}</dd>
           <dt>${t('set.saves')}</dt><dd>${t('set.savesText')}</dd>

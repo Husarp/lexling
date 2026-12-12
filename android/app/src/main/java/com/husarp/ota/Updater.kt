@@ -329,9 +329,11 @@ class Updater(private val context: Context, val engine: Engine, private val veri
     private fun webAllowed(m: Manifest, manual: Boolean = false, staged: Boolean = false,
                            checkedAt: Long = Long.MAX_VALUE): Boolean {
         val dates = engine.dates.get("web", m.version)
-        val recovery = engine.isCurrentBlocked() || (staged && dates.approvedEarly)
+        val state = engine.snapshot()
+        val recovery = state.current in state.blocked || (staged && dates.approvedEarly)
         return updateAgeAllows(settings.waitForUpdates, m.publishedAt, dates.availableAt ?: dates.downloadedAt,
-            minOf(checkedAt, System.currentTimeMillis()), manual, recovery)
+            minOf(checkedAt, System.currentTimeMillis()), manual, recovery,
+            installedWebVersion = state.current, candidateWebVersion = m.version)
     }
     private fun visibleOffer(includeManual: Boolean = true) = offer?.takeIf {
         webAllowed(it.manifest, manual = includeManual && it.manifest == manuallyCheckedWeb, checkedAt = it.checkedAt)

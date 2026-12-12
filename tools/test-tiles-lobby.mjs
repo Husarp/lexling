@@ -68,6 +68,13 @@ check($('[data-role=host]').getAttribute('href'), '#/host/bt', 'the fallback upd
 window.__netMock = { web: mock };
 const send = (id, message) => events.get('message')({ id, text: JSON.stringify(message) });
 const connect = (id, address = id) => events.get('connected')({ id, address, name: 'Phone', role: 'host' });
+async function waitFor(predicate) {
+  for (let i = 0; i < 100; i++) {
+    if (predicate()) return;
+    await delay(10);
+  }
+  assert.fail('Timed out waiting for a resume message');
+}
 const addGuest = (id, name, address = id, saved, appearance) => {
   const guest = {};
   const party = createGuest({ name, saved: () => saved, send: text => {
@@ -95,7 +102,7 @@ check(start.textContent, 'Start →', 'the host lobby retains its Start label');
 check(start.nextElementSibling.id, start.getAttribute('aria-describedby'), 'Start describes the reason immediately below it');
 check($('#tl-start-note').textContent, t('net.startMinPlayers'), 'the one-player reason is visible');
 check(root.querySelectorAll('[data-add]').length, 1, 'one add-player control');
-check($('.tl-crown').previousElementSibling.value, 'Host', 'crown follows the name');
+check($('.tl-crown').previousElementSibling.textContent, 'Host', 'crown follows the name');
 check($('[data-seat="0"] [data-rm]'), null, 'the host has no remove button');
 check(root.querySelectorAll('[data-grip]').length, 0, 'random order hides the handles');
 let invitation;
@@ -174,9 +181,9 @@ $('[data-order=list]').click();
 check(root.querySelectorAll('[data-grip]').length, 6, 'list mode shows reorder handles');
 check([...root.querySelectorAll('[data-grip]')].map(grip => grip.nextElementSibling.classList.contains('tl-remove-slot')),
   [true, true, true, true, true, true], 'every grip sits beside the same remove column, including the host');
-$('[data-pick-level="5"]').click();
+$('[data-edit-player="5"]').click();
 document.querySelector('.tl-level-option[data-level-colour=medium]').click();
-check(ola.room.players[5].cpu, 'medium', 'an owl level change is broadcast to guests');
+check(ola.room.players[5].cpu, 'medium', 'a computer level edit is broadcast to guests');
 $('[data-grip="1"]').dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' }));
 check([ola.room.you, ada.room.you], [2, 1], 'both guests see reordered seats');
 
@@ -238,14 +245,18 @@ check([advertised, closed, hostedRooms.at(-1), $('.tl-wait .tl-code').textConten
   'reopening the host save advertises the same room and waits for players');
 const forged = { id: returning.game.id, seat: returning.game.seat, key: returning.game.seatKey,
   setup: returning.game.setup, log: [...returning.game.log, { type: 'pass', ms: 14 }] };
-const refused = addGuest('forged', 'Forger', 'forged-address', forged);
+addGuest('forged', 'Forger', 'forged-address', forged);
+await waitFor(() => messages.some(m => m.id === 'forged' && m.t === 'saveConflict'));
 check(messages.filter(m => m.id === 'forged').at(-1)?.t, 'saveConflict', 'a longer guest history with another seat\'s move is refused');
 const guestCopy = { ...forged, log: [...returning.game.log, { type: 'resign', p: returning.game.seat, ms: 14 }] };
 const resumed = addGuest('resumed', 'Renamed phone', 'new-address', guestCopy);
+await waitFor(() => resumed.game);
 check([resumed.game.id, resumed.game.seat, resumed.game.log], [guestCopy.id, guestCopy.seat, guestCopy.log],
   'the reopened host accepts the longer compatible guest history from the same seat');
 const savedHost = JSON.parse(localStorage.getItem('wg.saves')).find(g => g.id === save.id);
 check(savedHost.state.log, guestCopy.log, 'the restored host history survives a reload');
+check([savedHost.link.seats[guestCopy.seat].key, resumed.game.seatKey !== guestCopy.key],
+  [resumed.game.seatKey, true], 'the rotated host seat key survives a reload');
 reopening();
 
 const address = '192.168.4.17:47123';

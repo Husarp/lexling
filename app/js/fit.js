@@ -13,9 +13,27 @@ function labelOverflows(el) {
     || text.left < box.left + parseFloat(css.paddingLeft) + parseFloat(css.borderLeftWidth) - 1;
 }
 
+function fitSegments(root) {
+  for (const group of root.querySelectorAll('.seg')) {
+    if (!group.offsetWidth || group.closest('.tl-setup-players, .tl-end-summary')) continue;
+    const buttons = [...group.children];
+    if (!buttons.length || buttons.some(button => !button.matches('button') || button.childElementCount)) continue;
+    group.classList.remove('seg-two-columns', 'seg-one-column');
+    group.classList.add('seg-text');
+    buttons.forEach(button => button.classList.remove('tight-label', 'wrapped'));
+    if (!buttons.some(labelOverflows)) continue;
+    if (buttons.length > 2) group.classList.add('seg-two-columns');
+    if (buttons.some(labelOverflows)) {
+      group.classList.remove('seg-two-columns');
+      group.classList.add('seg-one-column');
+    }
+  }
+}
+
 function fitLabels(root) {
+  fitSegments(root);
   for (const el of root.querySelectorAll(LABELS)) {
-    if (!el.offsetWidth) continue;
+    if (!el.offsetWidth || el.parentElement.classList.contains('seg-text')) continue;
     if (el.classList.contains('tight-label') || el.classList.contains('wrapped')) el.classList.remove('tight-label', 'wrapped');
     if (!labelOverflows(el)) continue;
     el.classList.add('tight-label');
@@ -135,6 +153,12 @@ export function watchResize(root) {
   const fitViewport = () => { viewportChanged = true; schedule(); };
   new ResizeObserver(fitViewport).observe(root);
   window.addEventListener('lexling:size', fitViewport);
+  root.addEventListener('toggle', e => {
+    if (e.target.matches('details[open]') && e.target.querySelector('.seg')) {
+      screenChanged = true;
+      schedule();
+    }
+  }, true);
   new MutationObserver(records => {
     for (const { target, addedNodes, removedNodes, type } of records) {
       if (target.matches?.('.scroll-fade')) continue;

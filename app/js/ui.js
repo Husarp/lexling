@@ -36,6 +36,8 @@ export const UI_ICONS = {
   friend: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg>',
   onlyNew: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></svg>',
   resume: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 4 13 8-13 8z"/></svg>',
+  sort: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h10M4 12h7M4 19h4m10-14v14m-4-4 4 4 4-4"/></svg>',
+  filter: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v5l-4 2v-7z"/></svg>',
   finished: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.801 10A10 10 0 1 1 17 3.335"/><path d="m9 11 3 3L22 4"/></svg>',
   time: '<svg class="app-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>',
 };
@@ -178,13 +180,13 @@ export const gameSoundTab = () => ({
   wire: wireSoundSettingRows,
 });
 
-export function openGameOptions(tabs, state, { onChange, onGiveUp, onGuide, onClose } = {}) {
+export function openGameOptions(tabs, state, { onChange, onGiveUp, onGuide, onClose, returnFocus } = {}) {
   const title = t('tiles.options');
   const current = state.tab;
   const { dlg, close } = openDialog(title,
     `<div class="op-tabs" role="tablist" aria-label="${title}">${tabs.map(({ id, label }) => `<button type="button" role="tab" id="op-tab-${id}" data-tab="${id}" aria-controls="op-${id}" aria-selected="${id === current}" tabindex="${id === current ? 0 : -1}">${label}</button>`).join('')}</div>
     <div class="op-content">${tabs.map(({ id, render }) => `<section id="op-${id}" role="tabpanel" aria-labelledby="op-tab-${id}"${id === current ? `>${render(state.scroll)}` : ' hidden>'}</section>`).join('')}</div>${optionsFooter()}`,
-    { className: 'game-options', onClose: () => {
+    { className: 'game-options', returnFocus, onClose: () => {
       state.scroll = content.scrollTop;
       window.removeEventListener('keydown', tabKeys, true);
       onClose?.();
@@ -223,12 +225,12 @@ export function openGameOptions(tabs, state, { onChange, onGiveUp, onGuide, onCl
   window.addEventListener('keydown', tabKeys, true);
   dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
   wireSettingRows(dlg, onChange);
-  confirmClick(dlg.querySelector('.op-quit'), () => { close(); onGiveUp(); });
-  dlg.querySelector('.op-how').addEventListener('click', () => { close(); onGuide(); });
+  confirmClick(dlg.querySelector('.op-quit'), () => { close(false); onGiveUp(); });
+  dlg.querySelector('.op-how').addEventListener('click', () => { close(false); onGuide(); });
   return { dlg, close };
 }
 
-export function wireGameOptions(root, mode, { lookExtras = [], onGiveUp } = {}) {
+export function wireGameOptions(root, mode, { lookExtras = [], onGiveUp, focusTarget } = {}) {
   const screen = root.firstElementChild;
   const state = { tab: 'look', scroll: 0 };
   const open = (returning = false) => {
@@ -238,6 +240,7 @@ export function wireGameOptions(root, mode, { lookExtras = [], onGiveUp } = {}) 
     ];
     const { dlg } = openGameOptions(tabs, state, {
       onGiveUp,
+      returnFocus: () => { if (focusTarget) screen.querySelector(focusTarget)?.focus({ preventScroll: true }); },
       // The guide returns to Options over the same draft.
       onGuide: () => openRules(mode).dlg.addEventListener('close', () => { if (screen.isConnected) open(true); }, { once: true }),
     });
@@ -248,7 +251,7 @@ export function wireGameOptions(root, mode, { lookExtras = [], onGiveUp } = {}) 
   });
 }
 // Esc and the backdrop can dismiss the dialog even when its actions replace the close button.
-export function openDialog(title, body, { icon = '', showClose = true, onClose, className = '' } = {}) {
+export function openDialog(title, body, { icon = '', showClose = true, onClose, returnFocus, className = '' } = {}) {
   const dlg = document.createElement('dialog');
   dlg.className = className ? 'card game-settings ' + className : 'card game-settings';
   dlg.innerHTML = `<div class="gs-head"><span class="eyebrow">${icon}${title}</span>${showClose
@@ -261,7 +264,13 @@ export function openDialog(title, body, { icon = '', showClose = true, onClose, 
       close();
     }
   };
-  const close = () => { onClose?.(); window.removeEventListener('keydown', keys, true); dlg.close(); dlg.remove(); };
+  const close = (restoreFocus = true) => {
+    onClose?.();
+    window.removeEventListener('keydown', keys, true);
+    dlg.close();
+    dlg.remove();
+    if (restoreFocus) returnFocus?.();
+  };
   window.addEventListener('keydown', keys, true);
   dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('.gs-close')) close(); });   // the backdrop, or ✕
   document.body.append(dlg);

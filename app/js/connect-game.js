@@ -68,13 +68,13 @@ export async function connectGameScreen(root, id, archived = false) {
   <main class="main"></main>
 </div>`;
   const app = root.firstElementChild, main = app.querySelector('main');
-  if (!archived) wireGameOptions(root, 'connect', { onGiveUp: () => playing() && finish('gaveup') });
+  if (!archived) wireGameOptions(root, 'connect', { focusTarget: '.cw', onGiveUp: () => playing() && finish('gaveup') });
   const $ = sel => main.querySelector(sel);
   const refit = () => fitAll(root);
   let cells = new Map(), ring, dock, bonusBtn, tapActions, tapSubmit, boardSize;
 
   // ── the crossword ──
-  const boardHtml = max => `<div class="cw" role="grid" aria-label="${t('cn.board')}" style="--cols:${board.cols};--rows:${board.rows};--max:${max}px">${
+  const boardHtml = max => `<div class="cw" role="grid"${playing() ? ' tabindex="-1"' : ''} aria-label="${t('cn.board')}" style="--cols:${board.cols};--rows:${board.rows};--max:${max}px">${
     [...chars.keys()].map(k => { const [r, c] = k.split('-'); return `<span class="c" data-cell="${k}" style="grid-row:${r};grid-column:${c}"></span>`; }).join('')}</div>`;
   const collectCells = () => { cells = new Map([...main.querySelectorAll('[data-cell]')].map(el => [el.dataset.cell, el])); };
 

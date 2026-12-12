@@ -10,12 +10,15 @@ data class UpdateDates(val publishedAt: Long? = null, val availableAt: Long? = n
 private const val UPDATE_DELAY_MS = 2 * 60 * 60 * 1000L
 
 fun updateAgeAllows(wait: Boolean, publishedAt: Long?, firstSeenAt: Long?, now: Long,
-                    manual: Boolean = false, recovery: Boolean = false): Boolean {
+                    manual: Boolean = false, recovery: Boolean = false,
+                    installedWebVersion: String? = null, candidateWebVersion: String? = null): Boolean {
     if (!wait || manual || recovery) return true
+    if (!installedWebVersion.isNullOrEmpty() && !candidateWebVersion.isNullOrEmpty() &&
+        installedWebVersion.substringBeforeLast('.') == candidateWebVersion.substringBeforeLast('.')) return true
     // If the release was already in the future at first sight, keep using first sight as time passes.
     val start = publishedAt?.takeIf { it > 0 && it <= now && (firstSeenAt == null || it <= firstSeenAt) }
         ?: firstSeenAt ?: return false
-    return start <= now && now - start >= UPDATE_DELAY_MS
+    return start > 0 && start <= now && now - start >= UPDATE_DELAY_MS
 }
 
 class UpdateDateStore(private val file: File, private val now: () -> Long = System::currentTimeMillis) {

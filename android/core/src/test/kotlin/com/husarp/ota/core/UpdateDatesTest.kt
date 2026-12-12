@@ -35,6 +35,20 @@ class UpdateDatesTest {
         assertTrue(updateAgeAllows(false, null, null, seenAt))
     }
 
+    @Test fun onlyWebFixesForTheInstalledSeriesBypassTheAutomaticDelay() {
+        assertTrue(updateAgeAllows(true, null, null, seenAt,
+            installedWebVersion = "1.2.0", candidateWebVersion = "1.2.1"))
+        for (candidate in listOf("1.3.0", "1.3.1", "2.2.1")) {
+            assertFalse(updateAgeAllows(true, seenAt, seenAt, seenAt + twoHours - 1,
+                installedWebVersion = "1.2.0", candidateWebVersion = candidate))
+            assertTrue(updateAgeAllows(true, seenAt, seenAt, seenAt + twoHours,
+                installedWebVersion = "1.2.0", candidateWebVersion = candidate))
+            assertTrue(updateAgeAllows(true, seenAt, seenAt, seenAt, manual = true,
+                installedWebVersion = "1.2.0", candidateWebVersion = candidate))
+        }
+        assertFalse(updateAgeAllows(true, seenAt, seenAt, seenAt)) // Shell has no web version pair.
+    }
+
     @Test fun signedBundleAndShellAcceptPublicationAheadOfTheDeviceClock() {
         val signing = Signing()
         val released = seenAt + 60_000

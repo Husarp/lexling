@@ -1,6 +1,19 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
 // Owner 2026-12-03: the last three updates with every fix between them, each as its own entry.
 export const whatsnew = [
+  { version: '0.85.0', date: '2026-12-12', en: [
+    'Tiles New game: an edit button on every player - change a computer\'s difficulty any time; clearer lists.',
+    'Your games: separate sort and filter buttons.',
+    'Updates: fixes for the version you have arrive at once; only new versions wait 2 hours.',
+    'Safer rejoining of multiplayer games.',
+    'Fixes: Tiles best word and game time, Enter after Options, labels with big text, and more.',
+  ], pl: [
+    'Kafelki, Nowa gra: przycisk edycji przy każdym graczu - poziom komputera zmienisz w każdej chwili; wyraźniejsze listy.',
+    'Twoje gry: osobne przyciski sortowania i filtrów.',
+    'Aktualizacje: poprawki do Twojej wersji przychodzą od razu; tylko nowe wersje czekają 2 godziny.',
+    'Bezpieczniejsze wracanie do gier wieloosobowych.',
+    'Poprawki: najlepsze słowo i czas gry w Kafelkach, Enter po Opcjach, napisy przy dużym tekście i inne.',
+  ] },
   { version: '0.84.0', date: '2026-12-09', en: [
     'No meaning in the app? A button opens the word in an online dictionary; word forms now find their meaning too.',
     '4 new icon colours: pearl, lime, ice blue and caramel.',
@@ -37,19 +50,6 @@ export const whatsnew = [
     'Statystyki Kafelków pokazują najlepsze i najdłuższe słowo jako płytki z premiami.',
     'Telefony z Lexlingiem 0.78 lub nowszym grają razem, a odrzucony telefon wie, który trzeba zaktualizować.',
     'Ładniejsze ikony graczy, nowy kubek, suwaki z uchwytem, Ustawienia podzielone na Wygląd i Dźwięk oraz drobne poprawki.',
-  ] },
-  { version: '0.82.0', date: '2026-12-07', en: [
-    'Pick your player icon: 12 shapes and 12 colours, in Settings and when joining a game.',
-    'Multiplayer games are saved on every phone and can be finished later; 4 new achievements for them.',
-    'Sound: one overall volume, with separate sliders for each kind of sound underneath.',
-    'Tiles: stats show your best word with the +50 bonus; Your games can be sorted and filtered.',
-    'Faster windows and small fixes.',
-  ], pl: [
-    'Wybierz ikonę gracza: 12 kształtów i 12 kolorów, w Ustawieniach i przy dołączaniu do gry.',
-    'Gry wieloosobowe zapisują się na każdym telefonie i można je dokończyć później; 4 nowe osiągnięcia dla nich.',
-    'Dźwięk: jedna głośność ogólna, a pod nią osobne suwaki dla rodzajów dźwięków.',
-    'Kafelki: statystyki pokazują najlepsze słowo z premią +50; Twoje gry można sortować i filtrować.',
-    'Szybsze okna i drobne poprawki.',
   ] },
 ];
 

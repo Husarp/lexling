@@ -1,5 +1,5 @@
 import { t, decimal } from './i18n.js';
-import { newer } from './whatsnew.js';
+import { newer, updateLabel } from './whatsnew.js';
 
 export const defaults = {
   smallFixes: true, majorUpdates: false, shellUpdates: true,
@@ -8,11 +8,13 @@ export const defaults = {
 
 const newerVersion = (version, running) => !!version && !!running && newer(version, running);
 
-export function updateAgeAllows(wait, publishedAt, firstSeenAt, now, manual = false) {
-  if (!wait || manual) return true;
-  const start = publishedAt > 0 && publishedAt <= now && (!firstSeenAt || publishedAt <= firstSeenAt)
+export function updateAgeAllows(wait, publishedAt, firstSeenAt, now, manual = false, recovery = false,
+  installedWebVersion = null, candidateWebVersion = null) {
+  if (!wait || manual || recovery) return true;
+  if (installedWebVersion && candidateWebVersion && updateLabel(installedWebVersion) === updateLabel(candidateWebVersion)) return true;
+  const start = publishedAt > 0 && publishedAt <= now && (firstSeenAt == null || publishedAt <= firstSeenAt)
     ? publishedAt : firstSeenAt;
-  return start > 0 && now - start >= 2 * 60 * 60 * 1000;
+  return start > 0 && start <= now && now - start >= 2 * 60 * 60 * 1000;
 }
 
 export function isNewShell(state, version, versionCode) {

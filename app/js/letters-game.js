@@ -48,6 +48,7 @@ export async function lettersGameScreen(root, id, archived = false) {
   // the phone's own keyboard: a Letters choice, so in its options (owner, 2026-09-26) - read at each tap, nothing to repaint
   if (!archived) wireGameOptions(root, 'letters', {
     lookExtras: [['phoneKb', t('set.phoneKb'), t('set.phoneKbDesc')], ['lettersContrast', t('set.lettersContrast'), '']],
+    focusTarget: '.lt-board',
     onGiveUp: () => playing() && finish('gaveup'),
   });
   const $ = sel => main.querySelector(sel);
@@ -191,7 +192,7 @@ export async function lettersGameScreen(root, id, archived = false) {
     main.innerHTML = `<div class="status"></div>
     <div class="play">
       <p class="msg help" role="status" aria-live="polite"></p>
-      <div class="lt-board" role="grid" aria-label="${t('game.guesses')}"></div>
+      <div class="lt-board" role="grid" tabindex="-1" aria-label="${t('game.guesses')}"></div>
       <div class="kb" role="group" aria-label="${t('kb.label')}">
         ${marksOn ? row(PL_ROW, true) : ''}${row(ROWS[0])}${row(ROWS[1], true)}
         <div class="kb-row"><button type="button" class="key wide enter" data-act="enter" aria-label="${t('kb.enter')}" title="${t('kb.enter')}">${UI_ICONS.enter}</button>${

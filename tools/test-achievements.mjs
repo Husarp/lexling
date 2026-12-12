@@ -1,5 +1,6 @@
 // Fair, live achievement progress; no browser required.
 import { spawnSync } from 'node:child_process';
+import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
@@ -863,24 +864,38 @@ await new Promise(resolve => setImmediate(resolve));
 check('loading rarity does not repeat Tiles notices or progress', [await noticesNow(), stats.ach.n['tiles.words']], [[], 2]);
 high.stop();
 
-const phoneEvents = new Map(), hostConn = 'host';
+const phoneEvents = new Map(), hostConn = 'host', seatKey = 'ab'.repeat(16);
+let resumeHello, proofReceived;
 browser.__netMock = { lan: {
   addListener(event, fn) { phoneEvents.set(event, fn); return { remove() { phoneEvents.delete(event); } }; },
-  async state() { return { connected: true }; }, async send() {}, async close() {},
+  async state() { return { connected: true }; },
+  async send({ text }) {
+    const m = JSON.parse(text);
+    if (m.t === 'hello') resumeHello = m.resume;
+    if (m.t === 'resumeProof') proofReceived();
+  },
+  async close() {},
 } };
 const fourPhoneSetup = { lang: 'en', first: 0, seed: 3, players: fourNames.map(name => ({ name })), rules: { rating: false } };
 const guestRound = await openGame(tilesGameScreen, { id: 'guest-round', mode: 'tiles', state: newTiles(fourPhoneSetup),
-  link: { role: 'guest', kind: 'lan', me: 0, conn: hostConn, id: 'guest-round' } });
+  link: { role: 'guest', kind: 'lan', me: 0, conn: hostConn, id: 'guest-round', fresh: true } });
 await new Promise(resolve => setImmediate(resolve));
 const hostMessage = m => phoneEvents.get('message')({ id: hostConn, text: JSON.stringify(m) });
 const passes = fourNames.map(() => ({ type: 'pass' }));
 hostMessage({ t: 'welcome', id: guestRound.game.id, host: 1, seat: 0, log: passes, here: fourNames.map(() => true),
-  setup: { ...fourPhoneSetup, hostLocal: [] } });
+  setup: { ...fourPhoneSetup, hostLocal: [] }, seatKey });
 phoneEvents.get('disconnected')({ id: hostConn });
 check('a live link disconnect produces no multiplayer notice', await noticesNow(), []);
 phoneEvents.get('connected')({ id: hostConn, role: 'guest' });
+const proofSent = new Promise(resolve => { proofReceived = resolve; });
+const { id: resumeId, seat: resumeSeat, n: gNonce } = resumeHello;
+const hNonce = 'cd'.repeat(16);
+const proof = createHmac('sha256', seatKey).update(`host|${resumeId}|${resumeSeat}|${gNonce}|${hNonce}`).digest('hex');
+hostMessage({ t: 'resumeChallenge', hNonce, proof });
+await proofSent;
 hostMessage({ t: 'welcome', id: guestRound.game.id, host: 1, seat: 0, log: passes.concat(
-  [1, 2, 3].map(p => ({ type: 'resign', p }))), here: fourNames.map(() => true), setup: { ...fourPhoneSetup, hostLocal: [] } });
+  [1, 2, 3].map(p => ({ type: 'resign', p }))), here: fourNames.map(() => true), setup: { ...fourPhoneSetup, hostLocal: [] },
+  seatKey: 'ef'.repeat(16), resumeProof: true, resumeNonce: gNonce });
 check('the winning guest gets live multiplayer notices while catching up after reconnect',
   await noticesNow(), namesOf([multiplayerWins + '#0', 'tiles.winFour']));
 check('a guest catch-up does not put the finished game back in active saves',

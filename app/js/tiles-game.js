@@ -231,16 +231,18 @@ function highlights(state, lex) {
     }
   }
   if (!words.size) return `<p class="help">${t('tiles.match.empty')}</p>`;
-  // With room for all three cards, reserve the rarest ranked word before picking by length and score.
-  let rarest, rareRank = -1;
-  if (lex?.count && words.size >= 3) for (const word of words.values()) {
-    const rank = resolve(lex, word.w)?.idx;
-    if (rank > rareRank) { rarest = word; rareRank = rank; }
+  let best, rarest, rareRank = -1;
+  for (const word of words.values()) {
+    if (!best || word.score > best.score) best = word;
+    if (lex?.count && words.size >= 3) {
+      const rank = resolve(lex, word.w)?.idx;
+      if (rank > rareRank) { rarest = word; rareRank = rank; }
+    }
   }
+  // Keep the length and rarity cards distinct.
   if (rarest) words.delete(rarest.w);
   const byLength = (a, b) => [...b.w].length - [...a.w].length || b.score - a.score;
-  const [longest, ...remaining] = [...words.values()].sort(byLength);
-  const best = remaining.reduce((high, word) => !high || word.score > high.score ? word : high, null);
+  const [longest] = [...words.values()].sort(byLength);
   const length = [...longest.w].length;
   const entries = [
     [longest, 'tiles.match.longest', `${num(length)} ${plural(length, 'lt.letters')}`],
@@ -2703,6 +2705,7 @@ export async function tilesGameScreen(root, id, archived = false) {
 
   function paintEndDetails(order) {
     const o = S.over;
+    let roundMs = 0;
     const searches = new Map();
     for (const { botSearch } of S.log ?? []) if (botSearch) {
       const { p, count } = botSearch;
@@ -2718,7 +2721,9 @@ export async function tilesGameScreen(root, id, archived = false) {
         })}</strong></div></li>`;
       }
       const late = o.reason === 'resign' ? 0 : o.late?.[p] ?? 0;
-      return `<li>${endPlayer(S, p)}<div><b>${duration(S.clock?.[p] ?? 0)}</b>${late
+      const ms = S.clock?.[p] ?? 0;
+      roundMs += ms;
+      return `<li>${endPlayer(S, p)}<div><b>${duration(ms)}</b>${late
         ? `<small>${t('tiles.end.overtime', { n: signedPoints(-late) })}</small>` : ''}</div></li>`;
     }).join('');
     const wordBonuses = S.players.map(() => ({ D: 0, T: 0 }));
@@ -2758,10 +2763,10 @@ export async function tilesGameScreen(root, id, archived = false) {
       <h2 class="eyebrow">${t('tiles.end.rack')}</h2>
       ${rackSettlement(S)}
     </section>
-    ${timeRows || game.timeMs != null ? `<section class="card tl-result-section">
+    ${timeRows ? `<section class="card tl-result-section">
       <h2 class="eyebrow">${t('tiles.end.time')}</h2>
-      ${game.timeMs != null ? `<p class="tl-round-time"><span>${UI_ICONS.time}${t('tiles.match.length')}</span><b>${duration(game.timeMs)}</b></p>` : ''}
-      ${timeRows ? `<ul class="tl-time-rows">${timeRows}</ul>` : ''}
+      <p class="tl-round-time"><span>${UI_ICONS.time}${t('tiles.match.length')}</span><b>${duration(roundMs)}</b></p>
+      <ul class="tl-time-rows">${timeRows}</ul>
     </section>` : ''}
     <section class="card tl-result-section">
       <h2 class="eyebrow">${t('tiles.end.wordBonuses')}</h2>
@@ -3147,6 +3152,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     if (!turnPaused()) clockResumedAt = Date.now();
   }
   async function startLink() {
+    const lobbyConn = joinedAs ? game.link.conn : null;
     if (closingLinks.has(kind)) await closingLinks.get(kind);
     if (!app.isConnected) return;
     linkEvents.forEach(event => document.addEventListener(event, onShown));
@@ -3269,6 +3275,8 @@ export async function tilesGameScreen(root, id, archived = false) {
         full: () => { ended = 'full'; closeGuest(); },
         started: () => { ended = 'started'; closeGuest(); },
         version: m => { updateNeeded = versionUpdate(m); ended = 'version'; closeGuest(); },
+        updateHost: () => { ended = 'updateHost'; closeGuest(); },
+        wrongHost: () => { ended = 'wrongHost'; closeGuest(); },
         differentGame: () => { ended = 'differentGame'; closeGuest(); },
         saveConflict: () => { ended = 'saveConflict'; closeGuest(); },
       } });
@@ -3281,7 +3289,9 @@ export async function tilesGameScreen(root, id, archived = false) {
         checkConnection();
         if (party?.tick()) { wire.close(game.link.conn).catch(() => {}); down(); }
       }, 5000);
-      if (game.link.conn && (await wire.state().catch(() => ({}))).connected && !linkUp) up();
+      const conn = game.link.conn;
+      // The lobby already admitted this connection. A new connection always resumes from the save.
+      if (conn && (await wire.state().catch(() => ({}))).connected && !linkUp && game.link.conn === conn) up(conn !== lobbyConn);
       else connect();
     }
   }
@@ -3424,11 +3434,11 @@ export async function tilesGameScreen(root, id, archived = false) {
       next();
     }
   }
-  function up() {
+  function up(resume = true) {
     linkUp = true;
     if (ended === 'lost') ended = '';
     linkNote = '';
-    party?.connected();
+    party?.connected({ resume });
     paintAll();
   }
   function down() {

@@ -26,7 +26,7 @@ export async function gameScreen(root, id, archived = false) {
     <div id="board"></div>
   </main>
 </div>`;
-  if (!archived) wireGameOptions(root, 'guess', { onGiveUp: () => playing() && finish(false) });
+  if (!archived) wireGameOptions(root, 'guess', { focusTarget: '#entry input', onGiveUp: () => playing() && finish(false) });
   const $ = sel => root.querySelector(sel);
   const board = $('#board');
   let input, ac, items = [], hl = 0, picked = false;

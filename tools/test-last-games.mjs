@@ -44,7 +44,9 @@ const cancelRemove = () => dialog().querySelector('[data-cancel]').click();
 const confirmRemove = () => dialog().querySelector('[data-confirm]').click();
 
 assert.equal(root.querySelector('.empty .help').textContent, t('lastGames.emptySaved'));
+assert.equal(root.querySelector('.last-games-segments button'), segment('saved'));
 assert.equal(segment('saved').getAttribute('aria-pressed'), 'true');
+assert.equal(segment('inProgress'), null);   // unfinished games stay in each mode's list (owner, 2026-12-12)
 assert.equal(modeTab('guess').getAttribute('aria-pressed'), 'true');
 segment('recent').click();
 assert.equal(root.querySelector('.empty .help').textContent, t('lastGames.emptyRecent'));
@@ -72,9 +74,9 @@ const connect = newGame({ mode: 'connect', lang: 'en', ring: 'stare',
 connect.status = 'gaveup';
 recordConnectEnd(connect, {});
 const start = newTiles({ lang: 'en', players: [{ name: '<Ada>' }, {}], first: 0, seed: 1 });
-const play = (state, word, r) => apply(state, { type: 'place', placed: [...word].map((ch, i) => ({ r, c: 7 + i, ch })) },
+const play = (state, word, r) => apply(state, { type: 'place', ms: 3000, placed: [...word].map((ch, i) => ({ r, c: 7 + i, ch })) },
   w => ['at', 'no', 'an', 'to'].includes(w));
-const state = apply(apply(play(play(start, 'at', 7), 'no', 8), { type: 'pass' }), { type: 'resign', p: 1 });
+const state = apply(apply(play(play(start, 'at', 7), 'no', 8), { type: 'pass', ms: 7000 }), { type: 'resign', p: 1, ms: 11000 });
 const cross = state.moves[1];
 const tiles = newGame({ mode: 'tiles', lang: 'en', state, evals: [{ word: 'at', best: 6 }, { word: 'no', best: 8 }],
   link: { role: 'host', me: 0, kind: 'web', room: 'test-room', conn: 'test-conn' } });
@@ -124,10 +126,10 @@ for (const [game, screen, mode, result] of [
   assert.equal(star().querySelector('svg path').getAttribute('d'), starShape);
   if (game === tiles) {
     const highlighted = [...root.querySelectorAll('.tl-highlights .mt-row')];
-    assert.equal(highlighted.filter(el => el.getAttribute('aria-label') === 'AT').length, 1);
+    assert.deepEqual(highlighted.map(el => el.getAttribute('aria-label')), ['AT', 'AT']);
     assert.deepEqual(highlighted.map(el => el.previousElementSibling.firstElementChild.textContent),
       [t('tiles.match.longest'), t('tiles.match.highestScoring')]);
-    assert.equal(root.querySelector('.tl-round-time b').textContent, '18 min 42 s');
+    assert.equal(root.querySelector('.tl-round-time b').textContent, '24 s');
     assert.deepEqual([...root.querySelectorAll('.tl-time-rows .tl-end-player')].map(el => el.textContent), ['<Ada>', 'Player 2']);
     assert.deepEqual([...root.querySelectorAll('.tl-score-chart li')].map(el => el.textContent), ['<Ada>', 'Player 2']);
     assert.deepEqual([...root.querySelectorAll('.tl-score-chart polyline')].map(el => el.getAttribute('points').split(' ').length),
@@ -276,6 +278,8 @@ for (const [save, check] of [
 ]) {
   games(root, save.mode, () => {});
   const card = root.querySelector('.save');
+  assert.ok(root.querySelector('#games-order'));
+  assert.equal(root.querySelector('#games-filter'), null);
   assert.equal(card.querySelector('.mode-tag'), null);   // owner 2026-12-07: the top bar already names the game
   assert.equal(card.querySelector('.save-date').dateTime, new Date(save.updated).toISOString());
   assert.equal(card.querySelector('.save-resume').hash, '#/game/' + save.id);
@@ -303,45 +307,65 @@ for (const [save, check] of [
   const card = game => root.querySelector(`.save[data-id="${game.id}"]`);
   const title = game => card(game).querySelector('.save-name').textContent;
   const field = () => root.querySelector('#games-order .setup-picker-value').textContent;
-  const choose = value => {
-    root.querySelector('#games-order').click();
-    document.querySelector(`#games-order-list [data-value="${value}"]`).click();
+  const filter = () => root.querySelector('#games-filter');
+  const options = kind => [...document.querySelectorAll(`#games-${kind}-list [role=option]`)].map(el => el.dataset.value);
+  const choose = (kind, value) => {
+    root.querySelector('#games-' + kind).click();
+    document.querySelector(`#games-${kind}-list [data-value="${value}"]`).click();
   };
   setLang('pl');
   refresh();
   assert.equal(field(), 'Najnowsze');
+  assert.equal(filter().dataset.active, 'false');
+  assert.deepEqual(options('order'), ['newest', 'oldest']);
+  assert.deepEqual(options('filter'), ['all', 'computer', 'multi']);
   assert.deepEqual(shown(), [joined.id, hosted.id, computer.id, local.id]);
   assert.equal(title(joined), '<Adam> vs Tymon');
   assert.equal(card(joined).querySelector('.save-name').children.length, 0);
   assert.equal(card(joined).querySelector('.save-resume').hash, '#/game/' + joined.id);
   assert.equal(title(hosted), 'Adam, Ola i Tymon');
   assert.equal([...card(joined).querySelectorAll('.save-meta > span')].at(-1).textContent, t('net.tag.lan'));
-  choose('oldest');
+  choose('order', 'oldest');
   assert.deepEqual(shown(), [local.id, computer.id, hosted.id, joined.id]);
   assert.equal(field(), 'Najstarsze');
-  choose('computer');
+  choose('filter', 'computer');
   assert.deepEqual(shown(), [computer.id]);
-  assert.equal(field(), 'Z komputerem');
-  choose('multi');
+  assert.equal(field(), 'Najstarsze');
+  assert.equal(filter().dataset.active, 'true');
+  assert.equal(filter().getAttribute('aria-label'), 'Filtruj (Z komputerem)');
+  choose('filter', 'multi');
+  assert.deepEqual(shown(), [hosted.id, joined.id]);
+  choose('order', 'newest');
   assert.deepEqual(shown(), [joined.id, hosted.id]);
-  assert.equal(field(), 'Wieloosobowe');
-  assert.equal(JSON.parse(localStorage.getItem('wg.settings')).gamesOrder.tiles, 'multi');
+  assert.equal(field(), 'Najnowsze');
+  const stored = JSON.parse(localStorage.getItem('wg.settings'));
+  assert.equal(stored.gamesFilter.tiles, 'multi');
+  assert.equal(stored.gamesOrder.tiles, 'newest');
   joined.name = 'Finał';
   putSave(joined);
   setLang('en');
   refresh();
   assert.equal(title(joined), 'Finał');
   assert.equal(title(hosted), 'Adam, Ola and Tymon');
-  assert.equal(field(), 'Multiplayer');
+  assert.equal(filter().getAttribute('aria-label'), 'Filter (Multiplayer)');
   deleteSave(joined.id);
   deleteSave(hosted.id);
   refresh();
   assert.equal(root.querySelector('.games-scroll [role=status]').textContent, 'No games match this filter.');
-  choose('newest');
+  choose('filter', 'all');
   assert.deepEqual(shown(), [computer.id, local.id]);
+  assert.equal(filter().dataset.active, 'false');
+  delete settings.gamesFilter;
+  settings.gamesOrder.tiles = 'computer';
+  refresh();
+  assert.deepEqual(shown(), [computer.id]);
+  choose('order', 'oldest');
+  assert.deepEqual(shown(), [computer.id]);
+  assert.equal(settings.gamesFilter.tiles, 'computer');
+  choose('filter', 'all');
+  assert.deepEqual(shown(), [local.id, computer.id]);
   deleteSave(computer.id);
   deleteSave(local.id);
-  console.log('22 multiplayer save, naming, and sort/filter checks passed');
 }
 
 for (const lang of ['en', 'pl']) {

@@ -555,8 +555,14 @@ try {
   await settle();
   check(highlights(), [longest, [['Najrzadsze słowo'], 'CAT', 'Bot', '5 pkt'], best],
     'three cards use dictionary order for rarity, skip vetoes and unranked words for rarity, and keep the higher-scoring occurrence');
+  const rareBest = { ...extras[1], score: 60, words: extras[1].words.map(word => ({ ...word, score: 60 })) };
+  await archive({ ...over, moves: [...moves, extras[0], rareBest] });
+  await settle();
+  check(highlights(), [longest, [['Najrzadsze słowo'], 'CAT', 'Bot', '60 pkt'],
+    [['Najwyżej punktowane słowo'], 'CAT', 'Bot', '60 pkt']], 'the rarest word can also have the highest score');
   await archive({ ...over, moves: [moves[0], extras[2]] });
-  check(highlights(), [[['Najdłuższe słowo', '4 litery'], 'QUIZ', 'Ola', '44 pkt']], 'one distinct word gets one card');
+  check(highlights(), [[['Najdłuższe słowo', '4 litery'], 'QUIZ', 'Ola', '44 pkt'], best],
+    'the longest word can also have the highest score');
   await archive({ ...over, moves });
   const bonusRows = () => [...root.querySelectorAll('.tl-bonus-rows li')].map(li => [li.querySelector('.tl-end-player').textContent.trim(),
     ...[...li.querySelectorAll('li > div > span')].map(span => span.textContent)]);

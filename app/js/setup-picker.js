@@ -5,12 +5,12 @@ export const setupChevron = `<span class="tl-setup-chevron" aria-hidden="true"><
 export function setupPicker(id, label, icon = '', listLabel = label) {
   return `<div class="setup-picker">
     <button type="button" class="setup-picker-field" id="${id}" aria-haspopup="listbox" aria-expanded="false"
-      aria-controls="${id}-list">${icon}<span>${esc(label)}</span><span class="setup-picker-value"></span>${setupChevron}</button>
-    <div class="setup-picker-list" id="${id}-list" role="listbox" aria-label="${esc(listLabel)}" tabindex="-1" hidden></div>
+      aria-controls="${id}-list">${icon}${label ? `<span>${esc(label)}</span>` : ''}<span class="setup-picker-value"></span>${setupChevron}</button>
+    <div class="setup-picker-list setup-picker-list-framed" id="${id}-list" role="listbox" aria-label="${esc(listLabel)}" tabindex="-1" hidden></div>
   </div>`;
 }
 
-export function wireSetupPicker(root, id, change) {
+export function wireSetupPicker(root, id, change, horizontalAnchor) {
   const button = root.querySelector('#' + id), list = root.querySelector('#' + id + '-list');
   const field = button.parentElement, label = button.querySelector('.setup-picker-value');
   const doc = root.ownerDocument, win = doc.defaultView, viewport = win.visualViewport;
@@ -22,8 +22,9 @@ export function wireSetupPicker(root, id, change) {
     if (rect.bottom < top || rect.top > bottom) { close(); return; }
     const gap = 5, edge = 8;
     const below = bottom - rect.bottom - gap - edge, above = rect.top - top - gap - edge;
-    list.style.left = rect.left + 'px';
-    list.style.width = rect.width + 'px';
+    const horizontal = horizontalAnchor?.getBoundingClientRect() ?? rect;
+    list.style.left = horizontal.left + 'px';
+    list.style.width = horizontal.width + 'px';
     const maxHeight = 218;
     const height = Math.min(maxHeight, list.scrollHeight + list.offsetHeight - list.clientHeight);
     const up = below < height && above > below;

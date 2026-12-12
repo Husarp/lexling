@@ -1,10 +1,14 @@
 // The host commits moves and relays them to the other phones. Each phone saves the round it received.
-// A returning phone presents its saved history so the host can check for divergence and recover missing moves.
+// A returning phone and the host prove they share the saved seat key using HMAC-SHA256 and fresh 128-bit nonces.
+// After verifying the host, the phone presents its saved history for reconciliation. The welcome rotates the key.
+// Legacy guests can still send resume {id, seat, key, setup, log}; new guests require a challenge.
 //
 //   host → phone: lobby {board, lang, rules, players, host, you}, welcome {seat, seatKey, id, title, setup, log, here, paused},
 //                 act {id, n, a}, here {here, paused}, names {names, appearances?}, reject {id, n}, refused, full, version {app, min}, started,
-//                 badCode, saveConflict, differentGame, end {why}, draft {id, n, placing}, reaction {id, p, icon}, ping, pong
-//   phone → host: hello {v, app, name, iconShape?, iconColor?, big, lobby, code, resume?}, move {id, n, a}, app {open}, draft {id, n, placing}, reaction {id, icon}, ping, pong, bye
+//                 badCode, saveConflict, differentGame, end {why}, draft {id, n, placing}, reaction {id, p, icon}, ping, pong,
+//                 resumeChallenge {hNonce, proof, previousProof?}; resume refusals carry resumeProof: true and the resume welcome echoes resumeNonce
+//   phone → host: hello {v, app, name, iconShape?, iconColor?, big, lobby, code, resumeProof?, resume?: {id, seat, n}},
+//                 resumeProof {proof, setup, log}, move {id, n, a}, app {open}, draft {id, n, placing}, reaction {id, icon}, ping, pong, bye
 import { boardPlayerLimit, STANDARD } from './tiles.js';
 import { playerAppearance } from './player-icons.js';
 import { VERSION } from './version.js';
@@ -24,6 +28,7 @@ export function versionUpdate({ app, min }) {
 }
 
 export const QUIET = 15000;   // nothing heard for this long: the connection counts as gone
+const RESUME_WAIT = QUIET;
 // a phone showing another app: Android may pause Lexling there, so its pings can stop - only a closed connection counts
 export const QUIET_AWAY = 300000;
 const MOVE_WAIT = 5000;      // the log or a fresh welcome must answer a submitted move
@@ -91,7 +96,20 @@ function compareSaves(a, b) {
   for (let i = 0; i < length; i++) if (!sameValue(a.log[i], b.log[i])) return null;
   return Math.sign(a.log.length - b.log.length);
 }
-const seatKey = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('');
+const hex = bytes => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+const randomToken = () => hex(crypto.getRandomValues(new Uint8Array(16)));
+const isToken = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
+const resumeRefusal = t => ({ ...refusal(t), resumeProof: true });
+const resumeData = fields => new TextEncoder().encode(fields.join('|'));
+const importSeatKey = key => crypto.subtle.importKey('raw', new TextEncoder().encode(key),
+  { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+const signResume = async (key, ...fields) => hex(new Uint8Array(await crypto.subtle.sign('HMAC', key, resumeData(fields))));
+function verifyResume(key, proof, ...fields) {
+  if (typeof proof !== 'string' || !/^[a-f0-9]{64}$/.test(proof)) return false;
+  const signature = Uint8Array.from(proof.match(/../g), byte => parseInt(byte, 16));
+  // WebCrypto performs the constant-time HMAC comparison.
+  return crypto.subtle.verify('HMAC', key, signature, resumeData(fields));
+}
 
 // The waiting room has no game or fixed seats. A peer keeps its transport identity when the roster is reordered.
 export function createLobbyHost({ code, snapshot, canJoin, starting = () => false, onJoin, onLeave, send, drop }) {
@@ -108,9 +126,9 @@ export function createLobbyHost({ code, snapshot, canJoin, starting = () => fals
     onLeave(peer);
     update();
   }
-  function refuse(id, t) {
+  function refuse(id, t, resuming = false) {
     pending.delete(id);
-    say(id, refusal(t));
+    say(id, resuming ? resumeRefusal(t) : refusal(t));
     drop(id);
   }
   return {
@@ -130,7 +148,7 @@ export function createLobbyHost({ code, snapshot, canJoin, starting = () => fals
         if (m.t === 'bye') { disconnected(id); drop(id); }
       } else if (pendingPeer && m.t === 'hello') {
         if (m.v !== PROTOCOL || m.lobby !== true || m.big !== true) return refuse(id, 'version');
-        if (m.resume) return refuse(id, 'differentGame');
+        if (m.resume) return refuse(id, 'differentGame', m.resumeProof === true);
         const expected = code();
         if (expected && m.code !== expected) return refuse(id, 'badCode');
         if (starting()) return refuse(id, 'started');
@@ -188,16 +206,22 @@ export function seatOrder(players, random, rng = Math.random) {
 export function createHost({ players, me = 0, known = [], active = [], local = [], locked = false, game, restore, take, send, drop, onChange = () => {}, onAsk = () => {}, onConflict = () => {}, usable = () => true, extra = () => ({}), onApp = () => {}, onDraft = () => {}, reactionsOpen = () => true, onReaction = () => {} }) {
   const seats = Array.from({ length: players }, (_, i) => ({
     conn: null, heard: 0, address: known[i]?.address ?? null, device: known[i]?.device ?? '',
-    key: known[i]?.key ?? (restore && active[i]?.conn ? seatKey() : undefined), ...active[i],
+    key: known[i]?.key ?? (restore && active[i]?.conn ? randomToken() : undefined),
+    previousKey: known[i]?.previousKey, ...active[i],
   }));
   const onHost = i => i === me || local.includes(i);
   const waiting = new Map();   // conn → { device, address, name, said } - connected, not seated yet
+  const challenges = new Map();
+  const usedNonces = new Set();   // the host nonce also changes across host restarts
   let asking = null, sent = game().log.length, paused = false;
   const say = (conn, m) => send(conn, JSON.stringify(m));
   const others = () => seats.map((s, i) => i).filter(i => !onHost(i));
   const seatOf = conn => others().find(i => seats[i].conn === conn) ?? -1;
   const here = () => seats.map((s, i) => onHost(i) || !!s.conn);
-  const everyone = (m, except = -1) => others().forEach(i => { if (i !== except && seats[i].conn) say(seats[i].conn, m); });
+  const everyone = (m, except = -1) => others().forEach(i => {
+    const { conn } = seats[i];
+    if (i !== except && conn && !challenges.has(conn)) say(conn, m);
+  });
   const allowReaction = reactionLimit();
   function reaction(p, id, icon) {
     if (!reactionsOpen() || !REACTION_ICONS.includes(icon) || (p !== me && !allowReaction(p))) return false;
@@ -208,43 +232,111 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
   }
   const empty = () => others().filter(i => !seats[i].conn && usable(i));
   const free = () => empty()[0] ?? -1;
-  const welcome = (conn, seat) => say(conn, { t: 'welcome', v: PROTOCOL, seat, ...game(), here: here(), paused, ...extra(), seatKey: seats[seat].key });
+  const welcome = (conn, seat, resumeNonce) => say(conn, { t: 'welcome', v: PROTOCOL, seat, ...game(), here: here(), paused, ...extra(),
+    seatKey: seats[seat].key, resumeProof: true, resumeNonce });
   const announce = () => everyone({ t: 'here', here: here(), paused, ...extra() });
   const heartbeat = t => ({ t, id: game().id, n: sent, paused });
-  function restart() {
+  function restart(except = -1) {
     sent = game().log.length;
-    others().forEach(i => { if (seats[i].conn) welcome(seats[i].conn, i); });
+    others().forEach(i => {
+      const { conn } = seats[i];
+      if (i !== except && conn && !challenges.has(conn)) welcome(conn, i);
+    });
   }
-  function sit(conn, seat) {
+  function sit(conn, seat, keys, nonce) {
     const w = waiting.get(conn);
     waiting.delete(conn);
     if (asking === conn) asking = null;
-    const key = seats[seat].address === w.address || seats[seat].key === w.resume?.key ? seats[seat].key : null;
-    const appearance = seats[seat].address ? {} : playerAppearance(w);
-    seats[seat] = { conn, heard: Date.now(), address: w.address, device: w.device, bg: false,
-      key: key ?? (restore ? seatKey() : undefined) };
+    const { address, key, previousKey } = seats[seat];
+    const appearance = address ? {} : playerAppearance(w);
+    keys ??= address === w.address && key ? { key, previousKey } : { key: restore ? randomToken() : undefined };
+    seats[seat] = { conn, heard: Date.now(), address: w.address, device: w.device, bg: false, ...keys };
     onChange({ seat, name: w.name, ...appearance });   // the welcome carries the player's details
-    welcome(conn, seat);
+    welcome(conn, seat, nonce);
     announce();
   }
-  function turnAway(conn, t) {
+  function turnAway(conn, t, secure = false) {
+    challenges.delete(conn);
     waiting.delete(conn);
     if (asking === conn) asking = null;
-    say(conn, refusal(t));
+    say(conn, secure ? resumeRefusal(t) : refusal(t));
     drop(conn);
   }
-  function resume(conn, saved, seat, seated = false) {
+  function refuseResume(conn, t, secure) {
+    if (seatOf(conn) >= 0) gone(conn);
+    turnAway(conn, t, secure);
+  }
+  function resume(conn, saved, seat, { nonce, provedKey } = {}) {
     const current = game();
-    const refuse = t => { if (seated) gone(conn); turnAway(conn, t); };
+    const refuse = t => refuseResume(conn, t, nonce !== undefined);
     if (saved.id !== current.id) return refuse('differentGame');
     const order = compareSaves(saved, current);
     if (order === null || (order > 0 && !restore(saved.log, seat))) {
       onConflict(seat);
       return refuse('saveConflict');
     }
-    if (order > 0) restart();
-    if (!seated) sit(conn, seat);
-    else if (order <= 0) welcome(conn, seat);
+    const s = seats[seat];
+    // Keep the key this guest proved it has in case it misses the next welcome too.
+    const keys = { key: randomToken(), previousKey: provedKey ?? s.previousKey };
+    const seated = seatOf(conn) === seat;
+    if (seated) {
+      Object.assign(s, keys);
+      onChange({ seat });
+    }
+    if (order > 0) restart(seat);
+    if (seated) welcome(conn, seat, nonce);
+    else sit(conn, seat, keys, nonce);
+  }
+  function challengeCurrent(conn, challenge) {
+    if (challenges.get(conn) !== challenge) return false;
+    const { expiry, id, seat, key, previousKey } = challenge;
+    if (Date.now() >= expiry || id !== game().id || seats[seat].key !== key || seats[seat].previousKey !== previousKey ||
+      (seats[seat].conn && seats[seat].conn !== conn)) {
+      refuseResume(conn, 'refused', true);
+      return false;
+    }
+    return true;
+  }
+  async function beginResume(conn, { id, seat, n }) {
+    if (id !== game().id) return refuseResume(conn, 'differentGame', true);
+    const s = Number.isInteger(seat) && !onHost(seat) ? seats[seat] : null;
+    const currentSeat = seatOf(conn);
+    if (!restore || !s?.key || (s.conn && s.conn !== conn) || (currentSeat >= 0 && currentSeat !== seat) ||
+      !isToken(n) || usedNonces.has(n)) return refuseResume(conn, 'refused', true);
+    usedNonces.add(n);
+    const hNonce = randomToken();
+    const challenge = { id, seat, n, hNonce, key: s.key, previousKey: s.previousKey, expiry: Date.now() + RESUME_WAIT };
+    challenges.set(conn, challenge);
+    let proof, previousProof;
+    try {
+      const fields = ['host', id, seat, n, hNonce];
+      challenge.hmac = await importSeatKey(challenge.key);
+      proof = await signResume(challenge.hmac, ...fields);
+      if (challenge.previousKey) {
+        challenge.previousHmac = await importSeatKey(challenge.previousKey);
+        previousProof = await signResume(challenge.previousHmac, ...fields);
+      }
+    } catch {
+      if (challenges.get(conn) === challenge) refuseResume(conn, 'refused', true);
+      return;
+    }
+    if (challengeCurrent(conn, challenge)) say(conn, { t: 'resumeChallenge', hNonce, proof, previousProof });
+  }
+  async function finishResume(conn, challenge, { proof, setup, log }) {
+    if (!challenge.hmac || challenge.used || !challengeCurrent(conn, challenge)) return;
+    challenge.used = true;
+    const { id, seat, n, hNonce } = challenge;
+    let provedKey;
+    try {
+      const fields = ['guest', id, seat, hNonce, n];
+      if (await verifyResume(challenge.hmac, proof, ...fields)) provedKey = challenge.key;
+      else if (challenge.previousHmac && await verifyResume(challenge.previousHmac, proof, ...fields)) provedKey = challenge.previousKey;
+    } catch { /* fail closed */ }
+    if (!challengeCurrent(conn, challenge)) return;
+    if (!provedKey) return refuseResume(conn, 'refused', true);
+    challenges.delete(conn);
+    resume(conn, { id, setup, log }, seat, { nonce: n, provedKey });
+    review();
   }
   // the phones that said hello: back to their own seat, turned away when every seat is taken, else asked about -
   // one at a time
@@ -253,7 +345,7 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
       if (!w.said || conn === asking) continue;
       // (a player out of the game too: their phone may come back to watch)
       const own = others().find(i => !seats[i].conn && (!w.resume || w.resume.seat === i) &&
-        (w.resume?.key && seats[i].key ? w.resume.key === seats[i].key : seats[i].address === w.address)) ?? -1;
+        (w.resume && seats[i].key ? w.resume.key === seats[i].key : seats[i].address === w.address)) ?? -1;
       if (own >= 0 && w.resume && restore) resume(conn, w.resume, own);
       else if (own >= 0) sit(conn, own);
       else if (w.resume) turnAway(conn, w.resume.id === game().id ? 'refused' : 'differentGame');
@@ -266,6 +358,7 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
     onAsk(asking === null ? null : { conn: asking, ...waiting.get(asking), seat: free(), seats: empty() });
   }
   function gone(conn) {
+    challenges.delete(conn);
     const i = seatOf(conn), was = waiting.delete(conn);
     if (asking === conn) asking = null;
     if (i >= 0) {
@@ -280,23 +373,39 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
     announce,
     missing: empty,
     // who sat where last - saved with the game, so they go straight back to their seats next time
-    known: () => seats.map((s, i) => onHost(i) ? null : { address: s.address, device: s.device, ...(s.key ? { key: s.key } : {}) }),
+    known: () => seats.map((s, i) => onHost(i) ? null : { address: s.address, device: s.device,
+      ...(s.key ? { key: s.key } : {}), ...(s.previousKey ? { previousKey: s.previousKey } : {}) }),
     connected(conn, { name = '', address = '' } = {}) { waiting.set(conn, { device: name, address: address || conn, name: '', said: false }); },
     message(conn, text) {
       const m = parse(text);
       if (!m) return;
       const i = seatOf(conn);
       if (i >= 0) seats[i].heard = Date.now();
+      const challenge = challenges.get(conn);
+      if (challenge) {
+        if (m.t === 'resumeProof') return finishResume(conn, challenge, m);
+        if (m.t === 'bye') { gone(conn); drop(conn); }
+        return;
+      }
       if (m.t === 'hello') {
+        const secure = m.resumeProof === true && !!m.resume;
         // Keep protocol 2 compatible for the smaller boards. Older guests have no Big capability.
         if (m.v !== PROTOCOL || (locked && m.lobby !== true) || (m.big !== true && (game().setup?.board === 'big' || players > boardPlayerLimit('classic'))))
-          return turnAway(conn, 'version');
-        if (i >= 0) return m.resume && restore ? resume(conn, m.resume, i, true) : welcome(conn, i);
+          return turnAway(conn, 'version', secure);
+        if (i >= 0) {
+          if (secure) return beginResume(conn, m.resume);
+          return m.resume && restore ? resume(conn, m.resume, i) : welcome(conn, i);
+        }
         const w = waiting.get(conn);
         if (!w) return;
         w.name = String(m.name ?? '').trim().slice(0, 16);
         w.iconShape = m.iconShape;
         w.iconColor = m.iconColor;
+        if (secure) {
+          w.said = false;
+          if (asking === conn) { asking = null; review(); }
+          return beginResume(conn, m.resume);
+        }
         w.resume = m.resume;
         w.said = true;
         review();
@@ -345,14 +454,20 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
     names: (names, appearances) => everyone({ t: 'names', names, appearances }),
     draft: ({ id, n, placing }) => everyone({ t: 'draft', id, n, placing }),
     react: icon => seats.some(s => s.conn) && reaction(me, game().id, icon),
-    end: why => everyone({ t: 'end', why }),
+    end(why) {
+      everyone({ t: 'end', why });
+      challenges.clear();
+    },
     // every few seconds: a ping keeps the line alive; a phone quiet for too long is let go
     tick() {
-      if (paused) return;
       const now = Date.now();
+      for (const [conn, challenge] of challenges) {
+        if (now >= challenge.expiry) refuseResume(conn, 'refused', true);
+      }
+      if (paused) return;
       for (const i of others()) {
         const s = seats[i];
-        if (!s.conn) continue;
+        if (!s.conn || challenges.has(s.conn)) continue;
         if (now - s.heard > (s.bg ? QUIET_AWAY : QUIET)) { const conn = s.conn; gone(conn); drop(conn); } else say(s.conn, heartbeat('ping'));
       }
     },
@@ -369,10 +484,36 @@ export function createGuest({ name, iconShape, iconColor, code, saved = () => nu
   const sync = () => {
     if (!up || syncAt !== null) return;
     syncAt = Date.now();
+    const resume = resuming && { id: resuming.copy.id, seat: resuming.copy.seat, n: resuming.n };
     say({ t: 'hello', v: PROTOCOL, app: VERSION, name, ...playerAppearance({ iconShape, iconColor }), big: true, lobby: true,
-      code, ...(resuming ? { resume: resuming } : {}) });
+      code, resumeProof: true, ...(resume ? { resume } : {}) });
     if (on.sync) on.sync();
   };
+  function resumeFailed(problem, message) {
+    up = false;
+    syncAt = null;
+    resuming = null;
+    on[problem]?.(message);
+  }
+  async function answerChallenge(attempt, { hNonce, proof, previousProof }) {
+    if (attempt.challenged) return;
+    attempt.challenged = true;
+    const { copy: { id, seat, key, setup, log }, n } = attempt;
+    if (!isToken(hNonce) || !key) return resumeFailed('wrongHost');
+    const current = () => up && resuming === attempt && Date.now() - syncAt < RESUME_WAIT;
+    let response;
+    try {
+      const hmac = await importSeatKey(key);
+      const fields = ['host', id, seat, n, hNonce];
+      const valid = await verifyResume(hmac, proof, ...fields) || await verifyResume(hmac, previousProof, ...fields);
+      if (!current()) return;
+      if (valid) response = await signResume(hmac, 'guest', id, seat, hNonce, n);
+    } catch { /* fail closed */ }
+    if (!current()) return;
+    if (!response) return resumeFailed('wrongHost');
+    attempt.sent = true;
+    say({ t: 'resumeProof', proof: response, setup, log });
+  }
   function sendMove() {
     if (!ready() || !pending) return;
     pending.sentAt = Date.now();
@@ -389,14 +530,36 @@ export function createGuest({ name, iconShape, iconColor, code, saved = () => nu
     get seated() { return round !== null; },
     get paused() { return paused; },
     get pending() { return !!pending; },
-    connected() { up = true; heard = Date.now(); syncAt = null; resuming = saved(); sync(); },
-    disconnected() { up = false; syncAt = null; },
+    connected({ resume = true } = {}) {
+      up = true;
+      heard = Date.now();
+      syncAt = null;
+      const copy = resume ? saved() : null;
+      resuming = copy ? { copy, n: randomToken() } : null;
+      sync();
+    },
+    disconnected() { up = false; syncAt = null; resuming = null; },
     message(text) {
       const m = parse(text);
       if (!m || !up) return;
       heard = Date.now();
+      if (resuming) {
+        if (heard - syncAt >= RESUME_WAIT) return;
+        if (m.t === 'resumeChallenge') return answerChallenge(resuming, m);
+        if (m.t === 'welcome' && resuming.sent && m.resumeNonce === resuming.n) {
+          if (!isToken(m.seatKey) || m.seatKey === resuming.copy.key) return resumeFailed('wrongHost');
+        } else {
+          if (m.resumeProof === true) {
+            if (m.t === 'refused') return resumeFailed(resuming.sent ? 'refused' : 'wrongHost', m);
+            if (m.t === 'differentGame' || m.t === 'version' || (m.t === 'saveConflict' && resuming.sent))
+              return resumeFailed(m.t, m);
+          } else if (['welcome', 'lobby', 'refused', 'full', 'started', 'differentGame', 'saveConflict', 'version'].includes(m.t)) {
+            return resumeFailed(m.t === 'version' && versionUpdate(m)?.key === 'net.updateThisPhone' ? 'version' : 'updateHost', m);
+          }
+          return;
+        }
+      }
       if (m.t === 'lobby') {
-        if (resuming) { up = false; on.differentGame?.(); return; }
         if (round !== null) return;
         syncAt = null;
         if (on.lobby) on.lobby(m);
@@ -404,13 +567,13 @@ export function createGuest({ name, iconShape, iconColor, code, saved = () => nu
       }
       if (m.t === 'welcome') {
         // A game id ends up in saves, routes and markup: accept only plain ids from a host.
-        if (typeof m.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(m.id)) { up = false; on.differentGame?.(); return; }
-        const copy = resuming ?? saved();
+        if (typeof m.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(m.id)) return resumeFailed('differentGame');
+        const copy = resuming?.copy ?? saved();
         if (copy && (resuming || copy.id === m.id)) {
           const order = compareSaves(copy, m);
           const problem = copy.id !== m.id ? 'differentGame'
             : order === null || order > 0 || copy.seat !== m.seat ? 'saveConflict' : '';
-          if (problem) { up = false; on[problem]?.(); return; }
+          if (problem) return resumeFailed(problem);
         }
         resuming = null;
         if (pending) {
@@ -478,7 +641,7 @@ export function createGuest({ name, iconShape, iconColor, code, saved = () => nu
     propose: (n, a) => { if (ready()) say({ t: 'move', id: round, n, a }); },
     resync: sync,
     // this phone shows Lexling again, or another app
-    app: open => say({ t: 'app', open }),
+    app: open => { if (!resuming) say({ t: 'app', open }); },
     draft: ({ id, n, placing }) => { if (ready()) say({ t: 'draft', id, n, placing }); },
     react(icon) {
       if (!ready() || !Number.isInteger(seat) || seat < 0 || seat >= players || !REACTION_ICONS.includes(icon)) return false;
@@ -489,11 +652,12 @@ export function createGuest({ name, iconShape, iconColor, code, saved = () => nu
     tick() {
       if (!up) return false;
       const now = Date.now();
+      if (resuming) return now - syncAt >= RESUME_WAIT;
       if (now - heard > (paused ? QUIET_AWAY : QUIET) || (syncAt !== null && now - syncAt > QUIET)) return true;
       if (ready() && pending && now - pending.sentAt >= MOVE_WAIT) sync();
       say({ t: 'ping' });
       return false;
     },
-    leave() { say({ t: 'bye' }); up = false; },
+    leave() { if (!resuming) say({ t: 'bye' }); up = false; resuming = null; },
   };
 }

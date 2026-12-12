@@ -1546,6 +1546,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     $('[data-add]').click();
     document.querySelector(`[data-player-type="${type}"]`).click();
     if (type === 'computer') document.querySelector('.tl-level-option[data-level-colour=medium]').click();
+    else document.querySelector('.tl-person-form [type=submit]').click();
     const suggestion = document.querySelector('.tl-big-dialog .gs-close');
     if (suggestion) suggestion.click();
   };

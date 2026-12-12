@@ -4,6 +4,7 @@
 // Run: node tools/test-session.mjs
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { createHmac } from 'node:crypto';
 import { newGame, apply, voteFits } from '../app/js/tiles.js';
 import { createHost, createGuest, seatName, distinctSeatNames, nameJoinedSeat, versionUpdate, PROTOCOL, MIN_VERSION, QUIET, QUIET_AWAY, REACTION_WINDOW } from '../app/js/session.js';
 
@@ -71,19 +72,22 @@ function table(players = 3, rules = {}, board = 'classic', saved) {
       moveRejected: reason => p.events.push(reason),
       refused: () => p.events.push('refused'), full: () => p.events.push('full'), version: m => { p.versionRefusal = m; p.events.push('version'); }, end: m => p.events.push('end:' + m.why),
       saveConflict: () => p.events.push('saveConflict'), differentGame: () => p.events.push('differentGame'),
+      wrongHost: () => p.events.push('wrongHost'), updateHost: () => p.events.push('updateHost'),
     } });
     p.move = a => p.guest.move(p.S.log.length, a);
     p.connect = () => { phones.set(conn, p); p.up = true; h.session.connected(conn, { name: 'Phone ' + conn, address }); p.guest.connected(); };
     p.cut = () => { p.up = false; p.guest.disconnected(); h.session.disconnected(conn); };
     return p;
   };
-  h.run = () => {
+  h.run = async () => {
     for (let k = 0; q.length && k < 5000; k++) {
       const [to, text, from] = q.shift();
       if (to !== 'drop' && !h.filter(to === 'host' ? to : to.conn, JSON.parse(text))) continue;
       if (to === 'drop') { const p = phones.get(text); if (p?.up) { p.up = false; p.guest.disconnected(); p.events.push('dropped'); h.session.disconnected(text); } }
-      else if (to === 'host') { if (phones.get(from)?.up) h.session.message(from, text); }
-      else if (to?.up) to.guest.message(text);
+      else {
+        const result = to === 'host' ? phones.get(from)?.up && h.session.message(from, text) : to?.up && to.guest.message(text);
+        if (result instanceof Promise) await result;
+      }
     }
   };
   return h;
@@ -390,14 +394,21 @@ for (const outcome of ['veto', 'accept', 'silence', 'timeout']) {
   for (const [label, host, savedGuest] of [['host ahead', late.host, early.guest], ['guest ahead', early.host, late.guest]]) {
     const h = table(2, {}, 'classic', copy(host));
     const returning = h.phone('returning', 'changed-address', 'Renamed phone', copy(savedGuest));
-    returning.connect(); h.run();
+    returning.connect(); await h.run();
     check(label + ' resumes the same round and seat after the address changes',
       [returning.id, returning.seat, returning.S?.players[1].name, h.session.here(), returning.guest.ready],
       ['g1', 1, 'Ola', [true, true], true]);
     check(label + ' preserves every move from the longer copy', [same(h.S, late.host.state), same(h.S, returning.S)], [true, true]);
+    check(label + ' replaces the seat key in both saved copies',
+      [returning.key !== savedGuest.key, returning.snapshot().key === h.session.known()[1].key], [true, true]);
     h.play({ type: 'pass', ms: 9 }); h.run();
     returning.move({ type: 'pass', ms: 3 }); h.run();
     check(label + ' can keep playing after reconciliation', [h.S.log.length, same(h.S, returning.S)], [4, true]);
+    const previousKey = returning.key;
+    returning.cut(); await h.run();
+    returning.connect(); await h.run();
+    check(label + ' resumes again with the rotated key and replaces it again',
+      [returning.guest.ready, returning.key !== previousKey, h.session.known()[1].key === returning.key], [true, true, true]);
   }
 
   for (const [label, savedGuest, outcome] of [
@@ -405,15 +416,127 @@ for (const outcome of ['veto', 'accept', 'silence', 'timeout']) {
     ['different initial setup', { ...late.guest, setup: { ...late.guest.setup, seed: 42 } }, 'saveConflict'],
     ['invalid suffix', { ...late.guest, log: [...late.guest.log, { type: 'timeout' }, { type: 'invalid' }] }, 'saveConflict'],
     ['another round', { ...late.guest, id: 'g2' }, 'differentGame'],
-    ['wrong seat credential', { ...late.guest, key: 'wrong' }, 'refused'],
+    ['wrong seat credential', { ...late.guest, key: '0'.repeat(32) }, 'wrongHost'],
   ]) {
     const h = table(2, {}, 'classic', copy(early.host));
     const returning = h.phone('returning', 'changed-address', '', copy(savedGuest));
-    returning.connect(); h.run();
+    returning.connect(); await h.run();
     check(label + ' refuses without changing either save', [returning.events[0], same(h.S, early.host.state),
       same(returning.snapshot(), savedGuest), h.session.here(), h.conflicts], [outcome, true, true, [true, false],
         outcome === 'saveConflict' ? [1] : []]);
   }
+}
+
+// Lose the rotated welcome, then reopen the host save before the guest retries.
+{
+  const original = table(2, {}, 'classic', {}), phone = original.phone('first', 'old-address');
+  phone.connect(); await original.run(); original.session.letIn(phone.conn); await original.run();
+  const saved = phone.snapshot();
+  phone.cut(); await original.run();
+  original.filter = (to, m) => to === 'host' || m.t !== 'welcome';
+  phone.connect(); await original.run();
+  const missedKey = original.session.known()[1].key;
+  check('losing a rotated welcome leaves the host with a new key and the guest with its old one',
+    [missedKey !== saved.key, phone.key, original.session.known()[1].previousKey], [true, saved.key, saved.key]);
+  phone.cut(); await original.run();
+
+  const hostSave = JSON.parse(JSON.stringify({ state: original.S, known: original.session.known() }));
+  const h = table(2, {}, 'classic', hostSave), returning = h.phone('returning', 'new-address', '', phone.snapshot());
+  returning.connect(); await h.run();
+  const retryKey = returning.key;
+  check('after the host reopens, the old key can resume and receive another rotated key',
+    [returning.guest.ready, ![saved.key, missedKey].includes(retryKey), h.session.known()[1].key, h.session.known()[1].previousKey],
+    [true, true, retryKey, saved.key]);
+
+  returning.cut(); await h.run();
+  returning.connect(); await h.run();
+  check('a resume proving the current key retires the older key and keeps the key just proved',
+    [returning.guest.ready, returning.key !== retryKey, h.session.known()[1].key, h.session.known()[1].previousKey],
+    [true, true, returning.key, retryKey]);
+
+  returning.cut(); await h.run();
+  const stale = h.phone('stale', 'new-address', '', saved);
+  stale.connect(); await h.run();
+  check('the retired key can no longer resume', [stale.events, h.session.here()], [['wrongHost'], [true, false]]);
+}
+
+// Wire-level resume checks, using a distinct host and guest for each attempted connection.
+{
+  const original = table(2, {}, 'classic', {}), phone = original.phone('original', 'old-address');
+  phone.connect(); await original.run(); original.session.letIn(phone.conn); await original.run();
+  const saved = phone.snapshot(), hostSave = { state: original.S, known: original.session.known() };
+
+  for (const reply of ['wrongProof', 'refused', 'welcome']) {
+    const sent = [], events = [];
+    const guest = createGuest({ code: 'ABCDEF', saved: () => saved, send: text => sent.push(JSON.parse(text)), on: {
+      wrongHost: () => events.push('wrongHost'), updateHost: () => events.push('updateHost'), welcome: () => events.push('welcome'),
+    } });
+    guest.connected();
+    guest.tick();
+    const { code, resumeProof, resume } = sent[0];
+    check(reply + ': the hello for the advertised code reveals only the game, seat and fresh nonce',
+      [code, resumeProof, Object.keys(resume), resume.id, resume.seat, /^[a-f0-9]{32}$/.test(resume.n)],
+      ['ABCDEF', true, ['id', 'seat', 'n'], saved.id, saved.seat, true]);
+    const hNonce = 'ab'.repeat(16);
+    // Even a genuine host proof for a different nonce is useless for this connection.
+    const proof = createHmac('sha256', saved.key).update(`host|${saved.id}|${saved.seat}|${'cd'.repeat(16)}|${hNonce}`).digest('hex');
+    await guest.message(JSON.stringify(reply === 'wrongProof' ? { t: 'resumeChallenge', hNonce, proof }
+      : { t: reply, id: saved.id, seat: saved.seat, setup: saved.setup, log: saved.log }));
+    check(reply + ': a fake or legacy host receives no guest proof, key or saved history',
+      [sent.map(m => m.t), events, guest.ready, guest.up], [['hello'], [reply === 'wrongProof' ? 'wrongHost' : 'updateHost'], false, false]);
+  }
+
+  const h = table(2, {}, 'classic', hostSave), wire = [];
+  h.filter = (to, m) => { wire.push([to, m]); return to !== 'host' || m.t !== 'resumeProof'; };
+  const waiting = h.phone('waiting', 'different-address', '', saved);
+  waiting.connect(); await h.run();
+  const hello = wire.find(([to, m]) => to === 'host' && m.t === 'hello')[1];
+  const challenge = wire.find(([, m]) => m.t === 'resumeChallenge')[1];
+  const response = wire.find(([to, m]) => to === 'host' && m.t === 'resumeProof')[1];
+  const { id, seat, n } = hello.resume;
+  const { hNonce } = challenge;
+  const mac = (...fields) => createHmac('sha256', saved.key).update(fields.join('|')).digest('hex');
+  check('each proof binds both nonces, the role, game and seat',
+    [/^[a-f0-9]{32}$/.test(hNonce), challenge.proof, response.proof],
+    [true, mac('host', id, seat, n, hNonce), mac('guest', id, seat, hNonce, n)]);
+  check('a challenge alone cannot claim the seat or rotate its key', [h.session.here(), h.session.known()[1].key], [[true, false], saved.key]);
+  const realNow = Date.now;
+  Date.now = () => realNow() + QUIET + 1;
+  try {
+    check('a guest awaiting a resume welcome times out', waiting.guest.tick(), true);
+    h.session.app(false);
+    h.session.tick(); await h.run();
+    check('a half-finished host handshake expires even while paused',
+      [wire.some(([to, m]) => to === waiting.conn && m.t === 'refused'), waiting.events], [true, ['dropped']]);
+  } finally { Date.now = realNow; h.session.app(true); }
+
+  const replay = h.phone('replay', 'other-address');
+  h.filter = (to, m) => to !== 'host' || m.t !== 'hello';
+  replay.connect(); await h.run();
+  await h.session.message(replay.conn, JSON.stringify(hello)); await h.run();
+  check('a timed-out guest nonce cannot start another handshake', [replay.events, h.session.here()], [['refused', 'dropped'], [true, false]]);
+
+  h.filter = (to, m) => to !== 'host' || m.t !== 'resumeProof';
+  const retry = h.phone('retry', 'other-address', '', saved);
+  retry.connect(); await h.run();
+  await h.session.message(retry.conn, JSON.stringify(response)); await h.run();
+  check('a replayed guest proof fails on a fresh challenge even with the same seat key',
+    [retry.events, h.session.here(), h.session.known()[1].key], [['refused', 'dropped'], [true, false], saved.key]);
+
+  const legacy = h.phone('legacy', 'legacy-address');
+  h.filter = (to, m) => to !== 'host' || m.t !== 'hello';
+  legacy.connect(); await h.run();
+  h.session.message(legacy.conn, JSON.stringify({ t: 'hello', v: PROTOCOL, big: true, lobby: true, resume: saved }));
+  await h.run();
+  check('an old raw-key guest still resumes from a changed address and receives a rotated key',
+    [legacy.seat, legacy.key !== saved.key, h.session.known()[1].key === legacy.key], [1, true, true]);
+  legacy.cut(); await h.run();
+  const stale = h.phone('stale-key', 'legacy-address');
+  stale.connect(); await h.run();
+  h.session.message(stale.conn, JSON.stringify({ t: 'hello', v: PROTOCOL, big: true, lobby: true, resume: saved }));
+  await h.run();
+  check('rotation invalidates the previous key even on the legacy path', [stale.events, h.session.here()],
+    [['refused', 'dropped'], [true, false]]);
 }
 
 {
@@ -423,8 +546,8 @@ for (const outcome of ['veto', 'accept', 'silence', 'timeout']) {
   original.play(place(original.S)); original.run();
   const reopened = table(3, {}, 'classic', hostSave);
   const first = reopened.phone('a2', 'AA', '', aSave), second = reopened.phone('b2', 'BB', '', b.snapshot());
-  first.connect(); reopened.run();
-  second.connect(); reopened.run();
+  first.connect(); await reopened.run();
+  second.connect(); await reopened.run();
   check('a later guest with a longer save also updates guests already reseated',
     [same(reopened.S, original.S), same(first.S, reopened.S), same(second.S, reopened.S)], [true, true, true]);
 }
@@ -639,7 +762,7 @@ for (const lost of ['link', 'move', 'act']) {
     runInNewContext(part('  const voteMs =', '  // The move as it stands:')
       + part('  function linkNotice()', '  function paintRack()')
       + part('  function guestLinkChanged()', '  async function startLink()')
-      + part('  function up()', '  function stopLink()') + '\nthis.liveTime = runMs;', ctx);
+      + part('  function up(', '  function stopLink()') + '\nthis.liveTime = runMs;', ctx);
     ctx.down();
     await ctx.checkConnection();
     now += 90000;

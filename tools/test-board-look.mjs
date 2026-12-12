@@ -203,6 +203,7 @@ for (const lang of ['en', 'pl']) {
   }
   add.click();
   document.querySelector('[data-player-type=person]').click();
+  document.querySelector('.tl-person-form [type=submit]').click();
   check(`${lang}: adding a person shows a star in the new row`, seatIcons(), [person, computer, thirdSeat]);
   check(`${lang}: New game offers translated board and shapes controls`, ['tiles.boardStyle', 'tiles.boardStyleHelp', 'tiles.cb', 'tiles.cbHelp'].every(k => rootSetup.innerHTML.includes(t(k))), true);
   check(`${lang}: New game offers translated bonus marks`, ['tiles.bonusMarks', 'tiles.bonusMarks.letters', 'tiles.bonusMarks.symbols'].every(k => rootSetup.innerHTML.includes(t(k))), true);

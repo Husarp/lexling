@@ -220,6 +220,17 @@ test('the update delay uses publication or first sight and handles a future publ
   }
 });
 
+test('only web fixes for the installed X.Y bypass the automatic update delay', () => {
+  const seen = 10_000_000, twoHours = 7_200_000;
+  assert.equal(updateAgeAllows(true, null, null, seen, false, false, '1.2.0', '1.2.1'), true);
+  for (const candidate of ['1.3.0', '1.3.1', '2.2.1']) {
+    assert.equal(updateAgeAllows(true, seen, seen, seen + twoHours - 1, false, false, '1.2.0', candidate), false);
+    assert.equal(updateAgeAllows(true, seen, seen, seen + twoHours, false, false, '1.2.0', candidate), true);
+    assert.equal(updateAgeAllows(true, seen, seen, seen, true, false, '1.2.0', candidate), true);
+  }
+  assert.equal(updateAgeAllows(true, seen, seen, seen), false, 'installers still wait');
+});
+
 test('installer updates stay hidden until eligible, manually checked, or delay is off', async () => {
   const game = await boot({ platform: 'windows' });
   await game.ready();
@@ -802,7 +813,7 @@ test('Settings adds When Lexling opens after the shell advertises it', async () 
   assert.equal(pl.querySelector('[aria-selected=true]').dataset.value, 'open');
   assert.deepEqual([...pl.children].map(option => option.querySelector('span').textContent),
     ['Przy otwarciu Lexlinga', 'Także co 1 h', 'Także co 6 h', 'Także co 24 h']);
-  assert.equal(game.get('[data-ota-field=waitForUpdates] strong').textContent, 'Czekaj na sprawdzone wersje (2 h)');
+  assert.equal(game.get('[data-ota-field=waitForUpdates] strong').textContent, 'Czekaj 2 h na nowe wersje X.Y Lexlinga i aktualizacje aplikacji Android');
   assert.equal(game.get('.ota-check-state [data-ota-action=check]').textContent, 'Sprawdź teraz');
 });
 

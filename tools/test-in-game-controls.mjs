@@ -1,6 +1,7 @@
 // Exercise the real game screens with their word data (owner, 2026-11-26).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
 import { JSDOM } from 'jsdom';
 
 const { window } = new JSDOM('<meta name="theme-color"><div id="root"></div>', { url: 'https://localhost/', pretendToBeVisual: true });
@@ -22,7 +23,7 @@ window.HTMLDialogElement.prototype.close = function () { this.open = false; this
 
 const { newGame, putSave, getSave, recordConnectEnd, settings } = await import('../app/js/store.js');
 const { load, rankAll, pct } = await import('../app/js/engine.js');
-const { plural, setLang, t } = await import('../app/js/i18n.js');
+const { duration, plural, setLang, t } = await import('../app/js/i18n.js');
 const { gameScreen } = await import('../app/js/game.js');
 const { lettersGameScreen } = await import('../app/js/letters-game.js');
 const { connectGameScreen } = await import('../app/js/connect-game.js');
@@ -145,6 +146,7 @@ function sharedOptions(mode) {
   assert.equal(reopened.querySelector('[aria-selected=true]').dataset.tab, 'sound');
   reopened.querySelector('[data-tab=look]').click();
   reopened.querySelector('.gs-close').click();
+  assert.equal(document.activeElement, $({ guess: '#entry input', letters: '.lt-board', connect: '.cw' }[mode]));
 }
 
 function guide(mode, board) {
@@ -297,6 +299,7 @@ assert.equal(reopenedPhoneKb.getAttribute('aria-label'), 'Klawiatura telefonu');
 assert.equal(reopenedPhoneKb.getAttribute('aria-checked'), 'false');
 assert.equal(reopenedPhoneKb.classList.contains('on'), false);
 await settingsScreen(root, null, () => {});
+assert.match($('.about p').textContent, /Znaczenie, Litery, Połącz i Kafelki/);
 const appearanceSection = () => $('[data-section="display"]');
 const soundSection = () => $('[data-section="sound"]');
 assert.equal(appearanceSection().nextElementSibling, soundSection());
@@ -786,7 +789,9 @@ for (const game of [
 {
   let state = newTiles({ lang: 'en', players: [{ name: 'Player' }, { name: 'Opponent' }],
     first: 0, seed: 3, rules: { rating: false } });
-  while (!state.over) state = tilesApply(state, { type: 'pass' });
+  state.racks[0].splice(0, 3, ...'cat');
+  state = tilesApply(state, { type: 'place', ms: 1100, placed: [...'cat'].map((ch, i) => ({ r: 7, c: 7 + i, ch })) }, () => true);
+  while (!state.over) state = tilesApply(state, { type: 'pass', ms: 1200 });
   const game = { ...base('tiles'), id: 'tiles-continue', state };
   putSave(game);
   location.hash = '#/game/' + game.id;
@@ -797,6 +802,9 @@ for (const game of [
   assert.equal($('.tl-endstep, .tl-end-summary'), null);
   await waitFor(() => $('.tl-end-summary'), 'result details are added after the score');
   assert.equal($('.tl-summary-moves').children.length, state.moves.length);
+  assert.deepEqual([...document.querySelectorAll('.tl-highlight-words [role=img]')].map(word => word.getAttribute('aria-label')), ['CAT', 'CAT']);
+  assert.equal($('.tl-round-time b').textContent, duration(state.log.reduce((ms, action) => ms + action.ms, 0)));
+  assert.deepEqual([...document.querySelectorAll('.tl-time-rows b')].map(row => row.textContent), state.clock.map(duration));
   $('[data-replay]').click();
   assert.equal($('.tl-replay-controls').hidden, false);
   $('.result-actions a[href="#/"]').click();
@@ -899,11 +907,14 @@ for (const [game, language] of [
 // Open a guest card through the real router. A restarted LAN host has a new port.
 {
   const initial = newTiles({ lang: 'en', players: [{ name: 'Adam' }, { name: 'Tymon' }], first: 0, seed: 3, rules: { rating: false } });
-  const id = 'tiles-guest-resume', room = 'ABCDEF', key = 'saved-seat-key';
+  const id = 'tiles-guest-resume', room = 'ABCDEF', key = '12'.repeat(16), rotatedKey = '34'.repeat(16);
   const guest = { ...base('tiles'), id, state: initial, link: { kind: 'lan', role: 'guest', id, me: 1, started: true, room, key,
     hostAddress: '192.168.4.17:47123' } };
   const address = '192.168.4.17:57192', sockets = new Map(), joins = [];
-  let welcomeLog = [{ type: 'pass', ms: 14 }];
+  const hNonce = '56'.repeat(16);
+  let welcomeLog = [{ type: 'pass', ms: 14 }], hostKey = key, guestNonce, hostMode = 'valid';
+  const incoming = m => sockets.get('message')({ id: 'guest', text: JSON.stringify(m) });
+  const proof = (...fields) => createHmac('sha256', hostKey).update(fields.join('|')).digest('hex');
   window.__netMock.lan = {
     state: async () => ({ on: true }),
     search: async () => { sockets.get('found')({ name: 'Lexling ' + room, address }); },
@@ -912,11 +923,19 @@ for (const [game, language] of [
     join: async ({ address }) => { joins.push(address); sockets.get('connected')({ id: 'guest', role: 'guest' }); },
     send: async ({ text }) => {
       const m = JSON.parse(text);
-      if (m.t !== 'hello') return;
-      assert.deepEqual([m.resume.id, m.resume.seat, m.resume.key], [id, 1, key]);
+      if (m.t === 'hello') {
+        assert.deepEqual([m.resumeProof, m.resume.id, m.resume.seat, m.resume.key], [true, id, 1, undefined]);
+        guestNonce = m.resume.n;
+        if (hostMode === 'legacy') return incoming({ t: 'refused' });
+        return incoming({ t: 'resumeChallenge', hNonce,
+          proof: hostMode === 'wrong' ? '00'.repeat(32) : proof('host', id, 1, guestNonce, hNonce) });
+      }
+      if (m.t !== 'resumeProof') return;
+      assert.equal(m.proof, proof('guest', id, 1, hNonce, guestNonce));
       const { lang, board, players, start, words, rules } = initial;
-      sockets.get('message')({ id: 'guest', text: JSON.stringify({ t: 'welcome', id, seat: 1, host: 0, room,
-        setup: { lang, board, players, ...start, words, rules }, log: welcomeLog, here: [true, true], seatKey: key }) });
+      hostKey = hostKey === key ? rotatedKey : '78'.repeat(16);
+      incoming({ t: 'welcome', id, seat: 1, host: 0, room, setup: { lang, board, players, ...start, words, rules },
+        log: welcomeLog, here: [true, true], seatKey: hostKey, resumeProof: true, resumeNonce: guestNonce });
     },
     close: async () => {},
   };
@@ -934,7 +953,7 @@ for (const [game, language] of [
   dialog().querySelector('[data-leave]').click();
   await screen('#/games/tiles', 'games');
   const stored = JSON.parse(localStorage.getItem('wg.saves')).find(g => g.id === id);
-  assert.deepEqual([stored.state.log, stored.link.conn], [welcomeLog, undefined]);
+  assert.deepEqual([stored.state.log, stored.link.conn, stored.link.key], [welcomeLog, undefined, rotatedKey]);
   welcomeLog = [{ type: 'pass', ms: 20 }];
   resume();
   await screen('#/game/' + id, 'tiles');
@@ -943,6 +962,15 @@ for (const [game, language] of [
   $('.tl-wait [data-act="netBack"]').click();
   dialog().querySelector('[data-leave]').click();
   await screen('#/games/tiles', 'games');
+  for (const [mode, title] of [['wrong', 'wrongHost'], ['legacy', 'updateHost']]) {
+    hostMode = mode;
+    resume();
+    await screen('#/game/' + id, 'tiles');
+    await waitFor(() => $('.tl-wait strong')?.textContent === t('net.ended.' + title), 'guest sees ' + title);
+    $('.tl-wait [data-act="netBack"]').click();
+    dialog().querySelector('[data-leave]').click();
+    await screen('#/games/tiles', 'games');
+  }
 }
 
 root.replaceChildren();
