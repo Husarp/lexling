@@ -72,8 +72,8 @@ Playable in **Polish and English** (both the UI and the word libraries).
   drawn. Four boards (Classic, Bonus, Diamond; Quick - 11 × 11 with about half the tiles), the
   full 100-tile sets, sjp.pl / ENABLE word lists. **Play online** (Android, since 0.53.0): 2–5 people, a phone each,
   over **Nearby** (since 0.63.0: Google's Nearby Connections - Bluetooth and Wi-Fi together, no pairing; needs Google
-  Play services), Bluetooth or the local network (Wi-Fi) - or over the **internet** with a 6-character game code (since 0.59.0,
-  once the Firebase project below is set up; Android and Windows) - one phone hosts the game (it alone keeps it; it lets each phone in),
+  Play services), Bluetooth or the **internet** with a six-digit room code (Android and Windows). The host keeps
+  the game, shares its code or QR invite and approves each guest,
   the others join, the host naming the players and choosing which one each phone takes over; while a phone is away
   the others play on and only its own turn waits - each phone shows whether the others are in the app or without a
   connection; a phone that drops out goes back to its own seat, and a saved game can be opened again later for any
@@ -172,27 +172,20 @@ addresses and keys are set in `ota.config.json`; `npm run android:ota:bundle` / 
 update, `android:ota:publish` uploads it to the fixed `channel` / `shell-channel` pre-releases. Normal releases
 keep **Latest** for the Windows installer, fresh installs and older APKs. Windows keeps its installer updates.
 
-## Play online over the internet (Firebase)
+## Play Tiles over the internet
 
-Internet play goes through a free **Firebase Realtime Database** (Google; the free "Spark" plan has no end date and does
-not pause when unused). Lexling talks to it through its plain web interface - no library - and each player is signed in
-anonymously (no accounts). Until `app/js/online-config.js` holds the project's details, Internet is not offered.
+Choose **Tiles → Play online → Internet → Host a game**. The room has a six-digit code,
+including any leading zero. Use the copy, QR, or share button to invite players. Guests
+choose **Join a game** and enter the code or scan the QR. The host chooses **Let in** or
+**Refuse** for each request before starting. The game rules and saved seats work the same
+way as with the other multiplayer connections.
 
-Setting it up, once:
-1. [console.firebase.google.com](https://console.firebase.google.com) → **Add project** (e.g. `lexling-online`; the name
-   ends up in the app's address for the database, which is public). Google Analytics is not needed.
-2. **Build → Realtime Database → Create database**, a location near the players, **locked mode** (never test mode: its
-   rules switch everything off after 30 days).
-3. Realtime Database → **Rules**: replace everything with [`firebase/database.rules.json`](firebase/database.rules.json)
-   → **Publish**. (Each player writes only their own messages; only a room's host reads what is sent to it.)
-4. **Build → Authentication → Get started → Sign-in method → Anonymous → Enable.**
-5. **Project settings → Your apps → Web (`</>`)** → register → copy `apiKey` and `databaseURL` from the
-   `firebaseConfig` it shows into `app/js/online-config.js`. (The apiKey only names the project; the rules protect the
-   data.)
-
-What it keeps: `rooms/<code>` while a game is hosted - the host's name and the messages not read yet (each side deletes
-what it has read); the host deletes the room when it stops. The free plan's limits (100 devices connected at once, 1 GB
-stored, 10 GB a month downloaded) are far above a word game's moves.
+The Lexling Worker is deployed separately from the other AppRelay services. The public
+origin is in `app/js/online-config.js`. For local development, set
+`window.__lexlingRelay` to the loopback origin of the Worker before opening the room screen.
+The server keeps room access and delivery information for up to 24 hours. Moves and game
+history are saved on the clients. Closing the host app frees its connection; opening a recent
+save can reopen its room with the same code. A room that has expired gets a new code.
 
 ## Rebuilding the word data
 
@@ -271,10 +264,8 @@ app/                the game itself — single-page app, no build step, no depen
   js/tiles-game.js  the Tiles game screen: board, rack, zoom, placing, the computer's turns, the hand-over
                     between people, the history / letters-left / check panel, the end and the look-back
   js/session.js     Tiles online: what the host and the joining phones say (tests: tools/test-session.mjs)
-  js/net.js         Tiles online: the connections - Nearby, Bluetooth or Wi-Fi (the Android plugins NearbyLinkPlugin,
-                    BluetoothLinkPlugin, LanLinkPlugin and their shared Links), or the internet (net-web.js)
-  js/net-web.js     Tiles online over the internet: Firebase's Realtime Database - rooms under a game code, anonymous
-                    sign-in; its project in js/online-config.js, its access rules in firebase/database.rules.json
+  js/net.js         Tiles online: the Nearby and Bluetooth Android plugins, or the internet adapter
+  js/net-web.js     Internet rooms on Lexling's Cloudflare Worker using WebSockets and transport tickets
   js/dawg.js        the word graph Tiles looks words up in (build, save to bytes, load, walk)
   data/<lang>/tiles.bin  Tiles' word graphs (tools/build-tiles-words.mjs)
   js/engine.js      word data loading, rank scoring, form→lemma, autocomplete, secret picking

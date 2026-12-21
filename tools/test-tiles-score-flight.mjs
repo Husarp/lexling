@@ -156,7 +156,8 @@ for (const zoom of [1, 1.75]) {
     const [, x, y] = $$('.tl-score-branch')[i].style.transform.match(/translate3d\(([-\d.]+)px, *([-\d.]+)px/).map(Number);
     check(label.hidden, false);
     check(Math.abs(parseFloat(label.style.left) - x) <= 8, true, `label x ${label.style.left} vs ${x}`);
-    check(Math.abs(Math.abs(parseFloat(label.style.top) - y) - 24) <= .5, true);
+    const offset = parseFloat(label.style.top) - y;
+    check(offset === 24 || Math.abs(offset - (-32.24)) <= .5, true);
   });
   flight.cancel();
 }
@@ -205,6 +206,7 @@ const [mainBranch, crossBranch] = $$('.tl-score-branch');
 const mainNumber = mainBranch.querySelector('.tl-score-value');
 const point = node => node.style.transform.match(/translate3d\(([^,]+)px,([^,]+)px/).slice(1).map(Number);
 const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
 const mainRest = mainBranch.style.transform, crossRest = crossBranch.style.transform;
 const distanceBeforeFlight = gap(point(bonusText), point(mainBranch));
 check([bonusText.hidden, total.hidden, words()], [false, true, [mainScore, crossScore]]);
@@ -226,6 +228,32 @@ const tally = combined.tally();
 check(tally > 0 && tally < sevenWithCross.score, true);
 combined.end();
 check([combined.finished, frames.size, $('.tl-score-flight')], [true, 0, null]);
+
+// Zoom towards the edge so several words' preferred positions clamp to the same part of the board.
+{
+  grid.getBoundingClientRect = () => box(-305, -320, 688, 688);
+  const crowded = {
+    score: 480,
+    words: Array.from({ length: 6 }, (_, i) => ({
+      w: 'alphabetical', r: 0, c: i, across: false, multiplier: 2, score: 80,
+      letters: Array.from({ length: 12 }, () => ({ value: 3, multiplier: 1 })),
+    })),
+  };
+  const flight = run(crowded, ['main', 'left', 'left', 'right', 'right', 'right']);
+  flight.build(T.wordAppear + 1);
+  const labels = $$('.tl-score-word-name').map(node => [parseFloat(node.style.left), parseFloat(node.style.top)]);
+  const scores = $$('.tl-score-branch').map(point);
+  for (const [i, [x, y]] of scores.entries()) {
+    check(x > 15 + 43 && x < 375 - 65 && y >= 90 + 23 && y <= 450 - 20, true);
+    check(scores.slice(0, i).every(([otherX, otherY]) => Math.abs(x - otherX) >= 70 || Math.abs(y - otherY) >= 36), true);
+  }
+  for (const [i, [x, y]] of labels.entries()) {
+    check(x >= 15 + 54 && x <= 375 - 54 && y >= 90 + 9 && y <= 450 - 9, true);
+    check(labels.slice(0, i).every(([otherX, otherY]) => Math.abs(x - otherX) >= 100 || Math.abs(y - otherY) >= 18), true);
+  }
+  flight.cancel();
+  grid.getBoundingClientRect = originalGridRect;
+}
 
 const tuned = run(sevenWithCross, ['main', 'right'], { ...T, speed: 2, bingoHold: T.bingoHold + T.bingoFlight + T.bingoCount });
 tuned.finish(combined.bingoCount + T.bingoCount / 2);   // the longer hold overlaps the usual count-up

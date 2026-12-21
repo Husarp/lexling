@@ -13,7 +13,12 @@ export const SAVE_LIMIT = 20;
 const read = (key, fallback) => {
   try { return { ...fallback, ...JSON.parse(localStorage.getItem(key)) }; } catch { return { ...fallback }; }
 };
-const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage blocked: play on, unsaved */ } };
+const write = (key, value) => {
+  try { localStorage.setItem(key, JSON.stringify(value)); }
+  catch {
+    if (typeof window !== 'undefined') window.LXDiagnostics?.record('internal', 'storage_write');
+  }
+};
 
 export const deviceLanguage = () => /^pl/i.test(navigator.language) ? 'pl' : 'en';
 const { tilesFrame, tilesBonus, iconShape, iconColor, ...savedSettings } = read('wg.settings', {});

@@ -1,7 +1,7 @@
 import { replaceRoute } from './navigation.js';
 import { t } from './i18n.js';
 import { netKinds } from './net.js';
-import { cleanCode, isCode } from './net-web.js';
+import { cleanCode, isCode, isOnlineCode, isJoinCode } from './net-web.js';
 import { openDialog } from './ui.js';
 import qrcode from './vendor/qrcode-generator.js';
 
@@ -20,7 +20,7 @@ function lanAddress(address) {
 
 function invite(kind, data) {
   if (/[\x00-\x1f\x7f]/.test(data)) return null;
-  if (kind === 'web' && isCode(data) ||
+  if (kind === 'web' && isOnlineCode(data) ||
       kind === 'near' && /^[abcdefghijkmnpqrstuvwxyz23456789]{8}$/.test(data) ||
       kind === 'lan' && lanAddress(data) ||
       kind === 'bt' && MAC.test(data)) return { kind, address: data };
@@ -73,15 +73,80 @@ export function joinQrSvg(payload) {
   return qr.createSvgTag({ cellSize: 1, scalable: true }).replace('<svg ', '<svg aria-hidden="true" shape-rendering="crispEdges" ');
 }
 
-export function showQrFullscreen(payload) {
+function qrPng(payload) {
+  const qr = qrcode(0, 'M');
+  qr.addData(payload);
+  qr.make();
+  const modules = qr.getModuleCount(), size = 8;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = (modules + 8) * size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#000';
+  for (let r = 0; r < modules; r++) for (let c = 0; c < modules; c++) {
+    if (qr.isDark(r, c)) ctx.fillRect((c + 4) * size, (r + 4) * size, size, size);
+  }
+  return canvas.toDataURL('image/png').split(',')[1];
+}
+
+export async function shareJoinInvite(payload, text) {
+  const withQr = parseJoinPayload(payload)?.kind === 'web';
+  const title = t('net.share');
+  const C = window.Capacitor;
+  if (C?.getPlatform?.() === 'android') {
+    const app = C.Plugins?.AppUpdate ?? C.registerPlugin?.('AppUpdate');
+    const png = withQr && app?.shareTilesImage && qrPng(payload);
+    if (png && await app.shareTilesImage({ png, caption: text, title }).then(() => true, () => false)) return true;
+    if (app?.shareRoomInvite && await app.shareRoomInvite({ text, title }).then(() => true, () => false)) return true;
+  }
+  if (navigator.share) {
+    const png = withQr && navigator.canShare && qrPng(payload);
+    const files = png && [new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'Lexling-room.png', { type: 'image/png' })];
+    try {
+      if (files && navigator.canShare({ files })) await navigator.share({ files, text, title });
+      else await navigator.share({ text, title });
+      return true;
+    } catch (error) {
+      if (error.name === 'AbortError') throw error;
+    }
+  }
+  return false;
+}
+
+export async function copyInvite(text) {
+  if (navigator.clipboard) {
+    try { await navigator.clipboard.writeText(text); return true; } catch {}
+  }
+  const field = document.createElement('textarea'), focused = document.activeElement;
+  field.value = text;
+  field.className = 'tl-clipboard';
+  field.setAttribute('readonly', '');
+  (document.querySelector('dialog[open]') || document.body).appendChild(field);
+  field.select();
+  try { return document.execCommand('copy'); } finally { field.remove(); focused?.focus(); }
+}
+
+export function showQrFullscreen(payload, text = '') {
   const image = joinQrSvg(payload);
   if (!image) return;
   const title = t('net.qr.show');
-  const { dlg, close } = openDialog(title, `<div class="qr-display">${image}<p>${t('net.qr.brightness')}</p></div>`);
+  const { dlg, close } = openDialog(title, `<div class="qr-display">${image}<p>${t('net.qr.brightness')}</p>
+    ${text ? `<button class="btn btn-outline" type="button" data-qr-share>${t('net.share')}</button><p role="status" data-qr-note></p>` : ''}</div>`);
   dlg.classList.add('qr-fullscreen');
   dlg.setAttribute('aria-label', title);
   window.addEventListener('hashchange', close);
   dlg.addEventListener('close', () => window.removeEventListener('hashchange', close), { once: true });
+  dlg.querySelector('[data-qr-share]')?.addEventListener('click', async () => {
+    const note = dlg.querySelector('[data-qr-note]');
+    try {
+      if (await shareJoinInvite(payload, text)) return;
+      note.textContent = t(await copyInvite(text) ? 'net.copied' : 'net.copyFailed');
+    } catch (error) {
+      if (error.name !== 'AbortError') note.textContent = t('net.copyFailed');
+    }
+  });
   return close;
 }
 
@@ -100,7 +165,7 @@ export function scanJoinQr(kind = 'web') {
     <p class="help qr-scan-note" role="status" hidden></p>
     <form class="qr-entry">
       <label class="eyebrow" for="qr-join-code">${t('net.qr.manual')}</label>
-      <input class="input" id="qr-join-code" maxlength="2300" autocomplete="off" spellcheck="false">
+      <input class="input" id="qr-join-code" maxlength="2300" ${kind === 'web' ? 'inputmode="numeric"' : ''} autocomplete="off" spellcheck="false">
       <button class="btn btn-outline" type="submit">${t('net.web.join')}</button>
     </form>`);
   dlg.classList.add('qr-scanner');
@@ -134,7 +199,7 @@ export function scanJoinQr(kind = 'web') {
     scanNote.hidden = false;
   }
   function navigate(route, transport) {
-    if (!netKinds().includes(transport)) return say('net.qr.unavailable');
+    if (!netKinds({ legacy: transport === 'lan' }).includes(transport)) return say('net.qr.unavailable');
     dismiss();
     const current = window.location.hash;
     if (current === '#/join' || current.startsWith(ROUTE)) replaceRoute(route);
@@ -150,7 +215,7 @@ export function scanJoinQr(kind = 'web') {
     const value = dlg.querySelector('input').value.trim();
     if (parseJoinPayload(value)) return join(value);
     const code = cleanCode(value);
-    if (!isCode(code)) return say('net.qr.bad');
+    if (!isJoinCode(kind, code)) return say(kind === 'web' ? 'net.web.badCode' : 'net.qr.bad');
     navigate(ROUTE + kind + '/' + code, kind);
   });
 

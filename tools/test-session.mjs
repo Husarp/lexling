@@ -751,7 +751,8 @@ for (const lost of ['link', 'move', 'act']) {
     let on = true, joins = 0, retries = 0, now = 100000;
     const ctx = { kind, linked: true, host: false, linkUp: true, linkNote: '', frozenLive: null,
       moveNotice: '', joining: false, localOpen: true, waitingMove: () => false, netOk: () => ctx.party.ready,
-      ended: '', seenAt: 98000, retry: 0, S: { vote: {}, over: false }, game: { turnMs: 120, link: { conn: 'old', hostAddress: 'host' } },
+      ended: '', seenAt: 98000, retry: 0, webCodeOverride: '',
+      S: { vote: {}, over: false }, game: { turnMs: 120, link: { conn: 'old', hostAddress: 'host' } },
       Date: { now: () => now }, app: { isConnected: true }, navigator: { onLine: true },
       document: { visibilityState: 'visible' }, paintAll() {}, t: key => key,
       gone: () => [1], isOut: () => false, remote: () => false, linkMe: 0,
@@ -787,6 +788,16 @@ for (const lost of ['link', 'move', 'act']) {
     await ctx.connect();
     await Promise.resolve();
     check(kind + ': failed retry never reports unsupported', ctx.linkNote, '');
+    if (kind === 'web') {
+      ctx.wire.join = async () => { throw new Error('no game'); };
+      await ctx.connect();
+      check('web: a missing room offers to use a new code', ctx.ended, 'lost');
+      ctx.webCodeOverride = '012345';
+      let address;
+      ctx.wire.join = async value => { address = value; };
+      await ctx.connect();
+      check('web: a saved game can retry with the newly shared code', address, '012345');
+    }
     ctx.up();
     check(kind + ': a transport reconnect alone does not make the game ready', [ctx.linkUp, ctx.linkLine().includes('net.hostSyncing'), ctx.liveTime()], [true, true, 2000]);
     ctx.party.ready = true;
@@ -817,54 +828,63 @@ for (const lost of ['link', 'move', 'act']) {
   check('leaving the game cancels the pending LAN search', [await findLanHost(wire, 'ABCDEF', controller.signal), listeners.size], ['', 0]);
 }
 
-// Firebase joins reuse an inbox. A late close must not erase a reconnect's new traffic.
+// The online adapter reuses a server ticket and an old screen cannot close its replacement.
 {
-  const realFetch = globalThis.fetch;
-  const calls = [], reply = data => ({ ok: true, json: async () => data });
-  let releaseBye, markBye;
-  const byeStarted = new Promise(resolve => { markBye = resolve; });
-  globalThis.window = { __firebase: { apiKey: 'test', databaseURL: 'https://db.test', authURL: 'https://auth.test' } };
-  globalThis.EventSource = class { addEventListener() {} close() {} };
-  globalThis.fetch = async (url, { method, body }) => {
-    const { origin, pathname } = new URL(url);
-    if (origin === 'https://auth.test') return reply({ localId: 'phone', idToken: 'test', expiresIn: '3600' });
-    const value = body === undefined ? null : JSON.parse(body);
-    calls.push([method, pathname, value]);
-    if (value === '\u0002' && markBye) {
-      await new Promise(resolve => { releaseBye = resolve; markBye(); markBye = null; });
+  const realFetch = globalThis.fetch, originalSocket = globalThis.WebSocket;
+  const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const storage = new Map(), calls = [], sockets = [];
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
+  } });
+  globalThis.window = { __lexlingRelay: 'https://relay.example' };
+  const hostTicket = '1'.repeat(32), guestTicket = '2'.repeat(32);
+  globalThis.fetch = async (url, { body }) => {
+    const { pathname } = new URL(url);
+    calls.push([pathname, JSON.parse(body)]);
+    return { ok: true, json: async () => ({ code: '012345', name: 'Host', ticket: pathname.endsWith('/rooms') ? hostTicket : guestTicket }) };
+  };
+  globalThis.WebSocket = class {
+    constructor(url) {
+      this.sent = [];
+      this.url = url;
+      sockets.push(this);
+      queueMicrotask(() => { this.readyState = 1; this.onopen(); });
     }
-    if (value === 'dropped') return { ok: false, status: 503 };
-    return reply(method === 'GET' ? { uid: 'host', name: 'Host' } : null);
+    send(text) {
+      const data = JSON.parse(text);
+      this.sent.push(data);
+      if (data.type === 'auth') queueMicrotask(() => this.onmessage({ data: '{"type":"ready"}' }));
+    }
+    close() { this.readyState = 3; this.onclose(); }
   };
   try {
     const { webLink } = await import('../app/js/net-web.js');
-    const web = webLink();
-    const id = 'ABCDEF', up = '/rooms/ABCDEF/up/phone.json', down = '/rooms/ABCDEF/down/phone.json';
-    const first = await web.join({ address: id });
+    const web = webLink(), id = '012345';
+    const old = await web.join({ address: id });
     await web.close({ id });
-    await byeStarted;
-    const reconnect = web.join({ address: id });
-    await new Promise(resolve => setImmediate(resolve));
-    check('Firebase waits for the old BYE before posting the new HI', calls.filter(c => c[0] === 'POST').map(c => c[2]), ['\u0001', '\u0002']);
-    releaseBye();
-    await reconnect;
-    await first.close();
+    await web.join({ address: id });
+    await old.close();
     check('a stale QR join cannot close a new connection to the same room', (await web.state()).connected, true);
-    const failed = await web.send({ id, text: 'dropped' }).then(() => false, e => e.status === 503);
+    check('rejoining presents the server-issued guest ticket', calls.at(-1)[1].ticket, guestTicket);
+    check('the WebSocket URL contains only the room code', sockets.at(-1).url.href, 'wss://relay.example/v1/lexling/socket?code=012345');
     await web.send({ id, text: 'hello' });
-    check('a dropped Firebase write rejects and the next write can still leave', [failed, calls.at(-1)], [true, ['POST', up, 'hello']]);
-    check('only the two joins clear the inbox', calls.filter(c => c[0] === 'DELETE').map(c => c[1]), [down, down]);
+    check('the authenticated socket sends the existing game message', sockets.at(-1).sent, [
+      { type: 'auth', ticket: guestTicket }, { type: 'data', id, text: 'hello' },
+    ]);
     await web.close({ id });
-    const firstHost = await web.host({ name: 'Lexling ' + id, room: id });
+    const first = await web.host({ name: 'Host' });
     await web.stopHosting();
-    const reopened = await web.host({ name: 'Lexling ' + id, room: id });
-    check('Firebase re-advertises a reopened save under its original room code',
-      [firstHost.code, reopened.code, calls.filter(c => c[0] === 'PUT').map(c => c[1])], [id, id, ['/rooms/ABCDEF.json', '/rooms/ABCDEF.json']]);
+    const reopened = await web.host({ name: 'Host', room: id });
+    check('reopening a save presents its private host ticket for the same room', [first, reopened, calls.at(-1)[1]], [
+      { code: id }, { code: id }, { name: 'Host', code: id, ticket: hostTicket },
+    ]);
     await web.stopHosting();
   } finally {
     globalThis.fetch = realFetch;
+    globalThis.WebSocket = originalSocket;
+    if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage);
+    else delete globalThis.localStorage;
     delete globalThis.window;
-    delete globalThis.EventSource;
   }
 }
 

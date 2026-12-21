@@ -25,47 +25,55 @@ const $ = selector => document.querySelector(selector);
 const placed = (word, r, c, across) =>
   Array.from(word, (ch, k) => ({ ch, r: r + (across ? 0 : k), c: c + (across ? k : 0) }));
 
-function verify(boardType, zoom) {
+function verify(boardType, zoom, edge = false) {
   const n = BOARDS[boardType].length;
   const state = newGame({ lang: 'en', board: boardType, players: [{}, {}], first: 0, seed: 1 });
-  for (const tile of placed('car', 4, 3, false)) state.cells[tile.r * n + tile.c] = tile;
-  const breakdown = pointsBreakdown(state, placed('basket', 7, 3, true));
+  const row = edge ? n - 1 : 7, col = edge ? 0 : 3;
+  for (const c of edge ? [0, 1, 2, 3, 4, 5] : [col]) {
+    for (const tile of placed('car', row - 3, c, false)) state.cells[tile.r * n + tile.c] = tile;
+  }
+  const breakdown = pointsBreakdown(state, placed('basket', row, col, true));
 
   const fixture = $('#fixture').content.firstElementChild.cloneNode(true);
-  const title = n + '×' + n + ' at ' + zoom + '×';
+  const title = n + '×' + n + ' at ' + zoom + '×' + (edge ? ' (edge)' : '');
   fixture.querySelector('strong').textContent = title;
   $('#fixtures').append(fixture);
   const board = fixture.querySelector('.tl-board'), grid = fixture.querySelector('.tb');
   const motion = fixture.querySelector('.tl-motion');
   grid.style.setProperty('--n', n);
-  grid.style.transform = 'scale(' + zoom + ') translate(' + (1 / zoom - 1) * 50 + '%, ' + (1 / zoom - 1) * 46 + '%)';
-  const squares = Array.from({ length: n * n }, () => {
+  const shift = (1 / zoom - 1) * 100;
+  grid.style.transform = 'scale(' + zoom + ') translate(' + (edge ? 0 : shift * .5) + '%, ' + (edge ? shift : shift * .46) + '%)';
+  for (let i = 0; i < n * n; i++) {
     const square = document.createElement('span');
     square.className = 'q';
     grid.append(square);
-    return square;
-  });
-  const centres = (axis, stride, size) => Array.from({ length: n }, (_, i) => {
-    const rect = squares[i * stride].getBoundingClientRect();
-    return rect[axis] + rect[size] / 2;
-  });
-  const xs = centres('left', 1, 'width'), ys = centres('top', n, 'height');
-  const error = (value, positions) => Math.min(...positions.map(position => Math.abs(value - position)));
-  const initial = new Map(), frames = new Map();
-  let maxDrift = 0, maxError = 0, pulsing = false, done = false;
+  }
+  const initial = new Map(), frames = new Map(), bounds = board.getBoundingClientRect();
+  const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  let maxDrift = 0, clipped = false, crossed = false, pulsing = false, done = false, merging = false;
 
   function sample() {
     motion.querySelectorAll('.tl-score-word-name:not([hidden])').forEach(label => {
       if (!label.getClientRects().length) return;
       const { left, top, width, height } = label.getBoundingClientRect();
-      maxError = Math.max(maxError, error(left + width / 2, xs), error(top + height / 2, ys));
       const rect = [left, top, width, height];
       if (!initial.has(label)) initial.set(label, rect);
       frames.set(label, (frames.get(label) || 0) + 1);
       rect.forEach((value, i) => { maxDrift = Math.max(maxDrift, Math.abs(value - initial.get(label)[i])); });
     });
-    const values = motion.querySelectorAll('.tl-score-branch:not([hidden]) .tl-score-value');
-    if (Array.from(values).some(value => value.style.transform)) pulsing = true;
+    const values = [...motion.querySelectorAll('.tl-score-branch:not([hidden]) .tl-score-value')].filter(el => el.textContent);
+    if (values.some(value => value.style.transform)) pulsing = true;
+    const ribbons = [...motion.querySelectorAll('.tl-score-word-name:not([hidden])')];
+    if (pulsing && ribbons.some(el => Number(el.style.opacity) < 1)) merging = true;
+    const fragments = motion.querySelectorAll('.tl-score-spark:not([hidden]), .tl-score-factor, .tl-score-bingo:not([hidden])');
+    const rectangles = [...ribbons, ...values, ...fragments].filter(el => el.getClientRects().length && el.style.opacity !== '0')
+      .map(el => el.getBoundingClientRect());
+    if (rectangles.some(rect => rect.left < bounds.left - .5 || rect.right > bounds.right + .5
+      || rect.top < bounds.top - .5 || rect.bottom > bounds.bottom + .5)) clipped = true;
+    if (!merging && values.length) {
+      const resting = [...ribbons, ...values].map(el => el.getBoundingClientRect());
+      if (resting.some((rect, i) => resting.slice(0, i).some(other => overlap(rect, other)))) crossed = true;
+    }
     if (!done) requestAnimationFrame(sample);
   }
 
@@ -75,10 +83,10 @@ function verify(boardType, zoom) {
         done = true;
         stop();
         const counts = Array.from(frames.values());
-        const passed = maxError <= .5 && maxDrift === 0 && pulsing &&
+        const passed = !clipped && !crossed && maxDrift === 0 && pulsing &&
           counts.length === breakdown.words.length && counts.every(n => n > 10);
-        resolve({ passed, message: (passed ? 'PASS' : 'FAIL') + ' · ' + title + ' · max centre error ' +
-          maxError.toFixed(3) + ' px · max drift ' + maxDrift + ' px · frames per label ' +
+        resolve({ passed, message: (passed ? 'PASS' : 'FAIL') + ' · ' + title + ' · clipped ' + clipped +
+          ' · overlapping ' + crossed + ' · max drift ' + maxDrift.toFixed(3) + ' px · frames per label ' +
           counts.join(', ') + ' · pulse observed ' + pulsing });
       }, () => true);
     requestAnimationFrame(sample);
@@ -88,7 +96,7 @@ function verify(boardType, zoom) {
 (async () => {
   await document.fonts.load('600 10px Inter');
   const results = await Promise.all(['classic', 'quick', 'big'].flatMap(board =>
-    [1, 1.75].map(zoom => verify(board, zoom))));
+    [1, 1.75].map(zoom => verify(board, zoom))).concat(verify('big', 1.75, true)));
   $('#result').textContent = results.map(result => result.message).join('\n');
   if (results.some(result => !result.passed)) throw new Error($('#result').textContent);
 })();

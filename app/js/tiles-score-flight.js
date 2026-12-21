@@ -32,6 +32,9 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 // Owner 2026-12-02: the number that flies to the card starts small and grows with the points it takes in.
 const grow = value => .62 + .48 * Math.min(1, Math.sqrt(Math.max(0, value) / 50));
 const pulse = (time, start, duration) => time < start ? 0 : Math.sin(Math.PI * progress(time, start, duration));
+const rectGap = (a, b) => Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
+const boundsAt = ({ x, y }, left, right, top, bottom) =>
+  ({ left: x - left, right: x + right, top: y - top, bottom: y + bottom });
 
 export function setScoreText(node, value) {
   const text = String(value);
@@ -39,7 +42,8 @@ export function setScoreText(node, value) {
 }
 
 function position(node, point, scale, opacity) {
-  node.hidden = opacity < .001;
+  const hidden = opacity < .001;
+  if (node.hidden !== hidden) node.hidden = hidden;
   if (node.hidden) return;
   node.style.transform = `translate3d(${point.x}px,${point.y}px,0) translate(-50%,-50%) scale(${scale})`;
   node.style.opacity = opacity;
@@ -49,7 +53,7 @@ export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTil
   { timing: T = SCORE_TIMING, schedule } = {}) {
   const quick = T.finishDuration;
   const multi = breakdown.words.length > 1, bingo = breakdown.bonus || 0;
-  const main = breakdown.words[0], anchors = [];
+  const main = breakdown.words[0];
   const layer = document.createElement('div');
   layer.className = 'tl-score-flight';
   motion.append(layer);
@@ -75,9 +79,7 @@ export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTil
       y: limit(middle.y + (across ? gap * direction : shift), .65, n - 1.65),
     });
     const options = [anchorAt(side), anchorAt(-side), anchorAt(side, -2.5), anchorAt(side, 2.5)];
-    const anchor = options.find(point => anchors.every(other => distance(point, other) >= 2.4)) || options[0];
-    anchors.push(anchor);
-    const liftSide = across ? 0 : Math.sign(anchor.x - middle.x);
+    const liftSide = across ? 0 : Math.sign(options[0].x - middle.x);
     const [first, spacing] = multi ? (index ? ((liftSide || side) > 0 ? T.right : T.left) : T.main)
       : bingo ? T.bingo : across ? T.across : T.down;
     const node = float(multi ? 'tl-score-word tl-score-branch' : 'tl-score-word');
@@ -100,7 +102,7 @@ export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTil
         x: c + (across ? k : 0), y: r + (across ? 0 : k), spark };
     });
     const bonus = index === 0 ? bingo : 0;
-    return { anchor, side: liftSide, multiplier, score, bonus, mergeScore: score + bonus, node, valueText, factorText, nameText, letters,
+    return { options, side: liftSide, multiplier, score, bonus, mergeScore: score + bonus, node, valueText, factorText, nameText, letters,
       base: letters.reduce((sum, letter) => sum + letter.points, 0) };
   });
   const total = multi ? float('tl-score-total') : words[0].node;
@@ -131,12 +133,29 @@ export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTil
   const mergeAt = side => main.across
     ? { x: limit(main.c + (main.letters.length - 1) / 2 + .5, 1, n - 2), y: limit(main.r + 5.15 * side, 1, n - 2) }
     : { x: limit(main.c + 2 * side, 1, n - 2), y: limit(main.r + (main.letters.length - 1) / 2 - 3, 1, n - 2) };
-  const away = main.across ? (words[0].anchor.y > main.r ? -1 : 1) : 1;
-  const clearance = point => Math.min(...anchors.map(anchor => distance(point, anchor)));
+  const away = main.across && words[0].options[0].y > main.r ? -1 : 1;
   const mergeOptions = [mergeAt(away), mergeAt(-away)];
-  const merge = mergeOptions.find(point => clearance(point) >= 2.5)
-    || mergeOptions.reduce((best, point) => clearance(point) > clearance(best) ? point : best);
-  let layout;
+  let layout, sizes;
+
+  function measureText() {
+    // Measure the widest score strings together, before the frame starts changing the text.
+    for (const word of words) {
+      setScoreText(word.valueText, '+' + word.mergeScore);
+      for (const letter of word.letters) {
+        setScoreText(letter.spark, letter.factor > 1 ? `${letter.value}×${letter.factor}` : '+' + letter.points);
+      }
+    }
+    if (multi) setScoreText(total, '+' + breakdown.score);
+    const size = (node, height, width = node.textContent.length * height * .63) =>
+      ({ width: node.offsetWidth || width, height: node.offsetHeight || height });
+    for (const word of words) {
+      word.size = size(word.node, multi ? 26 : 31);
+      word.factorSize = size(word.factorText, multi ? 21 : 23);
+      if (multi) word.nameSize = size(word.nameText, 18, 16 + word.nameText.textContent.length * 7);
+      for (const letter of word.letters) letter.size = size(letter.spark, 19);
+    }
+    return { total: multi ? size(total, 41) : words[0].size, bingo: bingo ? size(bingoText, 27) : null };
+  }
 
   function measure() {
     const bounds = motion.getBoundingClientRect(), box = grid.getBoundingClientRect();
@@ -145,22 +164,80 @@ export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTil
     const pitch = (box.width + scale) / n;
     const rowPitch = (box.height + scale) / n;
     const local = (x, y) => ({ x: x - bounds.left, y: y - bounds.top });
-    const clip = { left: boardBox.left - bounds.left, right: boardBox.right - bounds.left,
-      top: boardBox.top - bounds.top, bottom: boardBox.bottom - bounds.top };
+    const clip = { left: Math.max(0, boardBox.left - bounds.left), right: Math.min(bounds.width, boardBox.right - bounds.left),
+      top: Math.max(0, boardBox.top - bounds.top), bottom: Math.min(bounds.height, boardBox.bottom - bounds.top) };
     const first = local(box.left + (pitch - scale) / 2, box.top + (rowPitch - scale) / 2);
+    const target = local(card.left + card.width / 2, card.top + card.height / 2);
+    const geometry = [first.x, first.y, pitch, rowPitch, clip.left, clip.right, clip.top, clip.bottom];
+    if (layout && geometry.every((value, i) => value === layout.geometry[i])) {
+      layout.target = target;
+      return layout;
+    }
     const at = ({ x, y }) => ({ x: first.x + pitch * x, y: first.y + rowPitch * y });
-    return {
-      pitch, clip, at, target: local(card.left + card.width / 2, card.top + card.height / 2),
-      anchor: point => {
-        const { x, y } = at(point);
-        return { x: limit(x, clip.left + 18, clip.right - 34), y: limit(y, clip.top + 17, clip.bottom - 28) };
-      },
-      // The ribbon sits right under its number (above it at the bottom edge), never on it.
-      label: ({ x, y }, gap, half) => ({
-        x: limit(x, clip.left + half + 4, clip.right - half - 4),
-        y: y + gap <= clip.bottom - 9 ? y + gap : Math.max(clip.top + 9, y - gap),
-      }),
+    const fit = ({ x, y }, left, right, top, bottom) => ({
+      x: limit(x, clip.left + left, clip.right - right),
+      y: limit(y, clip.top + top, clip.bottom - bottom),
+    });
+    const contain = (point, size, scale = 1) => {
+      const wide = size.width * scale / 2 + 3, high = size.height * scale / 2 + 3;
+      return fit(point, wide, wide, high, high);
     };
+    const occupied = [];
+    for (const word of words) {
+      const { width, height } = word.size;
+      const scale = multi ? 1.24 : 1.46;
+      const half = width * scale / 2 + 4;
+      const right = word.multiplier > 1
+        ? Math.max(half, (width / 2 + 7 + word.factorSize.width) * (multi ? 1 : 1.2) + 4) : half;
+      const top = height * (multi ? .74 : .95) + 4, bottom = height * scale / 2 + 4;
+      const labelHalf = multi ? word.nameSize.width / 2 + 4 : 0;
+      const labelHeight = multi ? word.nameSize.height : 0;
+      const place = point => {
+        const anchor = fit(point, half, right, top, bottom);
+        const label = multi ? {
+          x: limit(anchor.x, clip.left + labelHalf, clip.right - labelHalf),
+          y: anchor.y + height / 2 + labelHeight + 4 <= clip.bottom
+            ? anchor.y + height / 2 + labelHeight / 2 + 2
+            : anchor.y - top - labelHeight / 2,
+        } : null;
+        const parts = [boundsAt(anchor, half, right, top, bottom)];
+        if (label) parts.push(boundsAt(label, labelHalf, labelHalf, labelHeight / 2, labelHeight / 2));
+        const overlap = parts.reduce((sum, a) => sum + occupied.reduce((area, b) => area
+          + Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left))
+          * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)), 0), 0);
+        return { anchor, label, parts, overlap };
+      };
+      const preferred = word.options.map(at);
+      let chosen = place(preferred[0]);
+      for (const point of preferred.slice(1)) {
+        if (!chosen.overlap) break;
+        const option = place(point);
+        if (option.overlap < chosen.overlap) chosen = option;
+      }
+      // Crowded or zoomed boards can push several preferred positions against the same edge.
+      // Search nearby screen positions before accepting an overlap.
+      for (let radius = 24; chosen.overlap && radius < Math.max(clip.right - clip.left, clip.bottom - clip.top); radius += 24) {
+        for (let y = -radius; y <= radius && chosen.overlap; y += 24) {
+          for (let x = -radius; x <= radius && chosen.overlap; x += 24) {
+            if (Math.max(Math.abs(x), Math.abs(y)) !== radius) continue;
+            const option = place(around(preferred[0], x, y));
+            if (option.overlap < chosen.overlap) chosen = option;
+          }
+        }
+      }
+      word.anchor = chosen.anchor;
+      word.bounds = chosen.parts;
+      occupied.push(...chosen.parts);
+      if (chosen.label) {
+        word.nameText.style.left = chosen.label.x + 'px';
+        word.nameText.style.top = chosen.label.y + 'px';
+      }
+    }
+    const clearance = point => Math.min(...words.map(word => distance(point, word.anchor)));
+    const goals = mergeOptions.map(point => contain(at(point), sizes.total, 1.23));
+    const goal = multi ? goals.find(point => clearance(point) >= 55)
+      || goals.reduce((best, point) => clearance(point) > clearance(best) ? point : best) : words[0].anchor;
+    return { geometry, pitch, clip, at, target, goal, contain };
   }
 
   function renderLetter(letter, word, target, time) {
@@ -175,17 +252,20 @@ export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTil
     if (age < timing.release) {
       setScoreText(spark, factor > 1 && age >= timing.reveal ? `${value}×${factor}` : '+' + value);
       const rise = progress(age, 0, T.lift);
-      position(spark, blend(source, lift, easeOut(rise)), mix(.72, 1, rise), progress(age, 0, T.sparkAppear));
+      const scale = mix(.72, 1, rise);
+      position(spark, layout.contain(blend(source, lift, easeOut(rise)), letter.size, scale), scale, progress(age, 0, T.sparkAppear));
       return;
     }
     setScoreText(spark, '+' + points);
     const travel = progress(age, timing.release, timing.span - timing.release);
     const bend = around(blend(lift, target, .55), word.side * pitch * .44, -pitch * .3);
-    const point = curve(lift, bend, target, smooth(travel)), shown = progress(distance(point, target), 12, 15);
-    position(spark, point, mix(1, .55, travel), shown);
+    const scale = mix(1, .55, travel);
+    const point = layout.contain(curve(lift, bend, target, smooth(travel)), letter.size, scale);
+    position(spark, point, scale, progress(distance(point, target), 12, 15));
   }
 
   function renderTotal(time, start, scale, opacity) {
+    start = layout.contain(start, sizes.total, scale);
     const travel = progress(time, flyStart, flyEnd - flyStart);
     const bend = around(blend(start, layout.target, .46), layout.pitch * .7, -layout.pitch * 1.6);
     position(total, curve(start, bend, layout.target, smooth(travel)), scale * mix(1, .47, travel),
@@ -193,16 +273,19 @@ export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTil
   }
 
   function render(elapsed) {
+    sizes ??= measureText();
     layout = measure();
     const time = Math.min(elapsed, buildDuration) * T.buildSpeed;
     const finishTime = (elapsed - buildDuration) / quick;
-    const goal = layout.anchor(multi ? merge : words[0].anchor);
+    const { goal } = layout;
     const bingoProgress = bingo ? easeOut(progress(finishTime, bingoCountStart, T.bingoCount)) : 0;
     const bingoHit = bingo ? pulse(finishTime, bingoCountStart, T.bingoCount) : 0;
     const plus = value => value > 0 ? '+' + value : '';   // no 0 before the first points arrive; '+' from the start
     const appear = progress(time, 0, T.wordAppear);
+    const merging = multi && finishTime > branches[0].launch && finishTime < branches[branches.length - 1].land;
+    const moving = [];
     for (const word of words) {
-      const target = layout.anchor(word.anchor);
+      const target = word.anchor;
       let value = 0, bounce = 0, factorAlpha = 0;
       for (const letter of word.letters) {
         renderLetter(letter, word, target, time);
@@ -227,21 +310,35 @@ export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTil
       word.valueText.style.transform = numberBounce > 0 ? `scale(${1 + numberBounce * .24})` : '';
       if (multi) {
         const travel = progress(finishTime, word.launch, word.land - word.launch);
-        // Keep the label at its grid position until it fades during the merge.
-        const label = layout.label(target, (word.node.offsetHeight || 30) / 2 + (word.nameText.offsetHeight || 18) / 2,
-          (word.nameText.offsetWidth || 40) / 2);
-        const labelOpacity = appear * progress(distance(target, goal), 24, 18) * (1 - progress(travel, 0, .27));
-        word.nameText.hidden = labelOpacity < .001;
-        word.nameText.style.left = label.x + 'px';
-        word.nameText.style.top = label.y + 'px';
-        word.nameText.style.opacity = labelOpacity;
+        // Keep the label in place until it fades during the merge.
+        const labelOpacity = appear * (1 - progress(travel, 0, .27));
+        const hidden = labelOpacity < .001;
+        if (word.nameText.hidden !== hidden) word.nameText.hidden = hidden;
+        if (!hidden) word.nameText.style.opacity = labelOpacity;
         const bend = around(blend(target, goal, .35), (target.x - goal.x) * .18, -layout.pitch * .65);
-        const point = curve(target, bend, goal, accelerate(travel));
-        const shown = appear * progress(distance(point, goal), 24, 18);
-        position(word.node, point, mix(restScale, .73, travel), shown);
+        const scale = mix(restScale, .73, travel);
+        const point = travel ? layout.contain(curve(target, bend, goal, accelerate(travel)), word.size, scale * 1.24) : target;
+        const shown = travel ? appear * progress(distance(point, goal), 24, 18) : appear;
+        if (merging && travel > 0 && travel < 1 && shown > .001) {
+          const half = word.size.width * scale * .62 + 3, high = word.size.height * scale * .74 + 3;
+          moving.push({ word, point, scale, shown, bounds: boundsAt(point, half, half, high, high) });
+        } else {
+          position(word.node, point, scale, shown);
+        }
       } else {
         const rise = easeOut(progress(finishTime, promoteStart, T.promote));
         renderTotal(finishTime, target, restScale * mix(1, 41 / 31, rise), appear);
+      }
+    }
+    if (moving.length) {
+      // Stationary scores take priority. Of the words already moving, the first to launch does.
+      const obstacles = branches.filter(word => finishTime <= word.launch).flatMap(word => word.bounds);
+      moving.sort((a, b) => a.word.launch - b.word.launch);
+      for (const { word, point, scale, shown, bounds } of moving) {
+        const clearance = Math.min(...obstacles.map(other => rectGap(bounds, other)));
+        const opacity = shown * progress(clearance, 0, 7);
+        position(word.node, point, scale, opacity);
+        if (opacity > .001) obstacles.push(bounds);
       }
     }
     if (multi) {
@@ -253,14 +350,15 @@ export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTil
       renderTotal(finishTime, goal, grow(value) + hit * .13, alpha);
     }
     if (bingo) {
-      const target = layout.anchor(words[0].anchor);
+      const target = words[0].anchor;
       const pitch = layout.pitch, direction = target.x + pitch * 3.65 < layout.clip.right - 16 ? 1 : -1;
       const source = around(target, direction * pitch * 3.65, pitch * .1);
       const travel = progress(finishTime, bingoFlightStart, T.bingoFlight);
       const alpha = progress(finishTime, T.bingoWait, T.bingoAppear);
-      const point = curve(source, around(blend(source, target, .48), 0, -pitch), target, accelerate(travel));
-      position(bingoText, point, mix(.78, 1, easeOut(alpha)) * mix(1, .53, travel),
-        alpha * progress(distance(point, target), 26, 16));
+      const scale = mix(.78, 1, easeOut(alpha)) * mix(1, .53, travel);
+      const point = layout.contain(curve(source, around(blend(source, target, .48), 0, -pitch), target, accelerate(travel)),
+        sizes.bingo, scale);
+      position(bingoText, point, scale, alpha * progress(distance(point, target), 26, 16));
     }
     count(Math.floor(breakdown.score * easeOut(progress(finishTime, cardStart, cardDuration))));
   }
@@ -304,7 +402,10 @@ export function animateScoreFlight(motion, board, grid, n, breakdown, waitForTil
     if (!motion.isConnected || document.visibilityState === 'hidden' || !motionOn()) { finish(false); return; }
     const elapsed = (stamp - started) * T.speed;
     if (elapsed >= buildDuration + end * quick) { finish(true); return; }
-    if (elapsed >= 0) { layer.hidden = false; render(elapsed); }
+    if (elapsed >= 0) {
+      if (layer.hidden) layer.hidden = false;
+      render(elapsed);
+    }
     frame = requestAnimationFrame(tick);
   }
   return () => {

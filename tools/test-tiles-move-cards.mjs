@@ -36,7 +36,7 @@ const { ACCENTS, applyAccent, playerIcon, meaningButton, wordLink, openMeaningDi
 const { settings, newGame: save, getSave, recordTilesEnd } = await import('../app/js/store.js');
 const { apply, checkWord, loadTileWords, newGame, pass } = await import('../app/js/tiles.js');
 const { findMoves } = await import('../app/js/tiles-moves.js');
-const { setLang, t, num, plural } = await import('../app/js/i18n.js');
+const { setLang, t } = await import('../app/js/i18n.js');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 let cleanup, count = 0;
 const check = (actual, expected, name) => { assert.deepEqual(actual, expected, name); count++; };
@@ -497,13 +497,18 @@ try {
     [li.querySelector('.tl-end-player').textContent.trim(), li.querySelector('div').textContent]);
   const mixed = { ...apply(botGame, { type: 'end' }), clock: [9000, 0, 0] };
   await archive(mixed);
-  check(timeRows(), [['Ola', '9 s'], ['Ada', '0 s'],
-    ['Bot', t('tiles.end.considered', { n: num(candidateCount), moves: plural(candidateCount, 'tiles.end.candidateMoves') })]],
-  'an unrated archive keeps human time and displays the saved bot search');
+  const grouped = String(candidateCount).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f');
+  const expectedCount = candidateCount < 10_000 ? String(candidateCount) : grouped;
+  check(timeRows(), [['Ola', '9 s'], ['Ada', '0 s'], ['Bot', `Moves considered: ${expectedCount}`]],
+    'an unrated archive keeps human time and displays the saved bot search');
+  check(root.querySelector('.tl-time-rows li:last-child div b').textContent, expectedCount,
+    'only the candidate count is bold');
   await archive({ ...mixed, log: [] });
   check(timeRows(), [['Ola', '9 s'], ['Ada', '0 s']], 'an old result omits the bot time row');
 
   setLang('pl');
+  await archive({ ...mixed, log: [{ botSearch: { p: 2, count: 16458 } }] });
+  check(timeRows().at(-1), ['Bot', 'Rozważone ruchy: 16\u202f458'], 'larger counts use a narrow nonbreaking space');
   const outcome = newGame({ lang: 'en', players: [{ name: 'Ola' }, { name: 'Bot', cpu: 'medium' }],
     first: 0, seed: 1, rules: { rating: false, premiums: 'always' } });
   const over = apply(outcome, { type: 'end' });
@@ -538,8 +543,8 @@ try {
     { ...wordMove('vetoed', 0, 'vetoed'), placed: [{ r: 0, c: 0 }] },
   ];
   await archive({ ...over, moves,
-    log: [{ type: 'pass', botSearch: { p: 1, count: 1000 } }, { type: 'pass', botSearch: { p: 1, count: 240 } }] });
-  check(timeRows().at(-1), ['Bot', 'Rozważył 1\u00a0240 ruchów'], 'the Polish result totals and formats candidate counts per bot');
+    log: [{ type: 'pass', botSearch: { p: 1, count: 6000 } }, { type: 'pass', botSearch: { p: 1, count: 458 } }] });
+  check(timeRows().at(-1), ['Bot', 'Rozważone ruchy: 6458'], 'the Polish result totals candidate counts without grouping four-digit numbers');
   const highlights = () => [...root.querySelectorAll('.tl-highlights dl>div')].map(card => [
     [...card.querySelectorAll('dt span')].map(el => el.textContent),
     card.querySelector('.mt-row').getAttribute('aria-label'),
@@ -567,10 +572,13 @@ try {
   const bonusRows = () => [...root.querySelectorAll('.tl-bonus-rows li')].map(li => [li.querySelector('.tl-end-player').textContent.trim(),
     ...[...li.querySelectorAll('li > div > span')].map(span => span.textContent)]);
   check(bonusRows(),
-  [['Ola', '2× słowo 1', '3× słowo 0'], ['Bot', '2× słowo 1', '3× słowo 1']],
-  'per-player word bonuses include reused squares, count a square once per move and skip vetoes');
+  [['Ola', '0 × 3S', '1 × 2S', '0 × 3L', '0 × 2L'], ['Bot', '1 × 3S', '1 × 2S', '0 × 3L', '1 × 2L']],
+  'per-player premiums include reused word and letter squares, count a square once per move and skip vetoes');
+  check([...root.querySelectorAll('.tl-bonus-rows li:first-child .q')].map(badge => badge.getAttribute('aria-label')),
+    ['T', 'D', 't', 'd'].map(kind => t('stats.tiles.bonus.' + kind)), 'premium badges have accessible names');
   await archive({ ...over, moves, rules: { ...over.rules, premiums: 'once' } });
-  check(bonusRows(), [['Ola', '2× słowo 1', '3× słowo 0'], ['Bot', '2× słowo 0', '3× słowo 1']],
+  check(bonusRows(),
+    [['Ola', '0 × 3S', '1 × 2S', '0 × 3L', '0 × 2L'], ['Bot', '1 × 3S', '0 × 2S', '0 × 3L', '0 × 2L']],
     'standard premiums only count squares covered by a new tile');
   cleanup();
   cleanup = null;

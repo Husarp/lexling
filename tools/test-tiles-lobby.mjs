@@ -33,7 +33,7 @@ const events = new Map(), clients = new Map(), messages = [], hostedRooms = [];
 let advertised = 0, closed = 0;
 const mock = {
   state: async () => ({ supported: true, on: true }),
-  host: async ({ room }) => { advertised++; hostedRooms.push(room); return { code: 'KQ7M2P' }; },
+  host: async ({ room }) => { advertised++; hostedRooms.push(room); return { code: '012345' }; },
   close: async ({ id }) => { if (!id) closed++; },
   addListener: (event, fn) => { events.set(event, fn); return { remove() { events.delete(event); } }; },
   send: async ({ id, text }) => {
@@ -47,9 +47,9 @@ settings.netKind = 'lan';
 setLang('pl');
 tilesOnlineScreen(root);
 const online = $('.tl-online .main');
-check([...online.querySelectorAll('.tl-kinds button')].map(b => b.textContent), ['W pobliżu', 'Bluetooth', 'Sieć lokalna', 'Internet'], 'the Polish picker shows all four connection chips');
+check([...online.querySelectorAll('.tl-kinds button')].map(b => b.textContent), ['W pobliżu', 'Bluetooth', 'Internet'], 'the Polish picker replaces Wi-Fi with Internet');
 check(online.lastElementChild.className, 'card tl-hostinfo', 'device information is below both actions');
-check($('[data-kind-net][aria-pressed=true]').dataset.kindNet, 'lan', 'the saved connection starts selected');
+check($('[data-kind-net][aria-pressed=true]').dataset.kindNet, 'near', 'an old Wi-Fi selection falls back to an available transport');
 $('[data-kind-net=web]').click();
 check($('[data-kind-net][aria-pressed=true]').dataset.kindNet, 'web', 'the new connection is selected');
 check($('[data-kind-help]').textContent, t('net.kindHelp.web'), 'only the selected connection has help');
@@ -75,7 +75,7 @@ async function waitFor(predicate) {
   }
   assert.fail('Timed out waiting for a resume message');
 }
-const addGuest = (id, name, address = id, saved, appearance) => {
+const addGuest = (id, name, address = id, saved, appearance, permit = true) => {
   const guest = {};
   const party = createGuest({ name, saved: () => saved, send: text => {
     const message = JSON.parse(text);
@@ -86,6 +86,7 @@ const addGuest = (id, name, address = id, saved, appearance) => {
   clients.set(id, party);
   connect(id, address);
   party.connected();
+  if (permit) root.querySelector('.tl-room-approval:not([hidden]) [data-room-act=admit]')?.click();
   return guest;
 };
 
@@ -94,7 +95,7 @@ setLang('en');
 const closeSetup = tilesNewScreen(root, null, () => {});
 $('[data-room-kind=web]').click();
 await setImmediate();
-check($('.tl-invite-code strong').textContent, 'KQ7M2P', 'the room opens from New game');
+check($('.tl-invite-code strong').textContent, '012345', 'the room opens from New game');
 check($('.tl-setup-footer [type=submit]').disabled, true, 'a one-player room cannot start');
 const start = $('.tl-host-footer.tl-start-footer > button.btn-primary[type=submit]');
 check(start?.form, $('#tiles-setup-form'), 'the lobby uses the shared pinned Start to submit the setup');
@@ -108,20 +109,27 @@ check(root.querySelectorAll('[data-grip]').length, 0, 'random order hides the ha
 let invitation;
 window.Capacitor = { getPlatform: () => 'android', Plugins: { AppUpdate: { shareRoomInvite: async message => { invitation = message; } } } };
 check([...root.querySelectorAll('.tl-invite button')].map(b => b.dataset.roomAct), ['copy', 'qr', 'share'], 'the QR sits between copy and share');
-const expectedQr = joinQrSvg(joinPayload({ kind: 'web', code: 'KQ7M2P' }));
+const expectedQr = joinQrSvg(joinPayload({ kind: 'web', code: '012345' }));
 const qr = document.createElement('div');
 qr.innerHTML = expectedQr;
 check($('[data-room-act=qr] svg path').getAttribute('d'), qr.querySelector('path').getAttribute('d'), 'the lobby shows the advertised room QR');
 $('[data-room-act=share]').click();
 $('[data-room-act=qr]').click();
-check(invitation.text.includes('KQ7M2P'), true, 'the Android share control passes the room code');
+check(invitation.text.includes('012345'), true, 'the Android share control passes the room code');
 check(document.querySelector('.qr-display svg path').getAttribute('d'), qr.querySelector('path').getAttribute('d'), 'the preview opens the same QR full screen');
 document.querySelector('.qr-fullscreen .gs-close').click();
 
 connect('older');
 send('older', { t: 'hello', v: PROTOCOL, big: true });
 check(messages.at(-1), { id: 'older', t: 'version', app: VERSION, min: MIN_VERSION }, 'the lobby refusal includes version details for guests that understand them');
-const ola = addGuest('one', 'Ola', undefined, undefined, { iconShape: 'mug', iconColor: 'copper' });
+const refused = addGuest('request-refused', 'Rejected', undefined, undefined, undefined, false);
+check(refused.room, undefined, 'a pending invite cannot see the lobby');
+$('[data-room-act=decline]').click();
+check(messages.at(-1), { id: 'request-refused', t: 'refused' }, 'the host can decline a join');
+const ola = addGuest('one', 'Ola', undefined, undefined, { iconShape: 'mug', iconColor: 'copper' }, false);
+check($('[data-join-prompt]').textContent, t('net.lobby.ask', { name: 'Ola' }), 'the host sees who is asking to join');
+check(ola.room, undefined, 'the guest waits for the host to accept');
+$('[data-room-act=admit]').click();
 check([ola.room.players.length, ola.room.you, ola.game], [2, 1, undefined], 'a join before Start receives only setup');
 const appearance = ({ iconShape, iconColor }) => [iconShape, iconColor];
 check([...root.querySelectorAll('.tl-prow .player-icon')].map(e => [e.dataset.playerShape, e.dataset.playerColor]),
@@ -161,6 +169,7 @@ check(ola.room.rules.time, { per: 'move', seconds: 60 }, 'guest sees a host edit
 const disabledBoards = [...boardList.querySelectorAll('[aria-disabled=true]')];
 check(disabledBoards.map(b => b.dataset.value), ['classic', 'bonus', 'romb', 'quick'], 'only Big is allowed at six');
 check(disabledBoards.every(b => b.querySelector('.tl-board-limit')), true, 'the size cap is visible');
+if (boardList.hidden) boardField.click();
 disabledBoards[0].click();
 check(boardList.hidden, false, 'selecting an unavailable board leaves the list open');
 check(boardList.querySelector('[aria-selected=true]').dataset.value, 'big', 'the list reflects the forced board change');
@@ -241,7 +250,7 @@ closeGame();
 
 const reopening = await tilesGameScreen(root, save.id);
 await delay(350);
-check([advertised, closed, hostedRooms.at(-1), $('.tl-wait .tl-code').textContent], [2, 1, 'KQ7M2P', 'KQ7M2P'],
+check([advertised, closed, hostedRooms.at(-1), $('.tl-wait .tl-code').textContent], [2, 1, '012345', '012345'],
   'reopening the host save advertises the same room and waits for players');
 const forged = { id: returning.game.id, seat: returning.game.seat, key: returning.game.seatKey,
   setup: returning.game.setup, log: [...returning.game.log, { type: 'pass', ms: 14 }] };

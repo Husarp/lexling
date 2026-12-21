@@ -5,6 +5,7 @@
   let finished = false;
   let panel;
   let observer;
+  const startupCodes = new Set();
 
   function ota() {
     const capacitor = window.Capacitor;
@@ -83,8 +84,10 @@
     document.body.appendChild(panel);
   }
 
-  function report(message) {
+  function report(message, code) {
     if (finished) return;
+    if (window.LXDiagnostics) window.LXDiagnostics.record('startup', code);
+    else startupCodes.add(code);
     diagnostic('error', message + ' (' + phase + ')');
     show();
   }
@@ -93,12 +96,13 @@
     return String(error && error.message || error);
   }
 
-  const timer = setTimeout(() => report('Startup is taking too long'), 10000);
+  const timer = setTimeout(() => report('Startup is taking too long', 'launch_timeout'), 10000);
   function onError(event) {
     const target = event.target;
     if (target !== window && (!target || target.tagName !== 'SCRIPT')) return;
     const src = target.tagName === 'SCRIPT' && (target.getAttribute('src') || '').split(/[?#]/)[0];
-    window.LXStartup.fail(event.error || event.message || ('Could not load ' + src));
+    if (src) report('Startup failed: Could not load ' + src, 'script_load');
+    else window.LXStartup.fail(event.error || event.message);
   }
 
   function onRejection(event) {
@@ -111,7 +115,12 @@
       phase = label;
       diagnostic('info', label);
     },
-    fail(error) { report('Startup failed: ' + detail(error)); },
+    fail(error) { report('Startup failed: ' + detail(error), 'launch_failed'); },
+    takeDiagnostics() {
+      const codes = [...startupCodes];
+      startupCodes.clear();
+      return codes;
+    },
     finish() {
       finished = true;
       clearTimeout(timer);

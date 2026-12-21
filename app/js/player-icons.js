@@ -65,6 +65,7 @@ export function playerAppearance({ iconShape, iconColor }) {
 
 // A saved or received icon can be missing either property. The seat still supplies a legacy colour.
 const seatColours = ['green', 'violet', 'pink', 'pearl', 'amber', 'teal', 'caramel', 'blue', 'lime', 'red'];
+export const seatPlayerColour = seat => seatColours[seat] ?? 'green';
 let nextGloss = 0;
 export function humanIcon(player, seat) {
   const { iconShape = 'star', iconColor } = playerAppearance(player);
@@ -74,7 +75,7 @@ export function humanIcon(player, seat) {
     return `<span class="player-star${seatClass} player-icon" data-player-shape="star"${colourAttr} aria-hidden="true"></span>`;
   }
   const { path, face } = shapes[iconShape];
-  const fill = PLAYER_COLOURS[iconColor ?? seatColours[seat] ?? 'green'];
+  const fill = PLAYER_COLOURS[iconColor ?? seatPlayerColour(seat)];
   const gloss = 'player-gloss-' + nextGloss++;
   return `<span class="player-icon${seatClass}" data-player-shape="${iconShape}"${colourAttr} aria-hidden="true">
     <svg viewBox="0 0 32 32" focusable="false">

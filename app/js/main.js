@@ -1,6 +1,6 @@
 import { settings, getSave, getFinished } from './store.js';
-import { setLang } from './i18n.js';
-import { applyTheme, applyButtonSize, applyTextSize, applyLettersContrast, confirmLeaveLinkedGame } from './ui.js';
+import { setLang, t } from './i18n.js';
+import { applyTheme, applyButtonSize, applyTextSize, applyLettersContrast, confirmLeaveLinkedGame, topbar, backLink } from './ui.js';
 import { fitAll, watchResize } from './fit.js';
 import { watchScrollFades } from './scroll-fades.js';
 import { menu, chooseFirstLanguage, chooseFirstName, games, lastGamesScreen, newGameScreen, lettersNewScreen, connectNewScreen, tilesNewScreen, tilesJoinScreen, tilesOnlineScreen, statsScreen, achievementsScreen, whatsnewScreen, settingsScreen, collectionScreen } from './screens.js';
@@ -54,9 +54,19 @@ async function render(navigated = true) {
   try {
     done = await (ROUTES[name] || menu)(root, param, refresh, code);
   } catch (error) {
-    if (!resumeFrom) throw error;
-    console.error(error);
-    if (mine === latest && location.hash === resume.hash) replaceRoute(resumeFrom);
+    if (!document.documentElement.dataset.ready && !resumeFrom) throw error;
+    window.LXDiagnostics?.record('internal', 'render_failed');
+    if (mine !== latest) return;
+    if (resumeFrom) {
+      console.error(error);
+      if (location.hash === resume.hash) replaceRoute(resumeFrom);
+    } else {
+      root.innerHTML = `<div class="app">${topbar({ left: backLink('#/') })}<main class="main">
+        <p role="alert">${t('screen.loadFailed')}</p>
+        <button type="button" class="btn btn-primary">${t('ota.retry')}</button>
+      </main></div>`;
+      root.querySelector('main button').addEventListener('click', () => render());
+    }
     return;
   }
   // A screen may await its word data (~1.3 s for Polish). If the player navigated on meanwhile, this

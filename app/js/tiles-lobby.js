@@ -1,6 +1,6 @@
 import { net } from './net.js';
 
-// Keep the same transport and listeners across the route change. Firebase's host() would recreate the room.
+// Keep the same transport and listeners across the route change so the room stays open.
 const handoffs = new Map();
 
 export function lobbyLink(kind, lobby) {

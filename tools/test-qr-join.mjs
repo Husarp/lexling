@@ -18,7 +18,7 @@ let checks = 0;
 const check = () => { checks++; };
 
 const invites = [
-  [{ kind: 'web', code: 'kq7-m2p' }, { kind: 'web', address: 'KQ7M2P' }],
+  [{ kind: 'web', code: '012-345' }, { kind: 'web', address: '012345' }],
   [{ kind: 'lan', address: '192.168.4.17:47123' }, { kind: 'lan', address: '192.168.4.17:47123' }],
   [{ kind: 'lan', address: 'fd11::1234:47123' }, { kind: 'lan', address: 'fd11::1234:47123' }],
   [{ kind: 'bt', address: 'ab:cd:ef:12:34:56' }, { kind: 'bt', address: 'AB:CD:EF:12:34:56' }],
@@ -38,7 +38,7 @@ for (const [host, expected] of invites) {
   assert.equal(parseJoinPayload(route), null);
   check();
 }
-for (const value of ['web/', 'web/000000', 'web/KQ7M2P/extra', 'web/KQ7M2P?x', 'web/%ZZ',
+for (const value of ['web/', 'web/KQ7M2P', 'web/012345/extra', 'web/012345?x', 'web/%ZZ',
   'lan/192.168.1.256%3A22', 'lan/127.0.0.1%3A65536', 'lan/example.org%3A80', 'lan/ab%3A%3A%3A1%3A80',
   'lan/192.168.1.1%3A22%0A', 'bt/invalid', 'bt/~%00', 'bt/~%20', 'near/12345678', 'near/aka9psz2%0A',
   'near/aka9psz2/', 'near/aka9psz2/000000', 'near/aka9psz2/KQ7M2P/extra', 'other/abc']) {
@@ -75,7 +75,7 @@ scanJoinQr();
 await tick();
 assert.equal(document.querySelector('.qr-scanner').getAttribute('aria-label'), 'Zeskanuj kod');
 assert.match(document.querySelector('.qr-camera-note').textContent, /Brak zgody/);
-document.querySelector('#qr-join-code').value = 'KQ7-M2P';
+document.querySelector('#qr-join-code').value = '012-345';
 document.querySelector('.qr-entry').dispatchEvent(new window.Event('submit', { cancelable: true }));
 assert.equal(location.hash, joinRoute(payload));
 assert.equal(document.querySelector('dialog'), null);

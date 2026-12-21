@@ -1,6 +1,6 @@
 // Tiles on several phones (owner, 2026-09-27): the connections - Google's Nearby (Bluetooth and Wi-Fi together, since
 // 0.63.0), Bluetooth or Wi-Fi, the Android app's own plugins (NearbyLinkPlugin, BluetoothLinkPlugin, LanLinkPlugin), and
-// the internet (net-web.js: Firebase, on every device once it is set up), with
+// the internet (net-web.js: our room relay), with
 // the same calls and events. The tests put stand-ins on window.__netMock ({ near, bt, lan }).
 import { isCode, webLink, webConfigured } from './net-web.js';
 import { PLAYERS_MAX } from './tiles.js';
@@ -24,7 +24,7 @@ function plugin(kind) {
   return C.Plugins?.[PLUGIN[kind]] ?? C.registerPlugin?.(PLUGIN[kind]) ?? null;
 }
 // which kinds this device has - a browser or the desktop only the internet, once it is set up
-export const netKinds = () => KINDS.filter(k => plugin(k));
+export const netKinds = ({ legacy = false } = {}) => KINDS.filter(k => (legacy || k !== 'lan') && plugin(k));
 
 let turnedOn = false;   // Lexling switched Bluetooth on (for the reminder when the game is left)
 

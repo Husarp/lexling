@@ -6,7 +6,7 @@ import { checkWebView, webViewTarget } from './webview-compat.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const source = path.join(root, 'app');
-const moduleScript = '<script type="module" src="js/main.js"></script>';
+const bundles = ['main.js', 'diagnostics.js'];
 
 async function copyAssets(output, relative = '') {
   for (const entry of await readdir(path.join(source, relative), { withFileTypes: true })) {
@@ -48,10 +48,13 @@ export async function buildWeb(outDir = 'dist-web') {
   await copyAssets(output);
 
   const index = path.join(output, 'index.html');
-  const html = await readFile(index, 'utf8');
-  const parts = html.split(moduleScript);
-  if (parts.length !== 2) throw new Error('Expected one js/main.js module script in app/index.html');
-  await writeFile(index, parts.join('<script src="js/main.js"></script>'));
+  let html = await readFile(index, 'utf8');
+  for (const script of bundles) {
+    const parts = html.split(`<script type="module" src="js/${script}"></script>`);
+    if (parts.length !== 2) throw new Error(`Expected one js/${script} module script in app/index.html`);
+    html = parts.join(`<script src="js/${script}"></script>`);
+  }
+  await writeFile(index, html);
 
   await mkdir(path.join(output, 'js'));
   for (const name of ['compat.js', 'boot.js']) {
@@ -59,8 +62,8 @@ export async function buildWeb(outDir = 'dist-web') {
   }
   const { warnings } = await build({
     absWorkingDir: root,
-    entryPoints: ['app/js/main.js'],
-    outfile: path.join(output, 'js', 'main.js'),
+    entryPoints: bundles.map(script => path.join('app', 'js', script)),
+    outdir: path.join(output, 'js'),
     bundle: true,
     format: 'iife',
     target: webViewTarget,

@@ -1,6 +1,24 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
 // Owner 2026-12-03: the last three updates with every fix between them, each as its own entry.
 export const whatsnew = [
+  { version: '0.86.0', date: '2026-12-21', en: [
+    'Play Tiles online on Android or Windows. Share a six-digit room code or QR invite, and let each guest in when they arrive.',
+    'Return to your saved seat after a disconnect. If the room has expired, enter the new code from the host.',
+    'Send diagnostic reports is off by default. You can turn it on in Settings to help us fix errors.',
+  ], pl: [
+    'Graj w Kafelki przez internet na Androidzie lub Windowsie. Udostępnij sześciocyfrowy kod pokoju albo zaproszenie QR i zdecyduj, kogo wpuścić.',
+    'Po rozłączeniu wróć na swoje miejsce. Gdy pokój wygaśnie, wpisz nowy kod od gospodarza.',
+    'Wysyłanie raportów diagnostycznych jest domyślnie wyłączone. Możesz je włączyć w ustawieniach, by pomóc nam naprawiać błędy.',
+  ] },
+  { version: '0.85.1', date: '2026-12-17', en: [
+    'Tiles score animations stay within the board and keep word totals apart.',
+    'The game summary shows letter and word premiums as coloured badges, with a simpler score chart and computer move count.',
+    'Adding a player uses the same icon and colour picker as Settings. Unset appearance is picked automatically. Assists have their own row in setup.',
+  ], pl: [
+    'Animacje punktacji w Kafelkach mieszczą się na planszy, a wyniki słów się nie zasłaniają.',
+    'Podsumowanie pokazuje premie literowe i słowne na kolorowych plakietkach. Uprościliśmy wykres i zapis liczby ruchów rozważonych przez komputer.',
+    'Przy dodawaniu gracza ikonę i kolor wybierasz tak jak w ustawieniach. Brakujący wygląd dobieramy automatycznie. Ułatwienia mają własny wiersz w zasadach.',
+  ] },
   { version: '0.85.0', date: '2026-12-12', en: [
     'Tiles New game: an edit button on every player - change a computer\'s difficulty any time; clearer lists.',
     'Your games: separate sort and filter buttons.',
@@ -26,30 +44,6 @@ export const whatsnew = [
     'Płynniejsze suwaki głośności; listy w ustawieniach jak filtr Twoich gier; mniej, ale jaśniejszych ustawień.',
     'Osiągnięcia ułożone według postępu; Zapisane gry pamiętają zakładkę.',
     'Litery: przytrzymaj kasowanie, by wyczyścić słowo; oraz drobne poprawki.',
-  ] },
-  { version: '0.83.1', date: '2026-12-08', en: [
-    'New game: a full-width "Start game" button always at the bottom, the same in every game.',
-    'End of game: Menu and New game as two buttons, and a star in the corner to keep the game.',
-    'Tiles: the next turn and its clock wait until your move has finished animating; a faster summary screen.',
-    'New achievements stay on screen for 5 seconds.',
-  ], pl: [
-    'Nowa gra: przycisk „Rozpocznij grę” na całą szerokość, zawsze na dole, taki sam w każdej grze.',
-    'Koniec gry: Menu i Nowa gra jako dwa przyciski, a gwiazdka w rogu zapisuje grę.',
-    'Kafelki: kolejna tura i jej zegar czekają, aż skończy się animacja Twojego ruchu; szybszy ekran podsumowania.',
-    'Nowe osiągnięcia zostają na ekranie 5 sekund.',
-  ] },
-  { version: '0.83.0', date: '2026-12-07', en: [
-    'Every game has the same options button as Tiles, with appearance and sound inside.',
-    'Connect: a lightbulb hint button that asks before your first hint; practice games show a lightbulb instead of a label.',
-    'Tiles stats show your best and longest words as tiles with their premiums.',
-    'Phones with Lexling 0.78 or newer can play together, and a refused phone is told which one needs an update.',
-    'Cleaner player icons, a new mug, sliders with a handle, Settings split into Appearance and Sound, and small fixes.',
-  ], pl: [
-    'Każda gra ma taki sam przycisk opcji jak Kafelki, z wyglądem i dźwiękiem w środku.',
-    'Połącz: podpowiedź pod żarówką pyta przed pierwszym użyciem; gry treningowe mają żarówkę zamiast napisu.',
-    'Statystyki Kafelków pokazują najlepsze i najdłuższe słowo jako płytki z premiami.',
-    'Telefony z Lexlingiem 0.78 lub nowszym grają razem, a odrzucony telefon wie, który trzeba zaktualizować.',
-    'Ładniejsze ikony graczy, nowy kubek, suwaki z uchwytem, Ustawienia podzielone na Wygląd i Dźwięk oraz drobne poprawki.',
   ] },
 ];
 

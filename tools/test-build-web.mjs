@@ -45,22 +45,23 @@ try {
     await buildWeb(output);
     const original = await readFile(join(app, 'index.html'), 'utf8');
     const html = await readFile(join(output, 'index.html'), 'utf8');
-    assert.equal(html, original.replace('type="module" src="js/main.js"', 'src="js/main.js"'));
+    assert.equal(html, original.replace('type="module" src="js/main.js"', 'src="js/main.js"')
+      .replace('type="module" src="js/diagnostics.js"', 'src="js/diagnostics.js"'));
     const { window } = new JSDOM(html);
     try {
       const scripts = [...window.document.scripts];
-      assert.deepEqual(scripts.map(script => script.getAttribute('src')), ['js/compat.js', 'js/boot.js', null, 'js/main.js']);
-      assert.equal(scripts[2].parentElement, window.document.head);
-      assert.match(scripts[2].textContent, /Object\.hasOwn/);
-      assert.equal(scripts[3], window.document.body.lastElementChild);
+      assert.deepEqual(scripts.map(script => script.getAttribute('src')), ['js/compat.js', 'js/boot.js', 'js/diagnostics.js', null, 'js/main.js']);
+      assert.equal(scripts[3].parentElement, window.document.head);
+      assert.match(scripts[3].textContent, /Object\.hasOwn/);
+      assert.equal(scripts[4], window.document.body.lastElementChild);
       assert.ok(scripts.every(script => script.type !== 'module'));
     } finally { window.close(); }
     assert.ok(!(await readdir(output)).includes('stale.txt'));
     await assert.rejects(buildWeb(app), /output overlaps app/);
   });
-  await test('ships only the three classic scripts and passes Chrome 60 verification', async () => {
+  await test('ships the classic scripts and passes Chrome 60 verification', async () => {
     await checkWebView(output);
-    assert.deepEqual(await files(join(output, 'js')), ['boot.js', 'compat.js', 'main.js']);
+    assert.deepEqual(await files(join(output, 'js')), ['boot.js', 'compat.js', 'diagnostics.js', 'main.js']);
     assert.match(await readFile(join(output, 'js/main.js'), 'utf8'), /^"use strict";/);
     for (const name of ['js/compat.js', 'js/boot.js']) {
       assert.deepEqual(await readFile(join(output, name)), await readFile(join(app, name)), name);

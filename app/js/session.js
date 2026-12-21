@@ -29,6 +29,7 @@ export function versionUpdate({ app, min }) {
 
 export const QUIET = 15000;   // nothing heard for this long: the connection counts as gone
 const RESUME_WAIT = QUIET;
+const LOBBY_ASK_WAIT = 120000;
 // a phone showing another app: Android may pause Lexling there, so its pings can stop - only a closed connection counts
 export const QUIET_AWAY = 300000;
 const MOVE_WAIT = 5000;      // the log or a fresh welcome must answer a submitted move
@@ -112,24 +113,44 @@ function verifyResume(key, proof, ...fields) {
 }
 
 // The waiting room has no game or fixed seats. A peer keeps its transport identity when the roster is reordered.
-export function createLobbyHost({ code, snapshot, canJoin, starting = () => false, onJoin, onLeave, send, drop }) {
+export function createLobbyHost({ code, snapshot, canJoin, starting = () => false, onJoin, onLeave, onAsk, send, drop }) {
   const pending = new Map(), peers = new Map();
   const say = (id, m) => send(id, JSON.stringify(m));
   const update = () => {
     for (const [id, peer] of peers) say(id, { t: 'lobby', ...snapshot(peer.address) });
   };
+  function review() {
+    if (!onAsk) return;
+    const request = [...pending].find(([, peer]) => peer.name !== undefined);
+    onAsk(request ? { id: request[0], name: request[1].name } : null);
+  }
   function disconnected(id) {
     pending.delete(id);
     const peer = peers.get(id);
-    if (!peer) return;
-    peers.delete(id);
-    onLeave(peer);
-    update();
+    if (peer) {
+      peers.delete(id);
+      onLeave(peer);
+      update();
+    }
+    review();
   }
   function refuse(id, t, resuming = false) {
     pending.delete(id);
     say(id, resuming ? resumeRefusal(t) : refusal(t));
     drop(id);
+    review();
+  }
+  function admit(id) {
+    const peer = pending.get(id);
+    if (peer?.name === undefined) return;
+    if (starting()) return refuse(id, 'started');
+    if (!canJoin() || [...peers.values()].some(p => p.address === peer.address)) return refuse(id, 'full');
+    pending.delete(id);
+    peer.heard = Date.now();
+    peers.set(id, peer);
+    onJoin(peer);
+    review();
+    update();
   }
   return {
     update,
@@ -153,13 +174,14 @@ export function createLobbyHost({ code, snapshot, canJoin, starting = () => fals
         if (expected && m.code !== expected) return refuse(id, 'badCode');
         if (starting()) return refuse(id, 'started');
         if (!canJoin() || Array.from(peers.values()).some(p => p.address === pendingPeer.address)) return refuse(id, 'full');
-        pending.delete(id);
         pendingPeer.heard = Date.now();
-        peers.set(id, pendingPeer);
-        onJoin({ ...pendingPeer, name: seatName('', m.name), ...playerAppearance(m) });
-        update();
+        Object.assign(pendingPeer, { name: seatName('', m.name), ...playerAppearance(m) });
+        if (onAsk) review();
+        else admit(id);
       }
     },
+    admit,
+    decline(id) { if (pending.has(id)) refuse(id, 'refused'); },
     kick(address) {
       for (const [id, peer] of peers) {
         if (peer.address !== address) continue;
@@ -172,7 +194,11 @@ export function createLobbyHost({ code, snapshot, canJoin, starting = () => fals
     tick() {
       const now = Date.now();
       for (const [id, p] of pending) {
-        if (now - p.heard > QUIET) { pending.delete(id); drop(id); }
+        if (now - p.heard > (onAsk && p.name !== undefined ? LOBBY_ASK_WAIT : QUIET)) {
+          pending.delete(id);
+          drop(id);
+          review();
+        }
       }
       for (const [id, p] of peers) {
         if (now - p.heard > (p.bg ? QUIET_AWAY : QUIET)) { disconnected(id); drop(id); }

@@ -134,6 +134,8 @@ try {
       assert.match(diagnostics[1].message, /Could not load js\/main.js/);
       assert.match(diagnostics[2].message, /rejected startup/);
       assert.match(diagnostics[3].message, /taking too long/);
+      assert.deepEqual(Array.from(window.LXStartup.takeDiagnostics()), ['script_load', 'launch_failed', 'launch_timeout']);
+      assert.deepEqual(Array.from(window.LXStartup.takeDiagnostics()), []);
       assert.equal(window.document.querySelector('#lx-startup-failure'), null);
     }, {
       capacitor: { getPlatform: () => 'android', Plugins: { Ota: {

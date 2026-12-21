@@ -10,7 +10,7 @@ import { deviceLanguage, settings, saveSettings, stats, listSaves, listKept, lis
 import { net, netKinds, netReady, nearbyHere, openLocation, hostPlayerLimit, advertisedCode, KINDS } from './net.js';
 import { createGuest, createLobbyHost, seatName, distinctSeatNames, seatOrder, MIN_VERSION, versionUpdate } from './session.js';
 import { lobbyLink } from './tiles-lobby.js';
-import { joinPayload, joinQrSvg, scanJoinQr, showQrFullscreen } from './qr-join.js';
+import { copyInvite, joinPayload, joinQrSvg, scanJoinQr, shareJoinInvite, showQrFullscreen } from './qr-join.js';
 import { has } from './dawg.js';
 import { TIERS, TIERED, CHALLENGES, progress, gotAt, achievementDots, clearAchievementDot } from './achievements.js';
 const NEW_DOT = '<i class="new-dot" aria-hidden="true"></i>';
@@ -25,14 +25,14 @@ import { animateNotice } from './notice.js';
 import { fitAll, TEXT_SCALES } from './fit.js';
 import { syncSound } from './sound.js';
 import { VERSION, REPO } from './version.js';
-import { cleanCode, isCode, newCode } from './net-web.js';
+import { cleanCode, isCode, isJoinCode, newCode } from './net-web.js';
 import { paintClock } from './playtime.js';
 import { checkUpdate, updateWaiting, recentUpdateShown, closeRecentUpdate, updateShown, closeUpdate, legacyApkNote, openUrl, getUpdate, downloadState, installUpdate, updateReminderShown, closeUpdateReminder } from './update.js';
 import { whatsnew, changesFor, updateLabel } from './whatsnew.js';
 import { otaActive, renderOtaSettings } from './ota.js';
 import { backupMarkup, wireBackup } from './backup-ui.js';
-import { humanIcon, playerAppearance, PLAYER_COLOURS, PLAYER_SHAPES } from './player-icons.js';
-import { playerIconPicker, wirePlayerIconPicker } from './player-icon-picker.js';
+import { humanIcon, playerAppearance, PLAYER_COLOURS, PLAYER_SHAPES, seatPlayerColour } from './player-icons.js';
+import { openPlayerIconPicker, playerIconChoiceName, playerIconPicker, wirePlayerIconPicker } from './player-icon-picker.js';
 
 const CATS = ['all', 'animals', 'food', 'household', 'clothing', 'tools', 'tech', 'vehicles', 'buildings',
   'nature', 'weather', 'body', 'people', 'jobs', 'school', 'science', 'sport', 'music', 'feelings',
@@ -1048,23 +1048,13 @@ const boardSummary = (b, lang) => boardMini(b, 47) + boardLabel(b, lang);
 const roomLabel = code => 'Lexling ' + code;
 const timeValue = ({ seconds }) => seconds < 60 ? t('tiles.sec', { n: seconds }) : t('tiles.min', { n: seconds / 60 });
 
-async function copyInvite(text) {
-  if (navigator.clipboard) {
-    try { await navigator.clipboard.writeText(text); return true; } catch { /* use the selection below */ }
-  }
-  const field = document.createElement('textarea'), focused = document.activeElement;
-  field.value = text;
-  field.className = 'tl-clipboard';
-  field.setAttribute('readonly', '');
-  document.body.appendChild(field);
-  field.select();
-  let copied = false;
-  try { copied = document.execCommand('copy'); } finally { field.remove(); if (focused) focused.focus(); }
-  return copied;
+function httpErrorHint(status) {
+  return Number.isInteger(status) && status >= 300 && status <= 599 && status !== 400 && status !== 404
+    ? ` (HTTP ${status})` : '';
 }
 
 export function tilesNewScreen(root, _, refresh, hostKind = null) {
-  const kinds = netKinds();
+  const kinds = netKinds({ legacy: hostKind === 'lan' });
   if (hostKind && !kinds.includes(hostKind)) return tilesOnlineScreen(root);
   const r = remembered('tiles');
   const o = { ...TL_NEW(), lang: settings.newGame.lang || settings.lang };
@@ -1078,12 +1068,12 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
   const firstHuman = o.players.find(player => !player.cpu);
   if (firstHuman) Object.assign(firstHuman, playerAppearance(settings));
   let kind = null, wire, lobby, link, code = '', qrPayload = '', ready = false, opening = null, beat = 0;
-  let handedOff = false, closed = false, starting = false, bigSuggested = o.players.length >= 4;
+  let handedOff = false, closed = false, starting = false, bigSuggested = o.players.length >= 4, pendingJoin = null;
   let dialog = null, drag = null;
   let maxPlayers = hostPlayerLimit(null);
   let approvalManual = o.approvalNeedManual ?? Number.isFinite(o.rules.approvalNeed);
   let vetoManual = o.vetoNeedManual ?? Number.isFinite(o.rules.vetoNeed);
-  const canStart = () => !starting && (!kind || ready) && o.players.length >= 2 && o.players.length <= maxPlayers;
+  const canStart = () => !starting && !pendingJoin && (!kind || ready) && o.players.length >= 2 && o.players.length <= maxPlayers;
   const canRemove = player => !!player && !player.host && o.players.length > 2;
   root.innerHTML = `<div class="app tl-setup" data-screen="new" data-game="tiles">
   ${topbar({ left: backLink(hostKind ? '#/online' : LIST_OF.tiles), right: modeTag('tiles') })}
@@ -1125,14 +1115,14 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
         <details class="tl-setup-details tl-rules">
           <summary><span>${t('tiles.setup.moreRules')}</span><span class="state"></span>${setupChevron}</summary>
           <div class="rules-body"></div>
-          <details class="tl-setup-details tl-assists">
-            <summary>${UI_ICONS.assists}<span>${t('tiles.assists')}</span><span class="state"></span>${setupChevron}</summary>
-            <p class="help">${t('tiles.assists.help')}</p>
-            <div class="tl-hints" id="hints"></div>
-            <div class="assists-body"></div>
-          </details>
           ${nameField()}
           ${howTo('tiles')}
+        </details>
+        <details class="tl-setup-details tl-assists">
+          <summary>${UI_ICONS.assists}<span>${t('tiles.assists')}</span><span class="state"></span>${setupChevron}</summary>
+          <p class="help">${t('tiles.assists.help')}</p>
+          <div class="tl-hints" id="hints"></div>
+          <div class="assists-body"></div>
         </details>`)}
     </form>
   </main>
@@ -1142,6 +1132,13 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
       ${setupIconButton('copy', 'net.copy', SETUP_ICON.copy)}
       ${setupIconButton('qr', 'net.qr', SETUP_ICON.qr)}
       ${setupIconButton('share', 'net.share', SETUP_ICON.share)}
+    </div>
+    <div class="tl-room-approval" hidden>
+      <strong id="tl-join-prompt" data-join-prompt role="status"></strong>
+      <div class="tl-room-approval-actions">
+        <button type="button" class="btn btn-primary" data-room-act="admit">${t('tiles.bt.letIn')}</button>
+        <button type="button" class="btn btn-outline" data-room-act="decline">${t('tiles.bt.refuse')}</button>
+      </div>
     </div>
     <button class="btn btn-primary" type="submit" form="tiles-setup-form"><span data-start-label>${t('new.start')}</span> <span class="arrow">→</span></button>
     <p class="help tl-start-note" id="tl-start-note" role="status" hidden></p>
@@ -1211,20 +1208,27 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
       </button>`;
     }).join('')}</div>`;
     const seat = player ? o.players.indexOf(player) : o.players.length;
-    const appearance = playerAppearance(player ?? {});
+    let appearance = playerAppearance(player ?? {});
+    let iconPicker;
+    const currentAppearance = () => player
+      ? { iconShape: 'star', iconColor: seatPlayerColour(seat), ...appearance }
+      : appearance;
+    // The same preview row as Settings (owner, 2026-12-16): each half shows the choice, an unset half says "Wybierz".
+    const iconRow = () => {
+      const a = currentAppearance(), preview = { iconShape: a.iconShape ?? 'star', iconColor: a.iconColor ?? 'pearl' };
+      const half = (field, caption) => `<button type="button" data-icon-field="${field}" aria-haspopup="dialog"
+        aria-label="${esc(t(caption) + ': ' + playerIconChoiceName(field, a[field]))}">${a[field] === undefined
+          ? '<span class="player-icon player-icon-unset" aria-hidden="true">?</span>' : humanIcon(preview, seat)}<span
+          class="player-icon-caption">${a[field] === undefined ? t('player.choose') : t(caption)}</span></button>`;
+      return `<div class="player-icon-picker" role="group" aria-label="${t('player.icon')}">${half('iconShape', 'player.shapeCaption')}${half('iconColor', 'player.colourCaption')}</div>`;
+    };
     const human = () => {
       const prospective = player ? o.players : [...o.players, { cpu: null }];
       const placeholder = nameOf({ players: prospective.map(x => ({ cpu: x.cpu })) }, seat);
-      const select = (field, label, values, names, current) => `<label class="field"><span>${t(label)}</span>
-        <select class="input" name="${field}">${values.map(value =>
-          `<option value="${value}"${value === current ? ' selected' : ''}>${esc(names(value))}</option>`).join('')}</select></label>`;
       return `<form class="tl-person-form">
         <label class="field"><span>${t('tiles.nameAria', { n: seat + 1 })}</span>
           <input class="input" name="name" maxlength="16" value="${esc(player?.name ?? '')}" placeholder="${esc(placeholder)}" autofocus></label>
-        <span class="tl-person-preview pc${seat}">${humanIcon(appearance, seat)}</span>
-        ${select('iconShape', 'player.shape', PLAYER_SHAPES, value => t('player.shape.' + value), appearance.iconShape ?? 'star')}
-        ${select('iconColor', 'player.colour', ['', ...Object.keys(PLAYER_COLOURS)],
-          value => t(value ? 'accent.' + value : 'tiles.seatColour'), appearance.iconColor ?? '')}
+        ${iconRow()}
         <button type="submit" class="btn btn-primary">${t('save')}</button>
       </form>`;
     };
@@ -1233,7 +1237,8 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     const title = player ? (player.cpu ? levelTitle : personTitle) : addTitle;
     const markup = player ? (player.cpu ? levels() : human()) : types;
     const { dlg, close } = showSetupDialog(title, `<div class="tl-picker-body">${markup}</div>`,
-      {}, 'tl-level-dialog', () => player ? focusPlayer(player) : $('[data-add]') || (added && focusPlayer(added)));
+      { onClose: () => { if (iconPicker?.dlg.open) iconPicker.close(); } },
+      'tl-level-dialog', () => player ? focusPlayer(player) : $('[data-add]') || (added && focusPlayer(added)));
     dlg.setAttribute('aria-label', title);
     const heading = dlg.querySelector('.gs-head .eyebrow'), body = dlg.querySelector('.tl-picker-body');
     const showStep = (title, markup) => {
@@ -1253,24 +1258,31 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
       close();
       if (added) suggestBig();
     };
-    const readAppearance = fields => ({ iconShape: fields.iconShape.value, iconColor: fields.iconColor.value || undefined });
-    body.addEventListener('change', e => {
-      if (e.target.matches('select')) {
-        const preview = body.querySelector('.tl-person-preview');
-        preview.innerHTML = humanIcon(readAppearance(e.target.form.elements), seat);
-      }
-    });
     body.addEventListener('submit', e => {
       e.preventDefault();
-      const fields = e.target.elements;
-      confirm({ name: fields.name.value, ...readAppearance(fields) });
+      if (!player) {
+        const used = o.players.flatMap((other, index) => other.cpu ? [] : [
+          { iconShape: 'star', iconColor: seatPlayerColour(index), ...playerAppearance(other) },
+        ]);
+        appearance.iconShape ??= PLAYER_SHAPES.find(shape => used.every(other => other.iconShape !== shape));
+        appearance.iconColor ??= Object.keys(PLAYER_COLOURS).find(colour => used.every(other => other.iconColor !== colour));
+      }
+      confirm({ name: e.target.elements.name.value, ...appearance });
     });
     dlg.addEventListener('click', e => {
       const button = e.target.closest('button');
       if (!button) return;
-      if (button.hasAttribute('data-player-back')) { showStep(addTitle, types); return; }
+      if (button.hasAttribute('data-player-back')) { appearance = {}; showStep(addTitle, types); return; }
       if (button.dataset.playerType === 'computer') { showStep(levelTitle, levels()); return; }
       if (button.dataset.playerType === 'person') { showStep(personTitle, human()); return; }
+      const field = button.dataset.iconField;
+      if (field) {
+        iconPicker = openPlayerIconPicker(field, currentAppearance(), button, value => {
+          appearance[field] = value;
+          body.querySelector('.player-icon-picker').outerHTML = iconRow();
+        }, seat);
+        return;
+      }
       const level = button.dataset.levelColour;
       if (level) confirm({ cpu: level });
     });
@@ -1325,7 +1337,8 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
       + (k === 'veto' && o.rules.veto ? `<div class="rule"><span class="eyebrow">${t('tiles.r.vetoNeed')}</span><div class="seg"><button type="button" data-veto-step="-1" aria-label="${esc(t('tiles.r.vetoNeed'))} −" ${o.rules.vetoNeed <= 1 ? 'disabled' : ''}>−</button><output>${o.rules.vetoNeed}</output><button type="button" data-veto-step="1" aria-label="${esc(t('tiles.r.vetoNeed'))} +" ${o.rules.vetoNeed >= voterMax() ? 'disabled' : ''}>+</button></div></div>` : '') + (k === 'wordsVote' && o.rules.wordsVote ? `<div class="rule"><span class="eyebrow">${t('tiles.r.approvalNeed')}</span><div class="seg"><button type="button" data-approval-step="-1" aria-label="${esc(t('tiles.r.approvalNeed'))} −" ${o.rules.approvalNeed <= 1 ? 'disabled' : ''}>−</button><output>${o.rules.approvalNeed}</output><button type="button" data-approval-step="1" aria-label="${esc(t('tiles.r.approvalNeed'))} +" ${o.rules.approvalNeed >= voterMax() ? 'disabled' : ''}>+</button></div></div>` : '')).join('');
     const used = helps();
     $('.tl-assists').classList.toggle('used', used.length > 0);
-    $('.tl-assists .state').textContent = used.length ? t('tiles.assists.on', { what: used.join(', ') }) : t('tiles.assists.off');
+    // the closed row says only on / off (owner, 2026-12-12); the help inside explains the rest
+    $('.tl-assists .state').textContent = t(used.length ? 'tiles.assists.on' : 'tiles.assists.off');
     // Keep the practice warning with Assists and leave the Start button on its own (owner, 2026-11-26).
     $('.help-warn').hidden = !used.length;
     $('.help-warn span').textContent = used.length ? t('help.setupPractice') : '';
@@ -1350,9 +1363,11 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     button.disabled = !canStart();
     const reason = $('#tl-start-note');
     // owner 2026-12-01: explain why Start is disabled directly below it.
-    reason.hidden = !kind || o.players.length >= 2;
-    reason.textContent = reason.hidden ? '' : t('net.startMinPlayers');
-    if (reason.hidden) button.removeAttribute('aria-describedby');
+    const note = !pendingJoin && kind && o.players.length < 2 ? 'net.startMinPlayers' : '';
+    reason.hidden = !note;
+    reason.textContent = note ? t(note) : '';
+    if (pendingJoin) button.setAttribute('aria-describedby', 'tl-join-prompt');
+    else if (reason.hidden) button.removeAttribute('aria-describedby');
     else button.setAttribute('aria-describedby', reason.id);
   }
   const paintBoard = wireSetupPicker(root, 'board-size', value => { o.board = value; sync(false); });
@@ -1378,8 +1393,8 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     fitAll(root);
   }
 
-  function roomNote(key = '', vars) {
-    $('.tl-room-note').textContent = key ? t(key, vars) : '';
+  function roomNote(key = '', vars, status) {
+    $('.tl-room-note').textContent = key ? t(key, vars) + httpErrorHint(status) : '';
     $('[data-room-act=retry]').hidden = ready || !key || key === 'net.opening';
     $('[data-room-act=location]').hidden = !key.endsWith('.location');
   }
@@ -1407,7 +1422,7 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
       const state = await wire.state().catch(() => ({}));
       if (closed) return;
       if (kind === 'lan' && state.on === false) { roomNote('net.noWifi'); return; }
-      const hosted = await wire.host(roomLabel(code), code);
+      const hosted = await wire.host(kind === 'web' ? displayName(o.players[0], 0) : roomLabel(code), code);
       if (closed) return;
       code = hosted && hosted.code || code;
       qrPayload = joinPayload({ kind, ...hosted, code });
@@ -1421,13 +1436,16 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
           if (!closed && !handedOff) $('[data-room-act=visible]').hidden = state.visible !== false;
         }).catch(() => {});
       }, 5000);
-    })().catch(() => { if (!closed) roomNote('net.cannotHost'); }).then(() => { opening = null; });
+    })().catch(error => {
+      if (!closed) roomNote(error?.status === 429 ? 'net.web.busy' : 'net.cannotHost', {}, error?.status);
+    }).then(() => { opening = null; });
   }
+  const inviteText = () => t('net.shareText', { code, kind: t('net.kind.' + kind) });
   function chooseRoom(selected) {
     if (kind) return;
     kind = settings.netKind = selected;
     saveSettings();
-    code = newCode();
+    code = kind === 'web' ? '' : newCode();
     wire = net(kind);
     maxPlayers = hostPlayerLimit(kind);
     const previousHost = o.players[0];
@@ -1444,6 +1462,12 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     lobby = createLobbyHost({
       code: () => kind === 'web' ? '' : code,
       snapshot, canJoin: () => o.players.length < maxPlayers, starting: () => starting,
+      onAsk: kind === 'web' ? player => {
+        pendingJoin = player;
+        $('.tl-room-approval').hidden = !player;
+        $('[data-join-prompt]').textContent = player ? t('net.lobby.ask', { name: player.name || t('net.lobby.anonymous') }) : '';
+        paintStart();
+      } : undefined,
       onJoin: ({ address, device, name, iconShape, iconColor }) => {
         const player = { address, device, name, cpu: null, ...playerAppearance({ iconShape, iconColor }) };
         if (kind === 'lan' && address === device) player.device = '';
@@ -1520,19 +1544,16 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     } else if (d.roomAct === 'retry') openRoom();
     else if (d.roomAct === 'location') openLocation(kind);
     else if (d.roomAct === 'visible') visible();
-    else if (d.roomAct === 'qr') showQrFullscreen(qrPayload);
+    else if (d.roomAct === 'admit' && pendingJoin) lobby.admit(pendingJoin.id);
+    else if (d.roomAct === 'decline' && pendingJoin) lobby.decline(pendingJoin.id);
+    else if (d.roomAct === 'qr') showQrFullscreen(qrPayload, kind === 'web' ? inviteText() : '');
     else if (d.roomAct === 'copy' || d.roomAct === 'share') {
       const share = d.roomAct === 'share';
-      const text = share ? t('net.shareText', { code, kind: t('net.kind.' + kind) }) : code;
+      const text = share ? inviteText() : code;
       try {
-        const C = window.Capacitor;
-        const android = share && C?.getPlatform?.() === 'android' ? C.Plugins?.AppUpdate ?? C.registerPlugin?.('AppUpdate') : null;
-        if (android?.shareRoomInvite && await android.shareRoomInvite({ text, title: t('net.share') }).then(() => true, () => false)) return;
-        if (share && navigator.share) await navigator.share({ text });
-        else {
-          const copied = await copyInvite(text);
-          if (!closed) $('.tl-room-note').textContent = t(copied ? 'net.copied' : 'net.copyFailed');
-        }
+        if (share && await shareJoinInvite(qrPayload, text)) return;
+        const copied = await copyInvite(text);
+        if (!closed) $('.tl-room-note').textContent = t(copied ? 'net.copied' : 'net.copyFailed');
       } catch (error) {
         if (error.name !== 'AbortError' && !closed) $('.tl-room-note').textContent = t('net.copyFailed');
       }
@@ -1553,7 +1574,7 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
   $('#tiles-cb').classList.toggle('on', !!settings.tilesCb);
   $('#tiles-cb').setAttribute('aria-checked', !!settings.tilesCb);
   $('[data-assists]').addEventListener('click', () => {
-    $('.tl-rules').open = $('.tl-assists').open = true;
+    $('.tl-assists').open = true;   // its own row under Własne zasady (owner, 2026-12-12)
     $('.tl-assists').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   $('#hints').addEventListener('click', e => {
@@ -1704,8 +1725,8 @@ export function tilesOnlineScreen(root, showUnavailable = false) {
 
 // ── Tiles: Join a room, then follow the host's setup until the game starts ──
 export function tilesJoinScreen(root, chosen, invite) {
-  const kinds = netKinds();
   const requested = invite?.kind || chosen;
+  const kinds = netKinds({ legacy: requested === 'lan' });
   const unavailable = KINDS.includes(requested) && !kinds.includes(requested);
   if (!kinds.length || unavailable) return tilesOnlineScreen(root, unavailable);
   const kind = kinds.includes(requested) ? requested : kinds.includes(settings.netKind) ? settings.netKind : kinds[0];
@@ -1714,7 +1735,7 @@ export function tilesJoinScreen(root, chosen, invite) {
   const suppliedCode = typeof invite === 'string' ? invite : pending.code;
   let gone = false, joined = false, busy = false, searching = false, available = false;
   const inviteCode = pending.code || (kind === 'web' ? pending.address : '') || '';
-  const initialCode = suppliedCode && isCode(suppliedCode) ? suppliedCode : inviteCode;
+  const initialCode = suppliedCode && isJoinCode(kind, suppliedCode) ? suppliedCode : inviteCode;
   let wanted = '', qrName, qrNote = '', stopScanner;
   let party, conn, closeConn, room, address, gameCode, welcome;
   let beat, retry, handshake, searchTimer, readinessTimer;
@@ -1727,7 +1748,7 @@ export function tilesJoinScreen(root, chosen, invite) {
         ${playerIconPicker()}
         <form class="tl-join-form" id="join-form">
           <label for="join-code" class="tl-setup-label">${t('net.web.code')}</label>
-          <div class="tl-coderow"><input class="input" id="join-code" maxlength="9" value="${esc(initialCode || (kind === 'web' ? settings.webCode || '' : ''))}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="KQ7M2P">
+          <div class="tl-coderow"><input class="input" id="join-code" maxlength="9" value="${esc(initialCode || (kind === 'web' && isJoinCode(kind, settings.webCode) ? settings.webCode : ''))}" autocomplete="off" ${kind === 'web' ? 'inputmode="numeric"' : 'autocapitalize="characters"'} spellcheck="false" placeholder="${kind === 'web' ? '012345' : 'KQ7M2P'}">
             <button class="btn btn-primary" type="submit">${t('net.web.join')} <span class="arrow">→</span></button></div>
           <button type="button" class="btn btn-outline" data-scan>${SETUP_ICON.scan}${t('net.scan')}</button>
         </form>
@@ -1743,8 +1764,9 @@ export function tilesJoinScreen(root, chosen, invite) {
   </div>`;
   const $ = sel => root.querySelector(sel);
   const app = root.firstElementChild;
-  const note = (key, vars, dots) => {
-    $('.tl-join-note').innerHTML = (dots ? '<span class="tl-dots" aria-hidden="true"><i></i><i></i><i></i></span> ' : '') + t(key, vars);
+  const note = (key, vars, dots, status) => {
+    $('.tl-join-note').innerHTML = (dots ? '<span class="tl-dots" aria-hidden="true"><i></i><i></i><i></i></span> ' : '') + t(key, vars)
+      + httpErrorHint(status);
     $('[data-location]').hidden = !key.endsWith('.location');
   };
   const roomStatus = key => { $('.tl-guest-status').textContent = t(key); };
@@ -1841,7 +1863,7 @@ export function tilesJoinScreen(root, chosen, invite) {
     party = null;
     if (close) return close().catch(() => {});
   }
-  function fail(key, vars) {
+  function fail(key, vars, status) {
     closeConnection();
     room = null;
     welcome = null;
@@ -1850,7 +1872,7 @@ export function tilesJoinScreen(root, chosen, invite) {
     wanted = '';
     busy = false;
     paint();
-    note(key, { name: esc((found.get(address) || {}).name || address), ...vars });
+    note(key, { name: esc((found.get(address) || {}).name || address), ...vars }, false, status);
     searchTimer = setTimeout(search, 2500);
   }
   function lost() {
@@ -1935,7 +1957,8 @@ export function tilesJoinScreen(root, chosen, invite) {
       const reason = String(e?.message ?? e);
       if (room) return kind === 'web' && /no game/.test(reason) ? fail('net.roomClosed') : lost();
       if (kind !== 'web') return fail(kind !== 'lan' && /permission/.test(reason) ? readinessText(kind, 'denied') : 'net.localJoinFailed');
-      fail(/no game/.test(reason) ? 'net.web.noGame' : /bad code/.test(reason) ? 'net.web.badCode' : 'net.web.joinFailed');
+      fail(/no game/.test(reason) ? 'net.web.noGame' : /bad code/.test(reason) ? 'net.web.badCode'
+        : /busy/.test(reason) ? 'net.web.busy' : 'net.web.joinFailed', {}, e?.status);
       return;
     }
     const close = connection.close || (() => wire.close(connection.id));
@@ -1994,7 +2017,7 @@ export function tilesJoinScreen(root, chosen, invite) {
         return search();
       }
     }
-    if (!isCode(code)) return note('net.web.badCode');
+    if (!isJoinCode(kind, code)) return note(kind === 'web' ? 'net.web.badCode' : 'net.qr.bad');
     enterCode(code);
   });
   function shown(event) {
@@ -2418,6 +2441,8 @@ export async function settingsScreen(root, _, refresh) {
     <a class="settings-section settings-link" data-section="whatsnew" href="#/whatsnew"><span class="category-icon" aria-hidden="true">${UI_ICONS.about}</span><span>${t('wn.title')}</span></a>
     <details class="settings-section" data-section="support"${settingsSections.has('support') ? ' open' : ''}><summary><span class="category-icon" aria-hidden="true">${UI_ICONS.general}</span><span>${t('set.section.support')}</span><span class="category-arrow" aria-hidden="true">⌄</span></summary><div class="section-content">
       ${ota ? '<div data-ota-support></div>' : ''}
+      <div class="row"><div class="row-text"><strong>${t('set.diagnostics')}</strong><span>${t('set.diagnosticsDesc')}</span></div>
+        <button type="button" class="toggle ${on(window.LXDiagnostics?.enabled() === true)}" data-toggle="diagnostics" role="switch" aria-checked="${window.LXDiagnostics?.enabled() === true}" aria-label="${t('set.diagnostics')}"${window.LXDiagnostics ? '' : ' disabled'}></button></div>
       <details><summary>${t('set.technical')}</summary><dl class="kv"><dt>${t('set.vectors')}</dt><dd>${t('set.vectorsReal', { d: dataIndex.dims })}</dd></dl></details>
       ${backupMarkup()}
     </div></details>
@@ -2502,6 +2527,14 @@ export async function settingsScreen(root, _, refresh) {
   root.querySelectorAll('[data-toggle]').forEach(el => el.addEventListener('click', () => {
     const key = el.dataset.toggle;
     if (key === 'sound' || key === 'vibration') return;
+    if (key === 'diagnostics') {
+      const diagnostics = window.LXDiagnostics;
+      if (!diagnostics) return;
+      const active = diagnostics.setEnabled(!diagnostics.enabled());
+      el.classList.toggle('on', active);
+      el.setAttribute('aria-checked', active);
+      return;
+    }
     settings[key] = !settings[key];
     saveSettings();
     el.classList.toggle('on', settings[key]);

@@ -9,7 +9,7 @@ import { playerAppearance } from './player-icons.js';
 import { counts, settings, saveSettings, getSave, getFinished, putSave, recordMove, noteMove, tilesProgress, recordTilesEnd, recordTilesRating, playClock, gameName, newGame as makeSave } from './store.js';
 import { createHost, createGuest, nameJoinedSeat, distinctSeatNames, REACTION_ICONS, REACTION_WINDOW, versionUpdate } from './session.js';
 import { net, netReady, findLanHost } from './net.js';
-import { newCode } from './net-web.js';
+import { cleanCode, isOnlineCode, newCode } from './net-web.js';
 import { takeLobbyLink } from './tiles-lobby.js';
 import { joinPayload, joinQrSvg, showQrFullscreen } from './qr-join.js';
 import { loadWords, resolve } from './engine.js';
@@ -295,7 +295,6 @@ function scoreChart(state, totals) {
       ${ends.map(end => `<g class="pc${end.p}">
         <polyline points="${totals.map((scores, i) => `${x(i).toFixed(2)},${y(scores[end.p]).toFixed(2)}`).join(' ')}"/>
         <circle cx="${x(last)}" cy="${end.y}" r="3"/>
-        ${end.labelY !== end.y ? `<line class="leader" x1="${x(last) + 4}" y1="${end.y}" x2="${x(last) + 10}" y2="${end.labelY}"/>` : ''}
         <text class="value" x="${x(last) + 12}" y="${end.labelY + 4}">${end.score}</text>
       </g>`).join('')}
       <line class="replay-marker" x1="${CHART_LEFT}" x2="${CHART_LEFT}" y1="${CHART_TOP}" y2="${CHART_BOTTOM}" visibility="hidden" aria-hidden="true"/>
@@ -640,7 +639,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   const discovery = !host && kind === 'lan' ? new AbortController() : null;
   let hostingTask;
   let party = null, linkUp = false, linkNote = '', retry = 0, beat = 0, myPhone = '', myWifi = true, roomCode = '';
-  let qrPayload = '', qrImage = '';
+  let qrPayload = '', qrImage = '', webCodeOverride = '';
   let updateNeeded = null;
   let asked = null, hereList = [], ended = '', frozenLive = null;   // host: a phone waiting to be let in; guest: who is there, why it ended
   let moveNotice = '', joining = false, hostStarting = false;
@@ -1561,7 +1560,9 @@ export async function tilesGameScreen(root, id, archived = false) {
       const help = ended === 'version' && updateNeeded
         ? t(updateNeeded.key, updateNeeded.vars) : t('net.ended.' + ended + 'Help', { name });
       html += `<div class="tl-hand tl-wait" role="dialog"><strong>${t('net.ended.' + ended, { name })}</strong><p class="help">${help}</p>${waitingMove() ? `<p class="help">${t('net.moveUnconfirmed')}</p>` : ''}<div class="acts">${
-        ended === 'lost' ? `<button class="btn btn-primary" type="button" data-act="netRetry">${t('tiles.bt.retry')}</button>` : ''}<button class="btn btn-ghost" type="button" data-act="netBack">${t('net.back')}</button></div></div>`;
+        ended === 'lost' ? `<button class="btn btn-primary" type="button" data-act="netRetry">${t('tiles.bt.retry')}</button>` : ''}${
+        kind === 'web' && ['lost', 'wrongHost', 'differentGame', 'refused'].includes(ended)
+          ? `<button class="btn btn-outline" type="button" data-act="netRoomCode">${t('net.web.changeCode')}</button>` : ''}<button class="btn btn-ghost" type="button" data-act="netBack">${t('net.back')}</button></div></div>`;
     }
     if (handOver) {
       html += `<div class="tl-hand pc${S.turn}" role="dialog"><i class="tl-player-icon" aria-hidden="true">${iconOf(S.turn)}</i><strong>${t('tiles.hand.title', { name: esc(nameOf(S, S.turn)) })}</strong><p class="help">${
@@ -2015,8 +2016,28 @@ export async function tilesGameScreen(root, id, archived = false) {
     netLeave() { confirmLeaveLinkedGame(() => replaceRoute('#/games/tiles')); },
     netLetIn() { if (asked) party.letIn(asked.conn, askSeat); },
     netVisible() { visibleDeclined = false; paintOver(); askVisible(false); },
-    netQr() { showQrFullscreen(qrPayload); },
+    netQr() {
+      showQrFullscreen(qrPayload, kind === 'web' && roomCode ? t('net.shareText', { code: roomCode, kind: t('net.kind.web') }) : '');
+    },
     netRefuse() { if (asked) party.refuse(asked.conn); },
+    netRoomCode() {
+      if (kind !== 'web' || host) return;
+      const { dlg, close } = openDialog(t('net.web.changeCode'), `<form class="qr-entry">
+        <label class="eyebrow" for="tiles-new-room-code">${t('net.web.code')}</label>
+        <input class="input" id="tiles-new-room-code" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="012345">
+        <p class="help" role="status"></p><button class="btn btn-primary" type="submit">${t('net.web.join')}</button></form>`);
+      dlg.querySelector('form').addEventListener('submit', event => {
+        event.preventDefault();
+        const code = cleanCode(dlg.querySelector('input').value);
+        if (!isOnlineCode(code)) {
+          dlg.querySelector('[role=status]').textContent = t('net.web.badCode');
+          return;
+        }
+        webCodeOverride = code;
+        close();
+        TOOLS.netRetry();
+      });
+    },
     netRetry() {
       linkNote = '';
       if (host) { paintAll(); return hosting(); }
@@ -2716,9 +2737,9 @@ export async function tilesGameScreen(root, id, archived = false) {
     const timeRows = S.players.map((_, p) => {
       if (cpu(p)) {
         const count = searches.get(p);
-        return count == null ? '' : `<li>${endPlayer(S, p)}<div><strong>${t('tiles.end.considered', {
-          n: num(count), moves: plural(count, 'tiles.end.candidateMoves'),
-        })}</strong></div></li>`;
+        if (count == null) return '';
+        const formatted = count < 10_000 ? count : num(count).replaceAll('\u00a0', '\u202f');
+        return `<li>${endPlayer(S, p)}<div>${t('tiles.end.considered', { n: `<b>${formatted}</b>` })}</div></li>`;
       }
       const late = o.reason === 'resign' ? 0 : o.late?.[p] ?? 0;
       const ms = S.clock?.[p] ?? 0;
@@ -2726,9 +2747,9 @@ export async function tilesGameScreen(root, id, archived = false) {
       return `<li>${endPlayer(S, p)}<div><b>${duration(ms)}</b>${late
         ? `<small>${t('tiles.end.overtime', { n: signedPoints(-late) })}</small>` : ''}</div></li>`;
     }).join('');
-    const wordBonuses = S.players.map(() => ({ D: 0, T: 0 }));
+    const bonuses = S.players.map(() => ({ T: 0, D: 0, t: 0, d: 0 }));
     for (const m of S.moves) if (m.kind === 'play') {
-      for (const k of usedPremiums(S, m)) if (k === 'D' || k === 'T') wordBonuses[m.p][k]++;
+      for (const k of usedPremiums(S, m)) if (k in LABEL) bonuses[m.p][k]++;
     }
     // Help used, person by person (owner, 2026-09-26: "tell exactly how the user was playing - any easier features, or
     // fair and square"): hints by level and their cost, the points hinted words brought, the best move shown, undo
@@ -2769,9 +2790,11 @@ export async function tilesGameScreen(root, id, archived = false) {
       <ul class="tl-time-rows">${timeRows}</ul>
     </section>` : ''}
     <section class="card tl-result-section">
-      <h2 class="eyebrow">${t('tiles.end.wordBonuses')}</h2>
-      <ul class="tl-bonus-rows">${wordBonuses.map((bonuses, p) => `<li>${endPlayer(S, p)}<div>${['D', 'T'].map(k =>
-        `<span>${t('stats.tiles.bonus.' + k)} <b>${num(bonuses[k])}</b></span>`).join('')}</div></li>`).join('')}</ul>
+      <h2 class="eyebrow">${t('tiles.end.bonuses')}</h2>
+      <ul class="tl-bonus-rows">${bonuses.map((counts, p) => `<li>${endPlayer(S, p)}<div>${Object.entries(counts).map(([k, count]) => {
+        const name = t('stats.tiles.bonus.' + k), label = LABEL[k];
+        return `<span><b>${num(count)}</b> × <i class="q ${label}" role="img" aria-label="${name}" title="${name}">${t('tiles.label.' + label)}</i></span>`;
+      }).join('')}</div></li>`).join('')}</ul>
     </section>
     ${scoreChart(S, matchSummary(S).totals)}
     <div class="tl-final">
@@ -3399,6 +3422,10 @@ export async function tilesGameScreen(root, id, archived = false) {
     if (m.id !== game.link.id || m.setup.seed !== S.start.seed) beginRound(startOf(m.setup), m.title, m.id);
     if (m.seatKey) game.link.key = m.seatKey;
     if (kind === 'lan' && m.room) game.link.room = m.room;
+    if (kind === 'web' && webCodeOverride && game.link.conn === webCodeOverride) {
+      game.link.room = game.link.hostAddress = webCodeOverride;
+      webCodeOverride = '';
+    }
     const before = S, had = S.log, now = m.log;
     const prefix = had.length <= now.length && had.every((x, i) => JSON.stringify(x) === JSON.stringify(now[i]));
     const rebuilt = m.seat !== linkMe || !prefix;
@@ -3482,12 +3509,18 @@ export async function tilesGameScreen(root, id, archived = false) {
       const on = await checkConnection();
       if (!app.isConnected || linkUp || S.over || (ended && ended !== 'lost')) return;
       if (!on) return retryLater();
-      const address = kind === 'lan' && game.link.room ? await findLanHost(wire, game.link.room, discovery.signal) : game.link.hostAddress;
+      const address = kind === 'lan' && game.link.room ? await findLanHost(wire, game.link.room, discovery.signal)
+        : webCodeOverride || game.link.hostAddress;
       if (!app.isConnected || !party || linkUp || (ended && ended !== 'lost')) return;
       if (!address) return retryLater();
       const connection = await wire.join(address);   // "connected" does the rest
       if (!party && connection) await (connection.close?.() ?? wire.close(connection.id));
-    } catch { if (party) retryLater(); }
+    } catch (error) {
+      if (party) {
+        if (kind === 'web' && error?.message === 'no game') { ended = 'lost'; paintAll(); }
+        retryLater();
+      }
+    }
     finally { joining = false; }
   }
   const retryLater = () => { clearTimeout(retry); retry = setTimeout(connect, 4000); };
