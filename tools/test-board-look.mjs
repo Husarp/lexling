@@ -305,7 +305,7 @@ const optionsStart = source.indexOf('  const optionsState = ');
 const options = source.slice(optionsStart, source.indexOf('  // ── several phones', optionsStart));
 const context = { iconOf: p => playerIcon(context.S, p), S: { rules: {}, players: [{}, { cpu: true }] }, nameOf: (_, p) => p ? 'Computer' : 'You', esc: s => s,
   firstHistoryRows: 18, histHtml: () => ({ html: '<p>History rows</p>', olderRows: [] }), appendOlderHistory() {},
-  host: false, linked: false, settings, t, BONUS_MARKS, TILE_LOOKS, RATE_LOOKS,
+  host: false, linked: false, roomReactions: () => true, settings, t, BONUS_MARKS, TILE_LOOKS, RATE_LOOKS,
   document, gameOptionsHeading, gameAppearanceRows, gameSoundTab, settingRows, boardMaterialPicker, wireBoardMaterial,
   boardBonusPicker, wireBoardBonus, applyTileLook, paintBoard() { boardPaints++; }, repaint() { repaints++; }, confirmClick() {},
   topics: rules => rules, openRules: (mode, rules) => guideActions.push([mode, rules === context.S.rules]), giveUp() {},

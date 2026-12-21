@@ -176,6 +176,8 @@ for (const [host, expected] of [invites[0], invites[1], invites[3], invites[5]])
   assert.deepEqual(join.joins, [], 'an invitation leaves time to choose a player icon');
   joinButton().click();
   await tick();
+  assert.equal(root.querySelector('.tl-guest-footer').hidden, false, 'Leave room is visible while joining');
+  assert.match(root.querySelector('.tl-guest-footer a').textContent, /Leave room/);
   assert.deepEqual(join.joins, [{ address: expected.address, pair: true }]);
   assert.ok(join.listeners.has('message'));
   join.cleanup();

@@ -5,9 +5,10 @@ import { replaceRoute } from './navigation.js';
 import { CLOSE_ICON } from './close-icon.js';
 import { t, esc, clock, duration, plural, num } from './i18n.js';
 import { BOARD_BONUS_LOOKS, BOARD_MATERIALS } from './board-material.js';
-import { playerAppearance } from './player-icons.js';
+import { playerAppearance, PLAYER_COLOURS } from './player-icons.js';
 import { counts, settings, saveSettings, getSave, getFinished, putSave, recordMove, noteMove, tilesProgress, recordTilesEnd, recordTilesRating, playClock, gameName, newGame as makeSave } from './store.js';
 import { createHost, createGuest, nameJoinedSeat, distinctSeatNames, REACTION_ICONS, REACTION_WINDOW, versionUpdate } from './session.js';
+import { activeTurnClock, approvedTurnTime, CLOCK_HANDOVER_WAIT_MS, remainingTime } from './tiles-clock.js';
 import { net, netReady, findLanHost } from './net.js';
 import { cleanCode, isOnlineCode, newCode } from './net-web.js';
 import { takeLobbyLink } from './tiles-lobby.js';
@@ -648,8 +649,8 @@ export async function tilesGameScreen(root, id, archived = false) {
   // background); goneSince[p] - when it lost the connection. Meanwhile the others play on; the host can skip the move of
   // whoever is on turn, or make a player give up (Options → Players)
   let away = [], goneSince = [], askSeat = -1, visibleDeclined = false, visAsking = false, joinedAs = false;
-  let remoteMs = 0, linkHtml = '', linkDraft = null, sentDraft = null;
-  let reactionTimer = 0, recentReactions = [];
+  let linkHtml = '', linkDraft = null, sentDraft = null;
+  let reactionTimer = 0;
   let findable = null;   // Bluetooth host: can other phones' search find this one now (null: not known)
   const handles = [];
   // one person here (against computers, or on their own phone): their rack is always shown
@@ -674,7 +675,9 @@ export async function tilesGameScreen(root, id, archived = false) {
   let panel = null, histOf = null;   // histOf: the player whose History a score chip opened, or null for everyone's
   let msg = null;             // what just happened, for the message line: { html, err }
   let scoreCount = null, cancelScoreFlight = null, moveAnimation = null, hostAnimating = false;
-  let flightEndedAt = 0, clockResumedAt = null;
+  let flightEndedAt = 0;
+  const turnClock = activeTurnClock(remote(S.turn) ? game.remoteTurnMs : game.turnMs);
+  let clockScope, clockReady = false, clockWaitAt = null, announcedClock, releasedHostTurn;
   // Owner 2026-12-02: while a move's points still count up, the turn stays with its mover on screen (ring, dots, dock,
   // turn sound); the next player's turn shows when the animation ends.
   const turnPaused = () => !!moveAnimation || hostAnimating;
@@ -704,14 +707,17 @@ export async function tilesGameScreen(root, id, archived = false) {
   <main class="main"><div class="tl-play${S.board === 'big' ? ' big-board' : ''}${S.players.length > boardPlayerLimit('classic') ? ' many-players' : ''}">
     <div class="status"></div>
     <div class="tl-bwrap">
-      <div class="tl-board"><div class="tb"></div>${reactions ? '<div class="tl-reaction-pops" aria-live="polite" aria-relevant="additions"></div>' : ''}</div>
+      <div class="tl-board"><div class="tb"></div></div>
       <div id="tl-move-error" class="tl-move-error" role="status" aria-atomic="true" aria-hidden="true"></div>
     </div>
-    <div class="tl-messages"><div class="tl-moves"${reactions ? '' : ' role="status"'}>${reactions ? `<div class="tl-reaction-lane">
+    <div class="tl-messages">${reactions ? `<div class="tl-reaction-pops" aria-live="polite" aria-relevant="additions"
+      style="--reaction-seats:${S.players.length}"${game.link.reactions === false ? ' hidden' : ''}>
+      ${S.players.map((_, p) => `<span class="tl-reaction-slot" data-reaction-seat="${p}"></span>`).join('')}</div>` : ''}
+      <div class="tl-move-area"><div class="tl-moves"${reactions ? '' : ' role="status"'}>${reactions ? `<div class="tl-reaction-lane">
       <div class="tl-reaction-link" role="status"></div>
-      <button type="button" class="btn btn-ghost tl-reaction-toggle" aria-label="${t('tiles.reactions')}" title="${t('tiles.reactions')}" aria-expanded="false" aria-controls="tl-reaction-picker" hidden>${reactionFace}</button>
+      <button type="button" class="btn btn-ghost tl-reaction-toggle" aria-label="${t('tiles.reactions')}" title="${t('tiles.reactions')}" aria-expanded="false" aria-controls="tl-reaction-picker" style="--reaction-window:${REACTION_WINDOW}ms" hidden>${reactionFace}</button>
       </div><div class="tl-move-cards" role="status"></div>
-      <div id="tl-reaction-picker" class="tl-reaction-picker" role="group" aria-label="${t('tiles.reaction.choose')}" hidden>${reactionButtons(REACTION_ICONS)}</div>` : ''}</div><div class="tl-vote" hidden></div></div>
+      <div id="tl-reaction-picker" class="tl-reaction-picker" role="group" aria-label="${t('tiles.reaction.choose')}" hidden>${reactionButtons(REACTION_ICONS)}</div>` : ''}</div><div class="tl-vote" hidden></div></div></div>
     <div class="tl-rack-area"><div class="tl-rack"></div></div>
     <div class="tl-dock"></div>
     <div class="tl-more"></div>
@@ -730,6 +736,8 @@ export async function tilesGameScreen(root, id, archived = false) {
   const motion = $('.tl-motion');
   const motionOn = () => motionAllowed(motion);
   const reactionToggle = $('.tl-reaction-toggle'), reactionPicker = $('.tl-reaction-picker'), reactionPops = $('.tl-reaction-pops');
+  const reactionSlots = reactionPops ? [...reactionPops.children] : [];
+  const reactionExpiry = new Map();
   const reactionLane = $('.tl-reaction-lane'), reactionLink = $('.tl-reaction-link'), moveCards = $('.tl-move-cards') || say;
   const invalidateDrag = () => { dragGeometry = null; };
   const refit = () => { fitAll(root); invalidateDrag(); };
@@ -752,7 +760,8 @@ export async function tilesGameScreen(root, id, archived = false) {
   // the seats without their phone (players out of the game aside)
   const gone = () => host ? party?.missing() ?? [] : hereList.map((x, p) => x || isOut(p) ? -1 : p).filter(p => p >= 0);
   const startWaits = () => (awaitingGuests || hostWaiting || (!started && !S.log.length)) && gone().length > 0;
-  const reactionsOpen = () => app.isConnected && !S.over && !startWaits();
+  const roomReactions = () => game.link?.reactions !== false;
+  const reactionsOpen = () => roomReactions() && app.isConnected && !S.over && !startWaits();
   const reactionsOn = () => reactions && reactionsOpen();
   const pickerOpen = () => reactionPicker && !reactionPicker.hidden;
 
@@ -773,46 +782,42 @@ export async function tilesGameScreen(root, id, archived = false) {
     const on = reactionsOn();
     const show = on && voteEl.hidden && !play.classList.contains('tl-hidden');
     reactionToggle.hidden = !show;
+    reactionPops.hidden = !roomReactions();
     reactionLane.classList.toggle('has-reactions', show);
     reactionToggle.classList.toggle('cooldown', !!reactionTimer);
     reactionToggle.disabled = !!reactionTimer || !netOk() || linkNote.startsWith('net.disconnected.') || (host
       ? !party.here().some((here, p) => here && remote(p)) : !hereList[linkMe]);
     if ((!show || reactionToggle.disabled) && pickerOpen()) openReactions(false);
-    if (!on) reactionPops.textContent = '';
+    if (!on) clearReactionPops();
   }
-  // Many at once (owner 2026-12-02: "5 at once? 10? do they overlap, wait, or scroll?"): the same player's same emoji
-  // again just counts up on its card (×2, ×3), at most 3 cards show, a 4th pushes the oldest out at once - never a queue
-  // (a late reaction means nothing) and never a pile over the board.
-  const MAX_POPS = 3;
+  function clearReactionPops() {
+    for (const [pop, timer] of reactionExpiry) {
+      clearTimeout(timer);
+      pop.remove();
+    }
+    reactionExpiry.clear();
+  }
+
+  // Keep the seat's place even while it has no reaction. The timer also covers clients with animations disabled.
   function showReaction(icon, p) {
-    if (!reactionsOn() || !S.players[p]) return;
-    const same = [...reactionPops.children].find(el => el.dataset.p === String(p) && el.dataset.icon === icon && !el.classList.contains('leaving'));
-    if (same) {
-      const n = (+same.dataset.n || 1) + 1;
-      same.dataset.n = n;
-      let count = same.querySelector('.tl-reaction-count');
-      if (!count) { count = document.createElement('small'); count.className = 'tl-reaction-count'; same.append(count); }
-      count.textContent = '×' + n;
-      same.style.animation = 'none';
-      void same.offsetWidth;   // restart its 3 s on screen
-      same.style.animation = '';
-      return;
-    }
-    const shown = [...reactionPops.children].filter(el => !el.classList.contains('leaving'));
-    for (const old of shown.slice(0, Math.max(0, shown.length - MAX_POPS + 1))) {
-      old.classList.add('leaving');
-      setTimeout(() => old.remove(), 160);
-    }
+    if (!reactionsOn() || !reactionSlots[p] || !S.players[p]) return;
     const pop = document.createElement('span'), img = document.createElement('img');
     pop.dataset.p = p;
     pop.dataset.icon = icon;
     pop.className = 'tl-reaction-pop pc' + p;
-    pop.innerHTML = `<span class="tl-player-icon" aria-hidden="true">${iconOf(p)}</span><b>${esc(nameOf(S, p))}</b>`;
+    const colour = playerAppearance(S.players[p]).iconColor;
+    if (colour) pop.style.setProperty('--pc', PLAYER_COLOURS[colour]);
     img.src = 'img/reactions/' + icon + '.svg';
-    img.alt = t('tiles.reaction.' + icon);
+    img.alt = t('tiles.reaction.announcement', { name: nameOf(S, p), emoji: t('tiles.reaction.' + icon) });
     pop.append(img);
-    pop.addEventListener('animationend', () => pop.remove(), { once: true });
-    reactionPops.append(pop);
+    const expire = () => {
+      clearTimeout(reactionExpiry.get(pop));
+      reactionExpiry.delete(pop);
+      pop.remove();
+    };
+    pop.addEventListener('animationend', expire, { once: true });
+    reactionSlots[p].replaceChildren(pop);
+    reactionExpiry.set(pop, setTimeout(expire, 3000));
   }
   if (reactions) app.addEventListener('click', e => {
     if (reactionToggle.contains(e.target)) {
@@ -823,11 +828,8 @@ export async function tilesGameScreen(root, id, archived = false) {
     const choice = e.target.closest('[data-reaction]');
     openReactions(false);
     if (!choice || !reactionsOn() || reactionToggle.disabled) return;
-    const now = Date.now();
-    recentReactions = recentReactions.filter(at => now - at < REACTION_WINDOW);
-    if (recentReactions.length < 3 && party?.react(choice.dataset.reaction)) recentReactions.push(now);
-    if (recentReactions.length === 3) {
-      reactionTimer = setTimeout(() => { reactionTimer = 0; paintReactionDock(); }, 8000);
+    if (party?.react(choice.dataset.reaction)) {
+      reactionTimer = setTimeout(() => { reactionTimer = 0; paintReactionDock(); }, REACTION_WINDOW);
       paintReactionDock();
     }
     if (!reactionToggle.disabled) reactionToggle.focus();
@@ -858,9 +860,44 @@ export async function tilesGameScreen(root, id, archived = false) {
     if (frozenLive !== null) frozenLive = null;
   }
   const voteMs = () => Math.max(0, frozenLive ?? ((host && !localOpen ? pausedAt : Date.now()) - seenAt));
-  // The watching phone estimates time until the mover's logged time arrives (owner, 2026-11-26).
+  const clockKey = () => `${game.link?.id || ''}:${S.log.length}:${S.turn}`;
+  function rememberTurnClock() {
+    const theirs = remote(S.turn);
+    if (!theirs) game.turnMs = turnClock.elapsed();
+    if (host) game.remoteTurnMs = theirs ? turnClock.elapsed() : 0;
+  }
+  function syncTurnClock() {
+    const key = clockKey();
+    if (key !== clockScope) { clockScope = key; clockReady = false; clockWaitAt = null; }
+    const p = S.turn;
+    const available = !S.over && !S.vote && !turnPaused() && !cpu(p) && document.visibilityState === 'visible'
+      && (!linked || (localOpen && netOk() && !waitingMove()));
+    let running = available && (remote(p) ? !away[p] && !gone().includes(p) : myTurn());
+    if (running && host && remote(p) && party?.clockAware?.(p) && !clockReady) {
+      const now = performance.now();
+      clockWaitAt ??= now;
+      running = now - clockWaitAt >= CLOCK_HANDOVER_WAIT_MS;
+    } else clockWaitAt = null;
+    turnClock.running(running);
+    if (running && linked && !host && p === linkMe && announcedClock !== key) {
+      announcedClock = key;
+      party?.clockReady?.(turnClock.elapsed());
+    }
+  }
+  function acceptClockReady(seat, ms) {
+    if (seat !== S.turn || S.over || S.vote || turnPaused() || !netOk() || away[seat]) return;
+    syncTurnClock();
+    if (clockReady) return;
+    // The guest only becomes ready after seeing the handover and completing its own animation.
+    // The host can retire its earlier estimate once, at that point.
+    clockReady = true;
+    const wait = clockWaitAt === null ? 0 : performance.now() - clockWaitAt;
+    turnClock.reset(approvedTurnTime(turnClock.elapsed(), ms, wait));
+    syncTurnClock();
+    paintClock();
+  }
   // What runs now (the vote timer during a vote); frozen while the host is lost.
-  const runMs = () => frozenLive ?? (S.vote ? voteMs() : remote(S.turn) ? remoteMs : game.turnMs || 0);
+  const runMs = () => frozenLive ?? (S.vote ? voteMs() : turnClock.elapsed());
   // Owner 2026-12-03: the mover's clock stands still during the veto / approval vote.
   const liveMs = () => S.vote || turnPaused() ? 0 : runMs();
   const turnMs = () => (S.used || 0) + liveMs();
@@ -914,13 +951,14 @@ export async function tilesGameScreen(root, id, archived = false) {
     rackOf(p).map(x => `<i class="mtl${x === BLANK ? ' bl' : ''}">${x === BLANK ? '' : `${esc(x)}<i class="p">${valueOf(lang, x)}</i>`}</i>`).join('')}</span></div>`).join('')}</div>`;
   // Each person's score card shows their countdown, or elapsed time with no limit.
   function paintClock() {
+    syncTurnClock();
     const T = S.rules.time;
     S.players.forEach((x, p) => {
       if (x.cpu) return;
       const el = status.querySelector(`.ps.pc${p} .tm`);
       if (!el) return;
-      const left = T ? T.seconds * 1000 - (T.per === 'game' ? timeOf(p) : p === S.turn ? turnMs() : 0) : null;
-      el.querySelector('.tm-value').textContent = T ? (left < 0 ? '−' : '') + clock(Math.ceil(Math.abs(left) / 1000) * 1000) : mmss(timeOf(p));
+      const left = T ? remainingTime(T.seconds * 1000, T.per === 'game' ? timeOf(p) : p === S.turn ? turnMs() : 0) : null;
+      el.querySelector('.tm-value').textContent = T ? clock(Math.ceil(left / 1000) * 1000) : mmss(timeOf(p));
       el.classList.toggle('low', !!T && left < (T.per === 'move' ? 10000 : 60000));
     });
   }
@@ -1229,7 +1267,7 @@ export async function tilesGameScreen(root, id, archived = false) {
   }
   function linkLine() {
     if (S.over) return '<p class="mc-link"></p>';
-    const line = (cls, text, dots, p, timer = false) => `<p class="mc-link ${cls}${timer ? ' timed' : ''}"><i class="${p === undefined ? 'ld' : 'tl-player-icon pc' + p}" aria-hidden="true">${p === undefined ? '' : iconOf(p)}</i><span>${text}</span>${dots ? thinkingDots : ''}${timer ? thinkingTime() : ''}</p>`;
+    const line = (cls, text, dots, p, timer = false) => `<p class="mc-link ${cls}"><i class="${p === undefined ? 'ld' : 'tl-player-icon pc' + p}" aria-hidden="true">${p === undefined ? '' : iconOf(p)}</i><span>${text}</span>${dots ? thinkingDots : ''}${timer ? thinkingTime() : ''}</p>`;
     const notice = linkNotice();
     if (notice) return line(moveNotice || !netOk() ? 'down' : 'on', notice, !moveNotice);
     if (turnPaused()) return '<p class="mc-link"></p>';
@@ -1634,7 +1672,6 @@ export async function tilesGameScreen(root, id, archived = false) {
     }
     if (!advance || !app.isConnected || S.over) return;
     if (completed && count) flightEndedAt = Date.now();
-    if (!hostAnimating) clockResumedAt = Date.now();
     next();
     if (host) party?.announce();
   }
@@ -1780,8 +1817,12 @@ export async function tilesGameScreen(root, id, archived = false) {
   }
   // Every action goes through here: into the engine (apply), the save, what the message line says, the next turn.
   function act(action, fromLink = false, candidates, replaying = false) {
+    syncTurnClock();
+    const deadline = S.rules.time;
+    if (!fromLink && myTurn() && deadline?.per === 'move' && turnMs() >= deadline.seconds * 1000
+        && ['place', 'pass', 'exchange', 'challenge', 'hint'].includes(action.type)) action = { type: 'timeout' };
     if (linked && !host && !fromLink) {
-      const move = guestAction({ ...action, ms: action.type === 'hint' ? 0 : game.turnMs || 0 });
+      const move = guestAction({ ...action, ms: action.type === 'hint' ? 0 : liveMs() });
       if (!move || !party?.move(S.log.length, move)) return false;
       moveNotice = '';
       paintAll();
@@ -1790,7 +1831,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     const p = S.turn, before = S, rackBefore = [...S.racks[p]];
     const animate = !replaying && document.visibilityState !== 'hidden' && motionOn() && motion.offsetWidth;
     if (!cpu(p)) redoStack = [];   // a new move: nothing to redo any more
-    if (!cpu(p) && !fromLink && !['vote', 'voteEnd'].includes(action.type)) action = { ...action, ms: game.turnMs || 0 };
+    if (!cpu(p) && !fromLink && !['vote', 'voteEnd'].includes(action.type)) action = { ...action, ms: liveMs() };
     let after;
     try { after = apply(before, action, isWord); } catch (e) { msg = { html: esc(e.message), err: true }; paintSay(); return false; }
     const added = after.moves.slice(before.moves.length), played = added.findLast(m => m.kind === 'play'), vetoed = added.findLast(m => m.kind === 'vetoed');
@@ -1805,14 +1846,16 @@ export async function tilesGameScreen(root, id, archived = false) {
     if (added.length) game.evals[after.moves.length - 1] = evaluation;
     finishMoveAnimation();
     flightEndedAt = 0;
-    if (after.turn !== before.turn) clockResumedAt = null;
     S = after;
     if (S.turn !== before.turn) turnStartedAt = null;
     if (guestHint) {
       countHint(p, action.level);
       if (draft[0]?.hint === action.level) turnHints.push({ level: action.level, key: keyOf(placedOf()) });
     }
-    if (before.turn !== S.turn || before.vote || !(action.type === 'hint' || (action.type === 'resign' && action.p !== p))) remoteMs = 0;
+    const keepClock = S.turn === p && !before.vote && !S.vote
+      && ((action.type === 'hint' && (guestHint || !action.ms)) || (action.type === 'resign' && action.p !== p));
+    if (keepClock) clockScope = clockKey();
+    else turnClock.reset();
     game.state = S;
     seeVote();
     // the statistics, as it is played (owner, 2026-09-28): a move of this device's own player makes the game count; the
@@ -1822,7 +1865,8 @@ export async function tilesGameScreen(root, id, archived = false) {
       recordMove(game, statsNow());
     } else noteMove(game, statsNow());
     if (own && (played || action.type === 'exchange')) drew(p, rackBefore, played ? played.placed.map(x => x.blank ? BLANK : x.ch) : action.tiles);
-    if (!guestHint) game.turnMs = 0;
+    if (!keepClock && remote(S.turn)) game.turnMs = 0;
+    rememberTurnClock();
     const keepDraft = linked && !host && own && S.turn === p && !S.vote && !S.over
       && (guestHint || (action.type === 'resign' && action.p !== p));
     if (!keepDraft) resetTurn(!!S.vote || (!!before.vote && S.turn === p));
@@ -2053,7 +2097,7 @@ export async function tilesGameScreen(root, id, archived = false) {
       if (!back) return;
       S = back.state;
       turnStartedAt = null;
-      clockResumedAt = null;
+      turnClock.reset();
       flightEndedAt = 0;
       if (game.dictionary) game.dictionary.logLength = back.dictionaryLength;
       game.state = S;
@@ -2125,7 +2169,7 @@ export async function tilesGameScreen(root, id, archived = false) {
       if (game.dictionary) game.dictionary.logLength = Math.min(game.dictionary.logLength, back.log.length);
       S = keepSavedMove(back);
       turnStartedAt = null;
-      clockResumedAt = null;
+      turnClock.reset();
       flightEndedAt = 0;
       game.state = S;
       game.evals = (game.evals ?? []).slice(0, S.moves.length);
@@ -2984,7 +3028,10 @@ export async function tilesGameScreen(root, id, archived = false) {
           ['tilesUnder', t('tiles.under'), t('tiles.underHelp'), ['rating', 'rarity', 'both'].map(v => [v, t('tiles.under.' + v)])],
         ];
         const people = host ? hostSection() : `<ul class="op-players">${S.players.map((_, p) => `<li><div class="op-who pc${p}"><i class="tl-player-icon" aria-hidden="true">${iconOf(p)}</i><span>${esc(nameOf(S, p))}</span></div></li>`).join('')}</ul>`;
-        return `${gameOptionsHeading('online', 'net.players')}${people}${settingRows(items)}${host ? `<button class="btn btn-ghost btn-danger op-end" type="button">${t('net.endGame')}</button>` : ''}`;
+        const reactionSwitch = host ? `<div class="gs-row"><div class="row-text"><strong>${t('tiles.reactions')}</strong>
+          <span>${t('tiles.reaction.hostHelp')}</span></div><button type="button" class="toggle${roomReactions() ? ' on' : ''}"
+          role="switch" aria-label="${t('tiles.reactions')}" aria-checked="${roomReactions()}" data-allow-reactions></button></div>` : '';
+        return `${gameOptionsHeading('online', 'net.players')}${people}${reactionSwitch}${settingRows(items)}${host ? `<button class="btn btn-ghost btn-danger op-end" type="button">${t('net.endGame')}</button>` : ''}`;
       },
       wire(panel, close) {
         // The host's rating rules can hide the best move even when the player usually sees it.
@@ -2997,6 +3044,16 @@ export async function tilesGameScreen(root, id, archived = false) {
           }
         }
         const refitDialog = () => fitAll(panel.closest('dialog'));
+        const reactionSwitch = panel.querySelector('[data-allow-reactions]');
+        if (reactionSwitch) reactionSwitch.addEventListener('click', () => {
+          game.link.reactions = !roomReactions();
+          reactionSwitch.setAttribute('aria-checked', roomReactions());
+          reactionSwitch.classList.toggle('on', roomReactions());
+          putSave(game);
+          party?.announce();
+          paintReactionDock();
+          refit();
+        });
         const skipNow = panel.querySelector('[data-skipturn]');
         if (skipNow) confirmClick(skipNow, () => { close(); skipTurn(); }, refitDialog);
         panel.querySelectorAll('[data-remove]').forEach(b => confirmClick(b, () => { close(); removeSeat(+b.dataset.remove); }, refitDialog));
@@ -3143,6 +3200,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     const open = !nativePaused && document.visibilityState === 'visible';
     if (open === localOpen) return;
     localOpen = open;
+    syncTurnClock();
     if (host) {
       if (!open) pausedAt = Date.now();
       else if (S.vote) seenAt += Date.now() - pausedAt;
@@ -3161,18 +3219,22 @@ export async function tilesGameScreen(root, id, archived = false) {
       if (S.vote && frozenLive !== null) seenAt = Date.now() - frozenLive;
       frozenLive = null;
     } else if (frozenLive === null) frozenLive = runMs();
+    syncTurnClock();
   }
   // Only live messages carry the pause. The move log and saves remain playable by older versions.
   const turnAnimationState = () => ({ id: game.link.id, n: S.log.length, active: !!moveAnimation && !S.over });
   function hostAnimationAt(m, n = S.log.length) {
     const state = m.turnAnimation;
-    return state && state.id === game.link.id && state.n === n && typeof state.active === 'boolean' ? state.active : null;
+    if (!state || state.id !== game.link.id || state.n !== n || typeof state.active !== 'boolean') return null;
+    const key = `${state.id}:${n}`;
+    if (!state.active) releasedHostTurn = key;
+    return state.active && releasedHostTurn !== key;
   }
   function setHostAnimating(active) {
     if (hostAnimating === active) return;
     hostAnimating = active;
     turnStartedAt = null;
-    if (!turnPaused()) clockResumedAt = Date.now();
+    syncTurnClock();
   }
   async function startLink() {
     const lobbyConn = joinedAs ? game.link.conn : null;
@@ -3188,13 +3250,14 @@ export async function tilesGameScreen(root, id, archived = false) {
       const known = game.link.seats ?? (game.link.peer ? [null, { address: game.link.peer.address, device: game.link.peer.name }] : []);
       const active = known.map(seat => handoff?.active.find(p => p.address === seat?.address));
       party = createHost({ players: S.players.length, me: linkMe, known, active, local: onHost, locked: started, usable: p => !isOut(p),
-        reactionsOpen, onReaction: showReaction,
-        extra: () => ({ away, waiting: awaitingGuests, turnAnimation: turnAnimationState(),
+        reactionsOpen, onReaction: showReaction, onClockReady: acceptClockReady,
+        extra: () => ({ away, waiting: awaitingGuests, reactions: roomReactions(), turnAnimation: turnAnimationState(),
           ...(draftIsCurrent(linkDraft) ? { draft: linkDraft } : {}) }),
         onApp: (p, open) => { away[p] = !open; party.announce(); paintAll(); },
         onDraft: (p, m) => { if (receiveDraft(m, p)) party.draft(m); },
         game: () => ({ id: game.link.id, title: gameName(game), host: linkMe, started, room: game.link.room,
-          setup: setupOf(), log: S.log, turnElapsed: turnElapsed() }),
+          setup: setupOf(), log: S.log, turnElapsed: turnElapsed(),
+          turnClock: { n: S.log.length, p: S.turn, ms: turnClock.elapsed(), ready: clockReady } }),
         restore: restoreMoves,
         onConflict: () => { linkNote = 'net.saveConflictHost'; paintAll(); },
         // a phone's move: its seat's turn (giving up: its own seat, any time), everyone there, the game where the phone
@@ -3207,12 +3270,18 @@ export async function tilesGameScreen(root, id, archived = false) {
           if (action.type === 'voteEnd' || action.type === 'end' || action.removed || (S.vote && action.type === 'timeout')) return false;
           if (S.over || n !== S.log.length || isOut(seat)
             || (action.type === 'resign' ? action.p !== seat : S.turn !== seat)) return false;
-          const clean = guestAction(action);
+          let clean = guestAction(action);
           if (!clean) return false;
-          if (clean.ms && clockResumedAt !== null) {
-            const ms = Math.min(clean.ms, Math.max(0, Date.now() - clockResumedAt));
-            if (ms) clean.ms = ms;
-            else delete clean.ms;
+          if (seat === S.turn && clean.type !== 'hint') {
+            syncTurnClock();
+            // A legal move proves the guest saw the handover, even if its earlier readiness notice was lost.
+            const wait = clockWaitAt === null ? 0 : performance.now() - clockWaitAt;
+            const ms = approvedTurnTime(turnClock.elapsed(), clean.ms || 0, wait);
+            const time = S.rules.time;
+            const limit = time?.per === 'move' ? remainingTime(time.seconds * 1000, S.used || 0) : Infinity;
+            if (clean.type === 'timeout' && (!Number.isFinite(limit) || ms < limit)) return false;
+            if (!S.vote && clean.type !== 'resign' && ms >= limit) clean = { type: 'timeout', ms };
+            else clean = { ...clean, ms };
           }
           thinking = false;
           return act(clean, true);
@@ -3277,11 +3346,22 @@ export async function tilesGameScreen(root, id, archived = false) {
           return act(m.a, true);
         },
         names: m => setNames(m.names, m.appearances),
+        turnAnimation: m => {
+          const animating = hostAnimationAt(m);
+          if (animating !== null && hostAnimating !== animating) {
+            setHostAnimating(animating);
+            next();
+          }
+        },
         here: m => {
           const animating = hostAnimationAt(m);
           if (animating !== null) setHostAnimating(animating);
           if (pickerOpen() && hereList.some((here, p) => here && !m.here[p])) openReactions(false);
           hereList = m.here; away = m.away ?? []; hostWaiting = m.waiting === true;
+          if (typeof m.reactions === 'boolean' && m.reactions !== roomReactions()) {
+            game.link.reactions = m.reactions;
+            putSave(game);
+          }
           if (!hereList[S.turn]) linkDraft = null;
           if (netOk() && !S.over) next();
           else paintAll();
@@ -3361,9 +3441,8 @@ export async function tilesGameScreen(root, id, archived = false) {
     game.statsDone = game.achDone = game.achRareDone = S.moves.length;
     game.turnMs = 0;
     turnStartedAt = null;
-    clockResumedAt = null;
+    turnClock.reset();
     flightEndedAt = 0;
-    remoteMs = 0;
     linkDraft = sentDraft = null;
     resetTurn();
     seeVote();
@@ -3376,7 +3455,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     endStepWaiting = false;
     finishMoveAnimation();
     hostAnimating = false;
-    clockResumedAt = null;
+    turnClock.reset();
     flightEndedAt = 0;
     const link = { ...game.link, id: roundId };
     const fields = { mode: 'tiles', lang, state, link, name: game.name, firstSet: true };
@@ -3393,9 +3472,9 @@ export async function tilesGameScreen(root, id, archived = false) {
     voteAt = lastVote = sentVote = voteResult = null;
     msg = null; panel = null; hintPaid = 0; redoStack = [];
     motion.textContent = '';
-    remoteMs = 0; linkDraft = sentDraft = null;
+    linkDraft = sentDraft = null;
     if (pickerOpen()) openReactions(false);
-    if (reactionPops) reactionPops.textContent = '';
+    clearReactionPops();
     shown = solo;
     resetTurn();
     app.querySelector('.topbar')?.remove();
@@ -3413,6 +3492,8 @@ export async function tilesGameScreen(root, id, archived = false) {
     next();
   }
   function welcomed(m) {
+    game.link.reactions = m.reactions !== false;
+    announcedClock = null;
     hereList = m.here;
     away = m.away ?? [];
     hostWaiting = m.waiting === true;
@@ -3431,7 +3512,7 @@ export async function tilesGameScreen(root, id, archived = false) {
     const rebuilt = m.seat !== linkMe || !prefix;
     if (rebuilt) {
       finishMoveAnimation();
-      clockResumedAt = null;
+      turnClock.reset();
       linkMe = solo = shown = game.link.me = m.seat;
       S = now.reduce((st, x) => apply(st, x, isWord), startOf(m.setup));
       game.state = S;
@@ -3439,7 +3520,6 @@ export async function tilesGameScreen(root, id, archived = false) {
       game.achDone = game.achRareDone = S.moves.length;   // a rebuilt history counts only from now (owner, 2026-11-14)
       game.evals = [];
       redoStack = [];
-      remoteMs = 0;
       resetTurn();
     } else {
       if (Array.isArray(m.setup.hostLocal)) S = game.state = { ...S, hostLocal: m.setup.hostLocal };
@@ -3447,6 +3527,10 @@ export async function tilesGameScreen(root, id, archived = false) {
       for (let i = had.length; i < now.length && !S.over; i++) { thinking = false; act(now[i], true, undefined, true); }
     }
     setHostAnimating(hostAnimationAt(m) === true);
+    const sample = m.turnClock;
+    if (!S.vote && sample?.n === S.log.length && sample.p === S.turn && Number.isFinite(sample.ms)
+        && sample.ms >= 0 && sample.ms <= 3600000
+        && (remote(S.turn) || (sample.ready && turnClock.elapsed() === 0))) turnClock.reset(sample.ms);
     if (!turnPaused() && Number.isFinite(m.turnElapsed) && m.turnElapsed >= 0) turnStartedAt = Date.now() - m.turnElapsed;
     else if (rebuilt) turnStartedAt = null;
     linkDraft = m.draft?.placing === true && draftIsCurrent(m.draft) ? m.draft : null;
@@ -3607,10 +3691,11 @@ export async function tilesGameScreen(root, id, archived = false) {
     viewport.addEventListener('resize', invalidateDrag);
   }
   // the time a person takes: counted only while it is their turn on screen (the clock, per move or per game)
+  document.addEventListener('visibilitychange', syncTurnClock);
   const tick = setInterval(() => {
     if (!app.isConnected) return clearInterval(tick);
+    syncTurnClock();
     if (S.over || turnPaused() || (linked && (!localOpen || !netOk()))) return;
-    const elapsedTick = clockResumedAt === null ? 1000 : Math.min(1000, Math.max(0, Date.now() - clockResumedAt));
     if (thinking) paintThinkingTime();
     if (S.vote) {
       seeVote();
@@ -3621,13 +3706,13 @@ export async function tilesGameScreen(root, id, archived = false) {
       }
       paintVote();
     } else if (remote(S.turn)) {
-      if (!cpu(S.turn) && netOk() && !away[S.turn] && !gone().includes(S.turn)) remoteMs += elapsedTick;
+      rememberTurnClock();
       paintLinkLine();
       paintClock();
       return;   // only the mover can run out of time on their phone
     } else {
       if (!myTurn() || document.visibilityState !== 'visible') return;
-      game.turnMs = (game.turnMs || 0) + elapsedTick;
+      rememberTurnClock();
     }
     paintClock();
     const T = S.rules.time;
@@ -3674,8 +3759,10 @@ export async function tilesGameScreen(root, id, archived = false) {
     closeOptions?.();
     if (linked) { stopLink(); if (kind === 'bt' || kind === 'near') remindBt(); }
     document.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('visibilitychange', syncTurnClock);
     clearInterval(tick);
     clearTimeout(reactionTimer);
+    clearReactionPops();
     cells.disconnect();
     resize.disconnect();
     stopCheckViewport();

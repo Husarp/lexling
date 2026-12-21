@@ -59,8 +59,9 @@ check(declarations('.reactions-open .tl-reaction-link,.reactions-open .tl-move-c
 check(declarations('.tl-reaction-toggle.close-button::before').includes('content:none') &&
   declarations('.tl-reaction-toggle.close-button:focus').includes('outline:none;box-shadow:none'), true,
   'the close icon suppresses both the press background and the focus frame');
-check(declarations('.tl-reaction-pops').includes('flex-wrap:wrap') && declarations('.tl-reaction-pops').includes('gap:6px'), true,
-  'simultaneous reactions wrap into spaced rows');
+check(declarations('.tl-reaction-pops').includes('grid-template-columns:repeat(var(--reaction-seats),minmax(0,1fr))') &&
+  !declarations('.tl-reaction-pops').includes('position:absolute'), true,
+  'simultaneous reactions stay within fixed slots outside the board');
 check(declarations('.tl-reaction-pop').includes('animation:tl-reaction-hop 3s both') &&
   css.includes('animation-name:tl-reaction-fade;animation-duration:3s!important'), true,
   'reactions last three seconds with both motion preferences');
@@ -154,61 +155,61 @@ try {
   let unlock, now = realNow();
   Date.now = () => now;
   globalThis.setTimeout = (fn, ms, ...args) => {
-    if (ms !== 8000) return realSetTimeout(fn, ms, ...args);
+    if (ms !== REACTION_WINDOW) return realSetTimeout(fn, ms, ...args);
     unlock = fn;
     return 0x7fffffff;
   };
+  const strip = $('.tl-reaction-pops');
+  const reserved = [...strip.children];
+  check([strip.closest('.tl-board'), reserved.map(slot => slot.dataset.reactionSeat)],
+    [null, ['0', '1', '2']], 'seat slots have permanent positions outside the board');
   $('[data-reaction=heart]').click();
   const local = $('.tl-reaction-pop');
   check([picker.hidden, toggle.disabled, sent.at(-1), local.querySelector('img').alt], [
-    true, false, { t: 'reaction', id: 'game', p: 0, icon: 'heart' }, 'Czerwone serce',
-  ], 'sending a reaction closes the picker, relays once and animates locally');
-  check([local.querySelector('b').textContent, !!local.querySelector('.tl-player-icon .player-star'), local.classList.contains('pc0')],
-    ['Ania', true, true], 'the local reaction shows the name, icon and seat');
+    true, true, { t: 'reaction', id: 'game', p: 0, icon: 'heart' }, 'Ania — reakcja: Czerwone serce',
+  ], 'the first send closes the picker, announces its sender accessibly, and starts the cooldown');
+  check([local.textContent, local.classList.contains('pc0'), local.parentElement === reserved[0]],
+    ['', true, true], 'the visible reaction uses its own seat colour without a player name');
+  check(toggle.classList.contains('cooldown'), true, 'the toggle shows the five-second cooldown indicator');
   local.dispatchEvent(new window.Event('animationend'));
-  check($('.tl-reaction-pop'), null, 'the animation removes the reaction');
-  toggle.click();
-  $('[data-reaction=wink]').click();
-  check(toggle.disabled, false, 'two quick sends leave the toggle enabled');
-  toggle.click();
-  $('[data-reaction=joy]').click();
-  check([toggle.disabled, toggle.classList.contains('cooldown'), picker.hidden],
-    [true, true, true], 'the third quick send closes the picker and starts the cooldown indicator');
-  toggle.click();
-  check(picker.hidden, true, 'the disabled button stays closed');
-  now += 8000;
-  unlock();
-  check([toggle.disabled, toggle.classList.contains('cooldown')], [false, false], 'the toggle unlocks after eight seconds');
+  check([$('.tl-reaction-pop'), [...strip.children]], [null, reserved], 'expiry leaves the empty seat slots unchanged');
   const sentBefore = sent.length;
   toggle.click();
-  $('[data-reaction=joy]').click();
-  check([toggle.disabled, sent.length], [true, sentBefore], 'a fourth attempt inside the ten-second window locks without sending');
-  now += 8000;
+  check([picker.hidden, sent.length], [true, sentBefore], 'the disabled button stays closed during cooldown');
+  now += REACTION_WINDOW;
   unlock();
+  check([toggle.disabled, toggle.classList.contains('cooldown')], [false, false], 'the toggle unlocks after five seconds');
   toggle.click();
   $('[data-reaction=snail]').click();
-  check([toggle.disabled, sent.at(-1).icon], [false, 'snail'], 'an expired window permits a fresh send');
+  check([toggle.disabled, sent.at(-1).icon], [true, 'snail'], 'an expired window permits a fresh send');
 
   peer({ t: 'reaction', id: 'game', icon: 'rage' });
   peer({ t: 'reaction', id: 'game', p: 0, icon: 'heart' }, 'other');
-  const incoming = [...document.querySelectorAll('.tl-reaction-pop')].slice(-2);
-  check(incoming.map(pop => [pop.querySelector('b').textContent, !!pop.querySelector('.tl-player-icon .player-star'),
-    pop.className.replace(' leaving', ''), pop.querySelector('img').alt]), [
-    ['Bartek', true, 'tl-reaction-pop pc1', 'Wściekłość'],
-    ['Celina', true, 'tl-reaction-pop pc2', 'Czerwone serce'],
-  ], 'simultaneous incoming reactions show each connection’s sender and translated emoji');
-  // owner 2026-12-02: many at once - repeats count up, at most 3 cards, the oldest leaves
-  peer({ t: 'reaction', id: 'game', icon: 'rage' });
-  const live = () => [...document.querySelectorAll('.tl-reaction-pop:not(.leaving)')];
-  check(live().filter(pop => pop.querySelector('b').textContent === 'Bartek').map(pop => pop.querySelector('.tl-reaction-count')?.textContent),
-    ['×2'], 'the same player sending the same emoji again counts up on one card');
+  const incoming = reserved.slice(1).map(slot => slot.firstElementChild);
+  check(incoming.map(pop => [pop.textContent, pop.className, pop.querySelector('img').alt]), [
+    ['', 'tl-reaction-pop pc1', 'Bartek — reakcja: Wściekłość'],
+    ['', 'tl-reaction-pop pc2', 'Celina — reakcja: Czerwone serce'],
+  ], 'simultaneous reactions keep their own positions and identify senders accessibly');
   peer({ t: 'reaction', id: 'game', icon: 'joy' });
-  peer({ t: 'reaction', id: 'game', p: 0, icon: 'clap' }, 'other');
-  check(live().length <= 3, true, 'never more than three reactions on screen');
+  check(reserved[1].firstElementChild, incoming[0], 'another reaction from the same player is ignored during cooldown');
+  incoming[0].dispatchEvent(new window.Event('animationend'));
+  check([reserved[1].firstElementChild, reserved[2].firstElementChild], [null, incoming[1]],
+    'one reaction expiring does not move the other');
   $('[data-act=options]').click();
   const dlg = document.querySelector('.game-options');
   dlg.querySelector('[data-tab=players]').click();
-  check(dlg.querySelector('[data-key=tilesReactions]'), null, 'game options omit the reactions preference');
+  const allow = dlg.querySelector('[data-allow-reactions]');
+  check(allow.getAttribute('aria-checked'), 'true', 'the host can manage reactions during play');
+  allow.click();
+  check([allow.getAttribute('aria-checked'), strip.hidden, toggle.hidden, sent.at(-1).reactions],
+    ['false', true, true, false], 'disabling reactions hides the picker and informs guests');
+  now += REACTION_WINDOW;
+  unlock();
+  const before = sent.length;
+  peer({ t: 'reaction', id: 'game', icon: 'joy' });
+  check([sent.length, $('.tl-reaction-pop')], [before, null], 'the host stops incoming reactions while disabled');
+  allow.click();
+  check([strip.hidden, toggle.hidden, sent.at(-1).reactions], [false, false, true], 'the host can re-enable reactions');
   dlg.querySelector('.gs-close').click();
   toggle.click();
   listeners.get('disconnected')({ id: 'phone' });

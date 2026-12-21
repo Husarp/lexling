@@ -1816,7 +1816,10 @@ dialog.qr-fullscreen{top:0;right:0;bottom:0;left:0;width:100%;height:100%;max-wi
 .tl-device:disabled{opacity:.5;cursor:default}
 @media (hover:hover){.tl-device:not(:disabled):hover{border-color:var(--accent)}}
 /* two phones (0.52.3): the other player's state above the move cards - a dot: green connected, amber not */
-.tl-moves .mc-link{display:flex;align-items:center;justify-content:center;gap:6px;margin:0 0 4px;min-height:16px;font-size:12px;line-height:16px;color:var(--text-muted);text-align:center}
+.tl-moves .mc-link{display:grid;grid-template-columns:16px minmax(0,1fr) 18px 5ch;align-items:center;column-gap:6px;margin:0 0 4px;min-height:16px;font-size:12px;line-height:16px;color:var(--text-muted);text-align:start}
+.tl-moves .mc-link>i{justify-self:center}
+.tl-moves .mc-link .tl-dots{grid-column:3}
+.tl-moves .mc-link .tl-thinking-time{grid-column:4}
 .tl-moves .mc-link .ld{flex:none;width:7px;height:7px;border-radius:50%;background:var(--lt-hit)}
 .tl-moves .mc-link .tl-player-icon{width:16px;height:16px}
 .tl-moves .mc-link strong{color:var(--text)}
@@ -1827,7 +1830,6 @@ dialog.qr-fullscreen{top:0;right:0;bottom:0;left:0;width:100%;height:100%;max-wi
 .tl-moves .mc-thinking-status{grid-column:2 / -1;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:7px;align-items:center;min-width:0;min-height:0;max-height:100%;margin-inline-start:5px}
 .tl-moves .mc-thinking-status .msg{grid-column:1}
 .tl-moves .mc-thinking-status .tl-thinking-time{color:var(--text-muted);font-size:12px}
-.tl-moves .mc-link.timed{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;text-align:left}
 .tl-wait .tl-phone{margin:0;font-size:14px;color:var(--text-dim)}
 .tl-wait .tl-phone b{color:var(--text)}
 /* several phones (0.53.0): the host's list of seats in its wait, the reminder's buttons, the join screen's choice */
@@ -1846,7 +1848,9 @@ dialog.qr-fullscreen{top:0;right:0;bottom:0;left:0;width:100%;height:100%;max-wi
 .tl-kind-help{padding:var(--space-2) var(--space-3)}
 .tl-kind-help p{margin:0}
 .tl-kind-help p+p{margin-top:var(--space-1)}
-.tl-roles{display:grid;gap:var(--space-2)}
+.tl-roles{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2);margin-inline:calc(-1 * var(--space-1))}
+.tl-roles .btn{width:100%;min-height:calc(44px * var(--button-scale));padding-inline:var(--space-3)}
+.tl-roles .app-icon{flex:none}
 /* online games, 0.54.0: a player out of the game; skipping from the status line; the seat a phone takes; the host's players */
 .ps.out{opacity:.45}
 .tl-moves .mc-link .mc-skip{min-height:0;margin-left:4px;padding:2px 10px;font-size:11px;letter-spacing:.04em}
@@ -2402,16 +2406,17 @@ button.ach-tile>svg.glyph{position:absolute;left:6px;top:6px;width:16px;height:1
 .tl-reaction-picker .btn:hover{background:color-mix(in srgb,var(--text) 11%,var(--surface))}
 .tl-reaction-picker .btn:active,.tl-reaction-picker .btn[aria-pressed=true]{background:color-mix(in srgb,var(--text) 17%,var(--surface))}
 .tl-reaction-picker img{width:26px;height:26px;max-width:100%;max-height:100%;object-fit:contain}
-.tl-reaction-toggle.cooldown::after{content:"";position:absolute;bottom:2px;left:5px;right:5px;height:2px;border-radius:2px;background:var(--text-muted);transform-origin:left;animation:tl-reaction-cooldown 8s linear both}
+.tl-reaction-toggle.cooldown::after{content:"";position:absolute;bottom:2px;left:5px;right:5px;height:2px;border-radius:2px;background:var(--text-muted);transform-origin:left;animation:tl-reaction-cooldown var(--reaction-window) linear both}
 @keyframes tl-reaction-cooldown{to{transform:scaleX(0)}}
-/* Owner, 2026-12-01: identified reactions stack from one edge and linger longer. */
-.tl-reaction-pops{position:absolute;z-index:3;bottom:12px;left:8px;right:8px;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;pointer-events:none}
-.tl-reaction-pop{display:flex;align-items:center;gap:6px;max-width:100%;min-height:38px;padding:4px 8px;border:1px solid var(--pc,var(--line));border-radius:var(--radius-sm);background:var(--surface);box-shadow:var(--shadow-md);font:500 calc(14px * var(--text-scale))/1.2 var(--font-body);animation:tl-reaction-hop 3s both}
-.tl-reaction-pop.leaving{animation:none;opacity:0;transform:scale(.9);transition:opacity 150ms ease,transform 150ms ease}
-.tl-reaction-count{font:700 calc(13px * var(--text-scale))/1 var(--font-body);color:var(--text-muted)}
-.tl-reaction-pop .tl-player-icon{width:16px;height:16px}
-.tl-reaction-pop b{min-width:0;overflow-wrap:anywhere}
-.tl-reaction-pop img{flex:none;width:24px;height:24px}
+/* A fixed place for every seat, outside the board and the turn controls. */
+.tl-move-area{min-width:0;position:relative}
+.tl-reaction-pops{display:grid;grid-template-columns:repeat(var(--reaction-seats),minmax(0,1fr));gap:4px;height:24px;
+  width:min(100%,calc(var(--reaction-seats) * 32px + (var(--reaction-seats) - 1) * 4px));margin:0 auto 4px;pointer-events:none}
+.tl-reaction-pops[hidden]{display:none}
+.tl-reaction-slot{min-width:0}
+.tl-reaction-pop{display:grid;place-items:center;height:100%;border:1px solid var(--pc,var(--line));border-radius:var(--radius-sm);
+  background:color-mix(in srgb,var(--pc,var(--line)) 20%,var(--surface));animation:tl-reaction-hop 3s both}
+.tl-reaction-pop img{width:18px;height:18px;max-width:100%;object-fit:contain}
 @keyframes tl-reaction-hop{
   from{opacity:0;transform:translateY(4px)}
   8%,85%{opacity:1;transform:none}
@@ -3193,14 +3198,15 @@ svg.app-icon{display:inline-block;flex:none;width:20px;height:20px;vertical-alig
 .tl-room-pick .seg button{flex:1 1 36%}
 @media(min-width:520px){.tl-room-pick .seg button{flex-basis:20%}}
 .tl-room-info .btn{margin-right:6px;margin-top:4px}
-.tl-room-approval{display:grid;grid-gap:7px;padding:8px 10px;background:var(--surface);border:1px solid var(--line);border-radius:10px;font-size:calc(13px * var(--text-scale))}
-.tl-room-approval[hidden]{display:none}
-.tl-room-approval-actions{display:flex;flex-wrap:wrap;gap:6px}
+.game-settings.tl-room-approval{width:min(360px,calc(100vw - 32px));font-size:calc(16px * var(--text-scale))}
+.tl-room-approval p{margin:var(--space-3) 0}
+.tl-room-approval-actions{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .tl-room-approval-actions .btn{flex:1}
 .tl-room-kind{font-size:calc(13px * var(--text-scale));font-weight:600;color:var(--text-muted)}
 .tl-room-note:empty,.tl-joined-note:empty{display:none}
 .tl-joined-note,.tl-setup-joined{font-size:calc(11px * var(--text-scale));color:var(--notice-success,#7bd6a4)}
 .tl-setup-joined{font-weight:600}
+.tl-setup-joined.away{color:var(--text-muted)}
 .tl-setup-joined::before{content:"";display:inline-block;width:5px;height:5px;margin:0 4px 2px 0;border-radius:50%;background:currentColor}
 .tl-setup .tl-prow{min-height:42px;padding:2px 7px;background:var(--surface);border:1px solid var(--line-soft);border-radius:10px}
 .tl-setup .tl-prow[data-seat]{min-height:52px;padding-block:3px}
@@ -3310,12 +3316,12 @@ svg.app-icon{display:inline-block;flex:none;width:20px;height:20px;vertical-alig
 .word-setup-options .card{padding:7px;grid-gap:6px;border-radius:8px}
 .word-setup-options .row{flex-wrap:nowrap}
 .tl-start-footer .err{text-align:center}
-.tl-invite{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,34px);align-items:center;grid-gap:0;margin:2px 0}
+.tl-invite{display:grid;grid-template-columns:minmax(0,1fr) 34px 42px 34px;align-items:center;grid-gap:0;margin:2px 0}
 .tl-invite-code{display:grid;margin-right:5px;font-size:calc(21px * var(--text-scale));line-height:1.05;white-space:nowrap;letter-spacing:.06em}
 .tl-invite-code strong{font-family:monospace}
 .tl-invite-code small{color:var(--text-muted);font-size:calc(10px * var(--text-scale));letter-spacing:normal}
-.tl-invite [data-room-act=qr]{border:1px solid var(--line);background:var(--surface)}
-.tl-invite [data-room-act=qr]:not(:disabled){background:#fff}
+.tl-invite [data-room-act=qr]{width:42px;height:42px}
+.tl-invite [data-room-act=qr]:not(:disabled){padding:0;border:0;border-radius:4px;overflow:hidden;background:#fff}
 .tl-invite [data-room-act=qr] svg:not(.app-icon){display:block;width:100%;height:auto}
 .tl-clipboard{position:fixed;left:-1000px;top:0}
 .tl-join-form{display:grid;grid-gap:6px}
@@ -3327,8 +3333,11 @@ svg.app-icon{display:inline-block;flex:none;width:20px;height:20px;vertical-alig
 .tl-join-page .tl-coderow .input{width:100%}
 .tl-room-value{display:flex;flex-wrap:wrap;justify-content:space-between;font-size:calc(13px * var(--text-scale));padding:4px}
 .tl-room-value span{margin-right:8px;color:var(--text-muted)}
-.tl-guest-footer{position:sticky;bottom:0;z-index:4;display:grid;grid-template-columns:minmax(0,350px) auto;grid-gap:8px}
-.tl-guest-status{font-size:calc(13px * var(--text-scale));line-height:1.25}
+.tl-guest-footer{position:sticky;bottom:0;z-index:7;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;flex:none;padding:8px 12px 14px;
+  padding:8px max(var(--gutter),calc((100% - var(--col)) / 2 + var(--gutter))) 14px}
+.tl-guest-footer .btn{width:100%;min-height:44px;min-height:max(44px,calc(38px * var(--button-scale)))}
+.tl-guest-status{margin:0;text-align:center;font-size:calc(13px * var(--text-scale));line-height:1.25}
+.tl-guest-status:empty{display:none}
 
 .player-icon-picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));min-height:96px;border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface-2)}
 .section-content>.player-icon-picker{margin-top:12px}

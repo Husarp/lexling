@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { createHmac } from 'node:crypto';
 import { newGame, apply, voteFits } from '../app/js/tiles.js';
-import { createHost, createGuest, seatName, distinctSeatNames, nameJoinedSeat, versionUpdate, PROTOCOL, MIN_VERSION, QUIET, QUIET_AWAY, REACTION_WINDOW } from '../app/js/session.js';
+import { createHost, createGuest, createLobbyHost, seatName, distinctSeatNames, nameJoinedSeat, versionUpdate, PROTOCOL, MIN_VERSION, QUIET, QUIET_AWAY, REACTION_WINDOW } from '../app/js/session.js';
 
 import { VERSION } from '../app/js/version.js';
 
@@ -109,6 +109,29 @@ function table(players = 3, rules = {}, board = 'classic', saved) {
   h.session.announce(); h.run();
   check('animation release uses the ordinary presence update with the same log', [messages.at(-1)?.t, messages.at(-1)?.turnAnimation, guest.S.log],
     ['here', h.extra.turnAnimation, h.S.log]);
+}
+{
+  const lobby = createLobbyHost({ code: () => '012345', snapshot: () => ({}), canJoin: () => true,
+    onJoin() {}, onLeave() {}, send() {}, drop() {} });
+  lobby.connected('modern', { address: 'address' });
+  lobby.message('modern', JSON.stringify({ t: 'hello', v: PROTOCOL, lobby: true, big: true,
+    code: '012345', name: 'Modern', turnClock: true }));
+  const [active] = lobby.connections();
+  check('lobby handoff carries the guest clock capability before a game hello', active.turnClock, true);
+  const ready = [], pings = [];
+  const host = createHost({ players: 2, active: [null, active], game: () => ({ id: 'round', log: [] }),
+    extra: () => ({ turnAnimation: { id: 'round', n: 0, active: false } }), take: () => false,
+    send: (_, text) => pings.push(JSON.parse(text)), drop() {}, onClockReady: (seat, ms) => ready.push([seat, ms]) });
+  check('pre-admitted modern guest enables the handover wait', host.clockAware(1), true);
+  for (const [id, n, ms] of [['old', 0, 100], ['round', 1, 100], ['round', 0, -1], ['round', 0, 100]]) {
+    host.message('modern', JSON.stringify({ t: 'clockReady', id, n, ms }));
+  }
+  check('readiness must belong to the current round and move', ready, [[1, 100]]);
+  host.tick();
+  check('a heartbeat repeats the animation release if the first presence message is lost',
+    pings.find(m => m.t === 'ping')?.turnAnimation, { id: 'round', n: 0, active: false });
+  host.message('modern', JSON.stringify({ t: 'hello', v: PROTOCOL, big: true, lobby: true }));
+  check('a legacy hello opts out of the readiness wait', host.clockAware(1), false);
 }
 {
   for (const [num, board] of [[2, 'classic'], [2, 'big'], [10, 'big']]) {
@@ -672,7 +695,7 @@ for (const lost of ['link', 'move', 'act']) {
       if (JSON.parse(text).t === 'reaction') relayed.push([p, JSON.parse(text)]);
       guests[p - 1].message(text);
     },
-    reactionsOpen: () => open, onReaction: (icon, p) => received[0].push([icon, p]),
+    reactionsOpen: () => open, extra: () => ({ reactions: open }), onReaction: (icon, p) => received[0].push([icon, p]),
   });
   const guests = [1, 2].map(p => createGuest({
     send: text => { sent.push(JSON.parse(text)); h.message(p, text); },
@@ -700,11 +723,13 @@ for (const lost of ['link', 'move', 'act']) {
     check('the guest sends only the round and stable reaction id', sent.at(-1), { t: 'reaction', id, icon: 'heart' });
     check('the host supplies the seat and omits the name', relayed, [[2, { t: 'reaction', id, p: 1, icon: 'heart' }]]);
     for (const icon of ['joy', 'wink', 'snail', 'rage']) guestMessage(1, { p: 0, icon });
-    check('the host uses the connection seat and drops the fifth reaction', relayed.map(([, m]) => [m.p, m.icon]),
-      [[1, 'heart'], [1, 'joy'], [1, 'wink'], [1, 'snail']]);
+    check('the host allows only one reaction per seat every five seconds', relayed.map(([, m]) => [m.p, m.icon]),
+      [[1, 'heart']]);
+    check('the guest blocks a second local reaction', a.react('wink'), false);
     hostMessage(b, { p: 1, icon: 'rage' });
-    check('the guest also drops the fifth reaction from a seat', received[2], [['heart', 1], ['joy', 1], ['wink', 1], ['snail', 1]]);
+    check('the guest also ignores extra incoming reactions from a seat', received[2], [['heart', 1]]);
     check('other seats can still send', [h.react('monocle'), b.react('yawning')], [true, true]);
+    check('the local host also has a cooldown', h.react('wink'), false);
     h.disconnected(1); a.disconnected(); connect(1);
     now += REACTION_WINDOW - 1;
     guestMessage(1, { icon: 'rage' });
@@ -712,14 +737,16 @@ for (const lost of ['link', 'move', 'act']) {
     check('the receiver window still applies after reconnecting', [received[0].at(-1), received[2].at(-1)], [['yawning', 2], ['yawning', 2]]);
     now++;
     guestMessage(1, { icon: 'rage' });
-    check('the first reactions expire after ten seconds', [received[0].at(-1), received[2].at(-1)], [['rage', 1], ['rage', 1]]);
+    check('the cooldown ends after five seconds', [received[0].at(-1), received[2].at(-1)], [['rage', 1], ['rage', 1]]);
     id = 'round2'; h.restart();
     guestMessage(1, { id: 'round1' });
     hostMessage(b, { id: 'round1' });
     check('a rematch ignores old reactions on both ends', [received[0].at(-1), received[2].at(-1)], [['rage', 1], ['rage', 1]]);
     open = false;
+    h.announce();
+    now += REACTION_WINDOW;
     guestMessage(1, { icon: 'thinking' });
-    check('a closed round cannot relay or send a reaction', [h.react('thinking'), received[0].at(-1)], [false, ['rage', 1]]);
+    check('host disabling reactions stops both endpoints from sending', [h.react('thinking'), a.react('thinking'), received[0].at(-1)], [false, false, ['rage', 1]]);
   } finally { Date.now = realNow; }
 }
 
@@ -752,7 +779,8 @@ for (const lost of ['link', 'move', 'act']) {
     const ctx = { kind, linked: true, host: false, linkUp: true, linkNote: '', frozenLive: null,
       moveNotice: '', joining: false, localOpen: true, waitingMove: () => false, netOk: () => ctx.party.ready,
       ended: '', seenAt: 98000, retry: 0, webCodeOverride: '',
-      S: { vote: {}, over: false }, game: { turnMs: 120, link: { conn: 'old', hostAddress: 'host' } },
+      S: { vote: {}, over: false, log: [], turn: 0 }, game: { turnMs: 120, link: { conn: 'old', hostAddress: 'host' } },
+      turnClock: { running() {}, elapsed: () => 120 }, clockScope: undefined, clockReady: false, clockWaitAt: null,
       Date: { now: () => now }, app: { isConnected: true }, navigator: { onLine: true },
       document: { visibilityState: 'visible' }, paintAll() {}, t: key => key,
       gone: () => [1], isOut: () => false, remote: () => false, linkMe: 0,

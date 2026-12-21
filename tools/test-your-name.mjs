@@ -224,7 +224,7 @@ check('the guest lobby draws the chosen icon alongside the legacy star', [...roo
   .map(el => [el.dataset.playerShape, el.dataset.playerColor]), [['star', undefined], ['flower', 'ice']]);
 check('the guest sees the host crown after the host name', root.querySelector('.tl-crown').previousElementSibling.textContent, 'Ola');
 check('guest summary is read-only and has a Leave action', [root.querySelector('.tl-guest-room').querySelectorAll('button, input, select').length,
-  root.querySelector('.tl-guest-footer a').textContent, root.querySelector('.tl-guest-status').textContent], [0, t('net.leave'), t('net.waitForStart')]);
+  root.querySelector('.tl-guest-footer a').textContent, root.querySelector('.tl-guest-status').textContent], [0, t('net.leaveRoom'), t('net.waitForStart')]);
 roomBoard = 'big'; roomLang = 'en'; roomRules.check = 'challenge';
 host.update();
 check('guest receives live board, language and rule changes', ['tiles.board.big', 'tiles.r.check.challenge'].every(k => root.querySelector('.tl-guest-room').textContent.includes(t(k))), true);

@@ -1046,6 +1046,25 @@ const boardMeta = (b, lang) => {
 const boardLabel = (b, lang) => `<span><strong>${t('tiles.board.' + b)}</strong><small class="meta">${boardMeta(b, lang)}</small></span>`;
 const boardSummary = (b, lang) => boardMini(b, 47) + boardLabel(b, lang);
 const roomLabel = code => 'Lexling ' + code;
+const ROOM_ACTIVITY = {
+  joined: 'net.playerJoined', rejoined: 'net.lobby.rejoined', left: 'net.lobby.left',
+  disconnected: 'net.lobby.disconnected', removed: 'net.lobby.removed',
+  away: 'net.lobby.backgrounded', active: 'net.lobby.back',
+};
+const ROOM_VISIBILITY_EVENTS = ['visibilitychange', 'pause', 'resume'];
+function trackRoomVisibility() {
+  let paused = false;
+  return event => {
+    if (event?.type === 'pause') paused = true;
+    if (event?.type === 'resume') paused = false;
+    return !paused && document.visibilityState === 'visible';
+  };
+}
+function rememberTransport(kind) {
+  if (kind === 'lan' || settings.netKind === kind) return;
+  settings.netKind = kind;
+  saveSettings();
+}
 const timeValue = ({ seconds }) => seconds < 60 ? t('tiles.sec', { n: seconds }) : t('tiles.min', { n: seconds / 60 });
 
 function httpErrorHint(status) {
@@ -1068,7 +1087,10 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
   const firstHuman = o.players.find(player => !player.cpu);
   if (firstHuman) Object.assign(firstHuman, playerAppearance(settings));
   let kind = null, wire, lobby, link, code = '', qrPayload = '', ready = false, opening = null, beat = 0;
+  let reactions = true;
   let handedOff = false, closed = false, starting = false, bigSuggested = o.players.length >= 4, pendingJoin = null;
+  let joinPrompt, roomActivity;
+  const inRoom = trackRoomVisibility();
   let dialog = null, drag = null;
   let maxPlayers = hostPlayerLimit(null);
   let approvalManual = o.approvalNeedManual ?? Number.isFinite(o.rules.approvalNeed);
@@ -1133,13 +1155,6 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
       ${setupIconButton('qr', 'net.qr', SETUP_ICON.qr)}
       ${setupIconButton('share', 'net.share', SETUP_ICON.share)}
     </div>
-    <div class="tl-room-approval" hidden>
-      <strong id="tl-join-prompt" data-join-prompt role="status"></strong>
-      <div class="tl-room-approval-actions">
-        <button type="button" class="btn btn-primary" data-room-act="admit">${t('tiles.bt.letIn')}</button>
-        <button type="button" class="btn btn-outline" data-room-act="decline">${t('tiles.bt.refuse')}</button>
-      </div>
-    </div>
     <button class="btn btn-primary" type="submit" form="tiles-setup-form"><span data-start-label>${t('new.start')}</span> <span class="arrow">→</span></button>
     <p class="help tl-start-note" id="tl-start-note" role="status" hidden></p>
   </div>
@@ -1170,7 +1185,7 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
             ${x.address && x.device ? `<small>${esc(x.device)}</small>` : ''}
           </div>
           <div class="tl-setup-row-actions">
-            ${x.address ? `<small class="tl-setup-joined">${t('net.joined')}</small>` : ''}
+            ${x.address || x.away ? `<small class="tl-setup-joined${x.away ? ' away' : ''}">${t(x.away ? 'net.lobby.away' : 'net.joined')}</small>` : ''}
             <button type="button" class="tl-setup-tool tl-edit-player" data-edit-player="${p}" aria-haspopup="dialog" aria-label="${t('tiles.editPlayer')}" title="${t('tiles.editPlayer')}">${SETUP_ICON.edit}</button>
             ${!o.random ? `<button type="button" class="tl-setup-tool tl-grip" data-grip="${p}" aria-label="${esc(t('tiles.setup.reorder', { name: displayName(x, p) }))}" title="${esc(t('tiles.setup.reorderHelp'))}">${SETUP_ICON.grip}</button>` : ''}
             ${remove}
@@ -1347,6 +1362,9 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     const r = o.rules, per = r.time ? r.time.per : 'none';
     const friends = o.players.filter(x => !x.cpu).length > 1 && !kind;
     $('.rules-body').innerHTML = ruleRows(TL_RULES.filter(([k]) => k !== 'open' || friends))
+      + (kind ? `<div class="row"><div class="row-text"><strong>${t('tiles.reactions')}</strong><span>${t('tiles.reaction.hostHelp')}</span></div>
+        <button type="button" class="toggle ${on(reactions)}" role="switch" aria-label="${t('tiles.reactions')}"
+          aria-checked="${reactions}" data-allow-reactions></button></div>` : '')
       + (standard() ? '' : `<div class="rule"><button type="button" class="btn btn-outline" data-reset-rules>${t('tiles.rules.restore')}</button></div>`);
     $('.time-body').innerHTML = setupSeg('time', 'tiles.r.time', ['none', 'move', 'game'].map(v => [v, t('tiles.r.time.' + v)]), per)
       + (per === 'none' ? '' : setupSeg('secs', 'tiles.r.time', TL_TIMES[per].map(seconds => [seconds, timeValue({ seconds })]), r.time.seconds)
@@ -1354,9 +1372,11 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     $('.tl-rules .state').textContent = t(standard() ? 'tiles.rules.standard' : 'tiles.rules.own');
   }
   const snapshot = address => ({
-    board: o.board, lang: o.lang, rules: o.rules, random: o.random, host: o.players.findIndex(x => x.host),
+    board: o.board, lang: o.lang, rules: o.rules, random: o.random, reactions, activity: roomActivity,
+    host: o.players.findIndex(x => x.host),
     you: o.players.findIndex(x => x.address === address),
-    players: o.players.map((x, p) => ({ name: displayName(x, p), cpu: x.cpu, device: x.device, joined: !!x.address, ...playerAppearance(x) })),
+    players: o.players.map((x, p) => ({ name: displayName(x, p), cpu: x.cpu, device: x.device,
+      joined: !!x.address, away: !!x.away, ...playerAppearance(x) })),
   });
   function paintStart() {
     const button = $('[type=submit]');
@@ -1441,10 +1461,66 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     }).then(() => { opening = null; });
   }
   const inviteText = () => t('net.shareText', { code, kind: t('net.kind.' + kind) });
+
+  function closeJoinPrompt() {
+    const prompt = joinPrompt;
+    joinPrompt = null;
+    prompt?.close(false);
+  }
+  function showJoinPrompt(player) {
+    pendingJoin = player;
+    paintStart();
+    const message = player ? t('net.lobby.ask', { name: player.name || t('net.lobby.anonymous') }) : '';
+    if (joinPrompt && joinPrompt.id === player?.id) {
+      joinPrompt.dlg.querySelector('[data-join-prompt]').textContent = message;
+      return;
+    }
+    closeJoinPrompt();
+    if (!player || closed) return;
+    const id = player.id;
+    const prompt = { id };
+    Object.assign(prompt, openDialog(t('net.lobby.request'), `
+      <p id="tl-join-prompt" data-join-prompt>${esc(message)}</p>
+      <div class="gs-acts tl-room-approval-actions">
+        <button type="button" class="btn btn-primary" data-room-act="admit">${t('tiles.bt.letIn')}</button>
+        <button type="button" class="btn btn-outline" data-room-act="decline">${t('tiles.bt.refuse')}</button>
+      </div>`, {
+      icon: UI_ICONS.online, className: 'tl-room-approval', showClose: false,
+      onClose: () => {
+        if (joinPrompt !== prompt) return;
+        joinPrompt = null;
+        Promise.resolve().then(() => { if (!closed && pendingJoin?.id === id) lobby.decline(id); });
+      },
+    }));
+    joinPrompt = prompt;
+    prompt.dlg.setAttribute('aria-label', t('net.lobby.request'));
+    prompt.dlg.setAttribute('aria-describedby', 'tl-join-prompt');
+    prompt.dlg.addEventListener('cancel', event => { event.preventDefault(); prompt.close(false); });
+    for (const action of ['admit', 'decline']) {
+      prompt.dlg.querySelector(`[data-room-act=${action}]`).addEventListener('click', () => {
+        if (joinPrompt !== prompt) return;
+        closeJoinPrompt();
+        lobby[action](id);
+      });
+    }
+  }
+  function activity(action, name) {
+    roomActivity = { action, name };
+    $('.tl-joined-note').textContent = t(ROOM_ACTIVITY[action], { name });
+  }
+  function hostVisibility(event) {
+    if (!kind || closed) return;
+    const index = o.players.findIndex(x => x.host);
+    const player = o.players[index], away = !inRoom(event);
+    if (!!player.away === away) return;
+    player.away = away;
+    activity(away ? 'away' : 'active', displayName(player, index));
+    sync();
+  }
   function chooseRoom(selected) {
     if (kind) return;
-    kind = settings.netKind = selected;
-    saveSettings();
+    kind = selected;
+    rememberTransport(kind);
     code = kind === 'web' ? '' : newCode();
     wire = net(kind);
     maxPlayers = hostPlayerLimit(kind);
@@ -1462,29 +1538,40 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     lobby = createLobbyHost({
       code: () => kind === 'web' ? '' : code,
       snapshot, canJoin: () => o.players.length < maxPlayers, starting: () => starting,
-      onAsk: kind === 'web' ? player => {
-        pendingJoin = player;
-        $('.tl-room-approval').hidden = !player;
-        $('[data-join-prompt]').textContent = player ? t('net.lobby.ask', { name: player.name || t('net.lobby.anonymous') }) : '';
-        paintStart();
-      } : undefined,
-      onJoin: ({ address, device, name, iconShape, iconColor }) => {
-        const player = { address, device, name, cpu: null, ...playerAppearance({ iconShape, iconColor }) };
+      onAsk: kind === 'web' ? showJoinPrompt : undefined,
+      onJoin: ({ address, device, name, iconShape, iconColor, bg }, { rejoined }) => {
+        const player = { address, device, name, cpu: null, away: !!bg, ...playerAppearance({ iconShape, iconColor }) };
         if (kind === 'lan' && address === device) player.device = '';
         o.players.push(player);
-        $('.tl-joined-note').textContent = t('net.playerJoined', { name: displayName(player, o.players.length - 1) });
+        activity(rejoined ? 'rejoined' : 'joined', displayName(player, o.players.length - 1));
         sync(true, false);
         suggestBig();
       },
-      onLeave: peer => {
-        o.players = o.players.filter(x => x.address !== peer.address);
-        $('.tl-joined-note').textContent = '';
+      onLeave: (peer, reason) => {
+        const index = o.players.findIndex(player => player.address === peer.address);
+        if (index < 0) return;
+        activity(reason, displayName(o.players[index], index));
+        o.players.splice(index, 1);
+        sync(true, false);
+      },
+      onPresence: peer => {
+        const index = o.players.findIndex(player => player.address === peer.address);
+        if (index < 0) return;
+        const player = o.players[index];
+        player.away = peer.bg;
+        activity(player.away ? 'away' : 'active', displayName(player, index));
         sync(true, false);
       },
       send: (id, text) => { wire.send(id, text).catch(() => {}); },
-      drop: id => setTimeout(() => wire.close(id).catch(() => {}), 300),
+      drop: id => {
+        const close = () => wire.close(id).catch(() => {});
+        if (kind === 'web') close();
+        else setTimeout(close, 300);
+      },
     });
     link = lobbyLink(kind, lobby);
+    ROOM_VISIBILITY_EVENTS.forEach(event => document.addEventListener(event, hostVisibility));
+    hostVisibility();
     showCode();
     sync();
     openRoom();
@@ -1544,8 +1631,6 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     } else if (d.roomAct === 'retry') openRoom();
     else if (d.roomAct === 'location') openLocation(kind);
     else if (d.roomAct === 'visible') visible();
-    else if (d.roomAct === 'admit' && pendingJoin) lobby.admit(pendingJoin.id);
-    else if (d.roomAct === 'decline' && pendingJoin) lobby.decline(pendingJoin.id);
     else if (d.roomAct === 'qr') showQrFullscreen(qrPayload, kind === 'web' ? inviteText() : '');
     else if (d.roomAct === 'copy' || d.roomAct === 'share') {
       const share = d.roomAct === 'share';
@@ -1590,6 +1675,13 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
     const b = e.target.closest('button');
     if (!b) return;
     const v = b.dataset.v;
+    if (b.dataset.allowReactions !== undefined && kind) {
+      reactions = !reactions;
+      b.classList.toggle('on', reactions);
+      b.setAttribute('aria-checked', reactions);
+      lobby.update();
+      return;
+    }
     if (b.dataset.approvalStep) { approvalManual = true; o.rules.approvalNeed += +b.dataset.approvalStep; }
     else if (b.dataset.vetoStep) { vetoManual = true; o.rules.vetoNeed += +b.dataset.vetoStep; }
     else if (b.dataset.rule) o.rules[b.dataset.rule] = b.dataset.rule === 'bingo' ? +v : v === 'true' ? true : v === 'false' ? false : v;
@@ -1625,7 +1717,7 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
       rules: { ...o.rules, undo: alone() && o.rules.undo, open: !kind && friends && o.rules.open,
         wordsVote: friends && o.rules.check !== 'challenge' && o.rules.wordsVote === true, veto: friends && o.rules.veto === true } });
     const room = kind ? {
-      kind, role: 'host', started: true, room: code, me: order.findIndex(x => x.host),
+      kind, role: 'host', started: true, room: code, reactions, me: order.findIndex(x => x.host),
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
       local: order.map((x, i) => !x.address && !x.host ? i : -1).filter(i => i >= 0),
       seats: order.map(x => x.address ? { address: x.address, device: x.device } : null),
@@ -1645,6 +1737,8 @@ export function tilesNewScreen(root, _, refresh, hostKind = null) {
   loadTileWords(o.lang, o.rules).catch(() => {});
   return () => {
     closed = true;
+    closeJoinPrompt();
+    ROOM_VISIBILITY_EVENTS.forEach(event => document.removeEventListener(event, hostVisibility));
     if (dialog) dialog.close();
     dialog = null;
     clearInterval(beat);
@@ -1687,8 +1781,8 @@ export function tilesOnlineScreen(root, showUnavailable = false) {
       </div>
     </div>
     <div class="tl-roles">
-      <a class="btn btn-primary btn-lg" data-role="host">${t('net.host')}</a>
-      <a class="btn btn-outline" data-role="join">${t('net.join')}</a>
+      <a class="btn btn-primary btn-lg" data-role="host">${UI_ICONS.online}<span>${t('net.host')}</span></a>
+      <a class="btn btn-outline btn-lg" data-role="join">${UI_ICONS.enter}<span>${t('net.join')}</span></a>
     </div>
     ${devicesInfo(kinds)}
   </main>
@@ -1708,8 +1802,8 @@ export function tilesOnlineScreen(root, showUnavailable = false) {
     if (kind) actions.querySelectorAll('a').forEach(a => { a.href = '#/' + a.dataset.role + '/' + kind; });
   };
   chips.forEach(chip => chip.addEventListener('click', () => {
-    kind = settings.netKind = chip.dataset.kindNet;
-    saveSettings();
+    kind = chip.dataset.kindNet;
+    rememberTransport(kind);
     paint();
   }));
   paint();
@@ -1730,6 +1824,7 @@ export function tilesJoinScreen(root, chosen, invite) {
   const unavailable = KINDS.includes(requested) && !kinds.includes(requested);
   if (!kinds.length || unavailable) return tilesOnlineScreen(root, unavailable);
   const kind = kinds.includes(requested) ? requested : kinds.includes(settings.netKind) ? settings.netKind : kinds[0];
+  if (requested === kind) rememberTransport(kind);
   const wire = net(kind), found = new Map(), handles = [];
   const pending = invite && invite.kind === kind ? invite : {};
   const suppliedCode = typeof invite === 'string' ? invite : pending.code;
@@ -1738,6 +1833,7 @@ export function tilesJoinScreen(root, chosen, invite) {
   const initialCode = suppliedCode && isJoinCode(kind, suppliedCode) ? suppliedCode : inviteCode;
   let wanted = '', qrName, qrNote = '', stopScanner;
   let party, conn, closeConn, room, address, gameCode, welcome;
+  const inRoom = trackRoomVisibility();
   let beat, retry, handshake, searchTimer, readinessTimer;
   root.innerHTML = `<div class="app tl-setup tl-join-page" data-screen="new" data-game="tiles">
     ${topbar({ left: backLink('#/online'), right: modeTag('tiles') })}
@@ -1759,7 +1855,7 @@ export function tilesJoinScreen(root, chosen, invite) {
       <div class="tl-guest-room" hidden></div>
     </main>
     <div class="tl-setup-footer tl-guest-footer" hidden>
-      <p class="tl-guest-status" role="status"></p><a class="btn btn-outline" href="#/online">${t('net.leave')}</a>
+      <p class="tl-guest-status" role="status"></p><a class="btn btn-outline" href="#/online">${UI_ICONS.saveExit}<span>${t('net.leaveRoom')}</span></a>
     </div>
   </div>`;
   const $ = sel => root.querySelector(sel);
@@ -1769,7 +1865,7 @@ export function tilesJoinScreen(root, chosen, invite) {
       + httpErrorHint(status);
     $('[data-location]').hidden = !key.endsWith('.location');
   };
-  const roomStatus = key => { $('.tl-guest-status').textContent = t(key); };
+  const roomStatus = (key, vars) => { $('.tl-guest-status').textContent = t(key, vars); };
   wireMyName(root);
   wirePlayerIconPicker(root);
   function paint() {
@@ -1897,13 +1993,17 @@ export function tilesJoinScreen(root, chosen, invite) {
       <i class="tl-player-icon" aria-hidden="true">${playerIcon(m, i)}</i>
       <div class="tl-setup-who"><div class="tl-setup-name"><strong>${esc(p.name)}</strong>${i === m.host ? hostCrown() : ''}</div>
         <small>${i === m.you ? t('net.thisDevice') : p.cpu ? esc(t(levelKey(p.cpu))) : esc(p.device || '')}</small></div>
-      ${p.joined ? `<small class="tl-setup-joined">${t('net.joined')}</small>` : ''}</div></div>`).join('');
+      ${p.joined || p.away ? `<small class="tl-setup-joined${p.away ? ' away' : ''}">${t(p.away ? 'net.lobby.away' : 'net.joined')}</small>` : ''}</div></div>`).join('');
     const clock = m.rules.time;
     const value = (label, text) => `<div class="tl-room-value"><span>${t(label)}</span><strong>${esc(text)}</strong></div>`;
     const ruleSummary = [...TL_RULES, ...TL_ASSISTS, ['hints']].filter(([key]) => !['open', 'undo'].includes(key))
-      .map(([key]) => value('tiles.r.' + key, t(`tiles.r.${key}.${m.rules[key]}`))).join('');
+      .map(([key]) => value('tiles.r.' + key, t(`tiles.r.${key}.${m.rules[key]}`))).join('')
+      + value('tiles.reactions', t(m.reactions !== false ? 'tiles.assists.on' : 'tiles.assists.off'));
+    const latestActivity = m.activity && Object.hasOwn(ROOM_ACTIVITY, m.activity.action) && typeof m.activity.name === 'string'
+      ? t(ROOM_ACTIVITY[m.activity.action], { name: m.activity.name }) : '';
     view.innerHTML = screenTitle('tiles', 'new.title')
-      + setupSection('players', 'tiles.new.players', `<div class="tl-players">${rows}</div>`)
+      + setupSection('players', 'tiles.new.players', `<div class="tl-players">${rows}</div>
+        <p class="tl-joined-note" role="status">${esc(latestActivity)}</p>`)
       + setupSection('board', 'tiles.setup.boardLang', `<div class="tl-bcard tl-board-summary">${boardSummary(m.board, m.lang)}</div>${value('new.lang', languageName(m.lang))}`)
       + setupSection('time', 'tiles.setup.time', value('tiles.r.time', t('tiles.r.time.' + (clock ? clock.per : 'none')) + (clock ? ' · ' + timeValue(clock) : '')))
       + setupSection('rules', 'tiles.rules', `<details class="tl-setup-details"${expanded && expanded.open ? ' open' : ''}><summary><span>${t('tiles.setup.moreRules')}</span>${setupChevron}</summary>${ruleSummary}</details>`);
@@ -1925,13 +2025,13 @@ export function tilesJoinScreen(root, chosen, invite) {
     // A host's game id must never replace one of this phone's own games, only its own guest copy.
     if (saved && (saved.link?.role !== 'guest' || saved.link.me !== m.seat)) return fail('net.ended.saveConflictHelp');
     if (saved?.link?.role === 'guest') {
-      Object.assign(saved.link, { kind, conn, room: roomCode || saved.link.room, hostAddress: address });
+      Object.assign(saved.link, { kind, conn, room: roomCode || saved.link.room, hostAddress: address, reactions: m.reactions !== false });
       putSave(saved);
     } else {
       const state = m.log.reduce((st, x) => tilesApply(st, x, w => has(dict, w)), tilesGame(m.setup));
       newGame({ id: m.id, mode: 'tiles', lang: m.setup.lang, title: m.title, state, firstSet: true, order: [], turnMs: 0,
         link: { kind, role: 'guest', started: m.started === true, me: m.seat, id: m.id, conn, hostAddress: address,
-          hostSeat: m.host, room: roomCode, key: m.seatKey, fresh: true } });
+          hostSeat: m.host, room: roomCode, key: m.seatKey, fresh: true, reactions: m.reactions !== false } });
     }
     joined = gone = true;
     replaceRoute('#/game/' + m.id);
@@ -1944,6 +2044,8 @@ export function tilesJoinScreen(root, chosen, invite) {
     busy = true;
     address = target;
     gameCode = code;
+    rememberTransport(kind);
+    $('.tl-guest-footer').hidden = false;
     paint();
     let name = esc((found.get(target) || {}).name || target);
     if (room) roomStatus('net.hostDisconnected');
@@ -1979,6 +2081,7 @@ export function tilesJoinScreen(root, chosen, invite) {
     handshake = setTimeout(() => room ? lost() : fail('tiles.bt.noGame'), room ? 15000 : 120000);
     beat = setInterval(() => { if (room && !welcome && party && party.tick()) lost(); }, 3000);
     party.connected();
+    party.app(inRoom());
   }
   function enterCode(code) {
     qrName = qrNote = '';
@@ -2021,16 +2124,16 @@ export function tilesJoinScreen(root, chosen, invite) {
     enterCode(code);
   });
   function shown(event) {
-    if (party) party.app(event.type === 'pause' ? false : document.visibilityState === 'visible');
+    const active = inRoom(event);
+    party?.app(active);
   }
-  const lifeEvents = ['visibilitychange', 'pause', 'resume'];
-  lifeEvents.forEach(event => document.addEventListener(event, shown));
+  ROOM_VISIBILITY_EVENTS.forEach(event => document.addEventListener(event, shown));
   start();
   return () => {
     gone = true;
     if (stopScanner) stopScanner();
     handles.splice(0).forEach(h => h.remove());
-    lifeEvents.forEach(event => document.removeEventListener(event, shown));
+    ROOM_VISIBILITY_EVENTS.forEach(event => document.removeEventListener(event, shown));
     clearTimeout(retry);
     clearTimeout(searchTimer);
     clearTimeout(handshake);

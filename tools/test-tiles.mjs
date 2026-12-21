@@ -1135,6 +1135,10 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
 {
   const source = readFileSync(new URL('../app/js/tiles-game.js', import.meta.url), 'utf8');
   const { t, esc, clock, setLang } = await import('../app/js/i18n.js');
+  const { activeTurnClock, approvedTurnTime, CLOCK_HANDOVER_WAIT_MS, remainingTime } = await import('../app/js/tiles-clock.js');
+  check('a delayed peer gets bounded credit, including when its readiness message was dropped',
+    [approvedTurnTime(6000, 5100), approvedTurnTime(6000, 0), approvedTurnTime(6000, 90000),
+      approvedTurnTime(0, 3200, 3400)], [5100, 4000, 8000, 3200]);
   const iconOf = () => '<svg></svg>';
   const part = (a, b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)));
   const code = part('  const turnPaused =', '  const shuffleFlights')
@@ -1167,7 +1171,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     const ctx = { S, game: { state: S, turnMs: 120, evals: [], link: { id: 'game' } }, t, esc, clock, apply, isWord: () => true, recordedWords: false, voteFits: T.voteFits, voteCertain: T.voteCertain, voteStatus: T.voteStatus,
       Date: { now: () => now }, VOTE_MS: 20000, voteAt: null, seenAt: 0, sentVote: null, lastVote: null, voteMoveAt: 0, voteResult: null, frozenLive: null, linked: false, host: false, linkMe: 0, solo: -1, open: false,
       gone: () => ctx.missing ?? [], missing: [],
-      remoteMs: 0, STILL_THINKING_MS: 30000, away: [], goneSince: [], linkNote: '', linkHtml: '', linkDraft: null, sentDraft: null,
+      STILL_THINKING_MS: 30000, away: [], goneSince: [], linkNote: '', linkHtml: '', linkDraft: null, sentDraft: null,
       moveNotice: '', localOpen: true, startWaits: () => false,
       isOut: p => !!T.outOf(ctx.S)[p], say: { querySelector: selector => selector === '.mc-link' ? linkLine : null },
       shown: 0, thinking: false, toast: false, handOver: false, linkUp: true, ended: '', party: { ready: true, seated: true, flush() {}, announce() {} },
@@ -1175,7 +1179,10 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       draft: [], stashedDraft: null, sel: -1, mode: 'play', picks: new Set(), levels: null, cursor: null, blankFor: -1, turnHints: ['remember hint'], redoStack: [],
       press: null, rackGap: -1, fresh: null, msg: null, tb: {}, n: 15, lang: 'en', settings: {}, dict: {}, histOf: null,
       motionOn: () => false, motion: { offsetWidth: 390, querySelectorAll: () => [] }, scoreFlights: [], shuffleFlights: [], incomingReveal: null,
-      scoreCount: null, cancelScoreFlight: null, moveAnimation: null, hostAnimating: false, flightEndedAt: 0, clockResumedAt: null,
+      scoreCount: null, cancelScoreFlight: null, moveAnimation: null, hostAnimating: false, flightEndedAt: 0,
+      turnClock: activeTurnClock(120, () => now), clockScope: undefined, clockReady: false, clockWaitAt: null,
+      announcedClock: undefined, releasedHostTurn: undefined, performance: { now: () => now },
+      remainingTime, approvedTurnTime, CLOCK_HANDOVER_WAIT_MS,
       turnAnimationState: () => ({ active: !!ctx.moveAnimation }),
       scoreFlight: (move, before, waitForTiles, finish) => {
         ctx.scoreFlights.push({ p: move.p, score: move.score, waitForTiles });
@@ -1192,7 +1199,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       status: { querySelector: s => s === '.ps.pc0 .tm' ? chip : otherChip }, play: { classList: { toggle() {} } }, app: { isConnected: true },
       timers: [], setTimeout: fn => { ctx.timers.push(fn); ctx.clearNotice = fn; }, document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} }, setInterval: fn => { ctx.tickNow = fn; return 1; }, clearInterval() {},
       matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
-      refit() {}, zoomOut() {}, paintSay() {}, paintReactionDock() {}, paintAll: () => ctx.paintVote(), botStarts: 0, think: () => ctx.botStarts++, putSave() {}, finish() {}, countAchievements() {}, quiet() {},
+      refit() {}, zoomOut() {}, paintSay() {}, paintReactionDock() {}, paintAll: () => { ctx.paintVote(); ctx.paintClock(); }, botStarts: 0, think: () => ctx.botStarts++, putSave() {}, finish() {}, countAchievements() {}, quiet() {},
       statsNow: () => ({}), recorded: 0, drawn: [], evaluated: [], recordMove: () => ctx.recorded++, noteMove() {},
       drew: (...args) => ctx.drawn.push(args), familiar: null,
       findMoves: s => { ctx.evaluated.push(s); return [{ score: 20, word: 'cat' }]; },
@@ -1205,6 +1212,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     ctx.landTiles = (board, placed) => { ctx.landings.push(placed.map(x => x.ch).join('')); return []; };
     ctx.advance = ms => { now += ms; };
     ctx.number = number; ctx.chip = chip; ctx.linkLineEl = linkLine;
+    ctx.paintClock();
     return ctx;
   }
   for (const [replaying, motion] of [[false, true], [true, true], [false, false]]) {
@@ -1232,7 +1240,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
       c.act({ type: 'place', placed });
       for (let i = 0; i < 4; i++) { c.advance(1000); c.tickNow(); }
       check(`${kind}: while scoring, no turn, time, cue, timeout, or bot search starts`,
-        [c.turnStartedAt, c.canMove(), c.totalTime(0), c.turnTime(), c.remoteMs, c.botStarts, c.S.log.length],
+        [c.turnStartedAt, c.canMove(), c.totalTime(0), c.turnTime(), c.turnClock.elapsed(), c.botStarts, c.S.log.length],
         [null, false, 120, 0, 0, 0, 1]);
       c.finishAnimation();
       check(`${kind}: score completion releases the next turn immediately`,
@@ -1339,7 +1347,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     c.away[0] = false; c.missing = [0]; c.tickNow();
     check(`${lang}: remote clock pauses while the mover is disconnected`, c.number.textContent, '0:30');
     c.missing = []; c.act({ type: 'pass', ms: 29500 }, true); c.tickNow();
-    check(`${lang}: logged time replaces the estimate at handover`, [c.totalTime(0), c.turnTime()], [29500, 1000]);
+    check(`${lang}: logged time replaces the estimate without charging the next player`, [c.totalTime(0), c.turnTime()], [29500, 0]);
   }
   setLang('en');
   const scoreless = screen();
@@ -1349,8 +1357,27 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     [scoreless.S.moves.map(m => m.kind), plain(scoreless.game.evals), scoreless.evaluated.length], [['pass', 'swap'], [null, null], 0]);
   const timedRemote = screen(2, { time: { per: 'move', seconds: 1 } });
   timedRemote.linked = timedRemote.host = true; timedRemote.linkMe = 1;
-  timedRemote.tickNow(); timedRemote.tickNow();
-  check('remote per-move countdown does not time out from the watching host', [timedRemote.number.textContent, timedRemote.S.log.length], ['−0:01', 0]);
+  timedRemote.tickNow(); timedRemote.advance(2000); timedRemote.tickNow();
+  check('legacy remote per-move countdown reaches zero without timing out on the watching host', [timedRemote.number.textContent, timedRemote.S.log.length], ['0:00', 0]);
+  const delayed = screen(2, { time: { per: 'move', seconds: 10 } });
+  delayed.linked = delayed.host = true; delayed.linkMe = 1;
+  delayed.party.clockAware = () => true;
+  delayed.turnClock.reset();
+  delayed.tickNow(); delayed.advance(1500); delayed.tickNow();
+  check('a modern guest gets its full turn while the move and animation handover arrive', delayed.turnTime(), 0);
+  delayed.acceptClockReady(1, 200);
+  check('another seat cannot start the mover’s clock', delayed.turnTime(), 0);
+  delayed.acceptClockReady(0, 100);
+  delayed.advance(650);
+  delayed.acceptClockReady(0, 5);
+  check('the current mover starts the clock once, and a repeated readiness sample cannot reset it', delayed.turnTime(), 750);
+  const fallback = screen(2, { time: { per: 'move', seconds: 10 } });
+  fallback.linked = fallback.host = true; fallback.linkMe = 1;
+  fallback.party.clockAware = () => true;
+  fallback.turnClock.reset();
+  fallback.tickNow(); fallback.advance(CLOCK_HANDOVER_WAIT_MS); fallback.tickNow();
+  fallback.advance(500);
+  check('a dropped readiness message still starts a bounded fallback clock', fallback.turnTime(), 500);
   const mover = screen(), flags = [];
   mover.linked = true; mover.party = { ready: true, seated: true, draft: m => flags.push(plain(m)) };
   mover.sendDraft();
@@ -1433,7 +1460,7 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
     check(`${lang} screen: veto has an error message, a quiet history row and no points`, [c.msg.err, c.msg.html.includes('CAT'), c.msg.html.includes('P1'), c.histHtml().html.replace(/<[^>]*>/g, '').includes(`cat · ${t('tiles.hist.vetoed')}`), c.card().includes(t('tiles.hist.vetoed')), c.card().includes('<span class="pt">–</span>'), c.latest(() => true)], [true, true, true, true, true, true, 0]);
     c.clearNotice();
     check(`${lang} screen: veto notice clears itself`, c.msg, null);
-    c.handOver = false; c.shown = 0; c.game.turnMs = 200;
+    c.handOver = false; c.shown = 0; c.turnClock.reset(200);
     c.act({ type: 'place', placed });
     check(`${lang} screen: a re-move starts its own twenty-second window`, c.voteEl.innerHTML.includes('aria-valuenow="20"'), true);
     c.motionOn = () => true;
@@ -1514,10 +1541,12 @@ check('leave: a balance of vowels and consonants', leaveValue('en', ['a', 'r', '
   const gameClock = screen(2, { time: { per: 'game', seconds: 10 } });
   gameClock.act({ type: 'place', placed }); gameClock.advance(1000); gameClock.paintClock();
   check('screen clock: per-game time leaves out the vote wait and counts used once', [gameClock.number.textContent, gameClock.totalTime(0)], ['0:10', 120]);
-  gameClock.castVote(1, true); gameClock.game.turnMs = 13880; gameClock.paintClock();   // the mover's own time after the vote
-  check('score-card countdown shows negative game overtime and red low time', [gameClock.number.textContent, gameClock.chip.low], ['−0:04', true]);
+  gameClock.castVote(1, true); gameClock.turnClock.reset(13880); gameClock.paintClock();   // the mover's own time after the vote
+  check('score-card countdown stops at zero while game overtime still accrues',
+    [gameClock.number.textContent, gameClock.chip.low, Math.round(gameClock.totalTime(0))], ['0:00', true, 14000]);
   const cpuClock = screen(2, { time: { per: 'move', seconds: 0.01 } });
   cpuClock.S.players[0].cpu = 'easy';
+  cpuClock.number.textContent = '';   // The computer's rendered score chip has no clock.
   cpuClock.tickNow();
   check('computer turn ignores even a tiny move limit', [cpuClock.S.log.length, cpuClock.game.turnMs, cpuClock.number.textContent], [0, 120, '']);
 

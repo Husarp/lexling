@@ -1,6 +1,17 @@
 // Recent releases in player language (owner, 2026-11-14). Keep the last three at release.
 // Owner 2026-12-03: the last three updates with every fix between them, each as its own entry.
 export const whatsnew = [
+  { version: '0.86.1', date: '2026-12-21', en: [
+    'See when players leave, reconnect, or switch away from the lobby. Join requests open in a centered dialog.',
+    'Online games remember your last connection option. The Host and Join actions and the QR preview are easier to use.',
+    'Turn clocks account for network delays, and the activity text stays in place.',
+    'Hosts can control reactions. Reactions appear below the board with a five-second cooldown per player.',
+  ], pl: [
+    'W poczekalni widać, kto wyszedł, wrócił lub przełączył się do innej aplikacji. Prośby o dołączenie pojawiają się w oknie na środku ekranu.',
+    'Gra zapamiętuje ostatni sposób połączenia. Poprawiliśmy przyciski tworzenia i dołączania do gry oraz podgląd kodu QR.',
+    'Zegary uwzględniają opóźnienia połączenia, a tekst o ruchu gracza pozostaje w miejscu.',
+    'Gospodarz może włączyć lub wyłączyć reakcje. Pojawiają się pod planszą i można je wysyłać co pięć sekund.',
+  ] },
   { version: '0.86.0', date: '2026-12-21', en: [
     'Play Tiles online on Android or Windows. Share a six-digit room code or QR invite, and let each guest in when they arrive.',
     'Return to your saved seat after a disconnect. If the room has expired, enter the new code from the host.',

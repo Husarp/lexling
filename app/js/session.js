@@ -8,7 +8,8 @@
 //                 badCode, saveConflict, differentGame, end {why}, draft {id, n, placing}, reaction {id, p, icon}, ping, pong,
 //                 resumeChallenge {hNonce, proof, previousProof?}; resume refusals carry resumeProof: true and the resume welcome echoes resumeNonce
 //   phone → host: hello {v, app, name, iconShape?, iconColor?, big, lobby, code, resumeProof?, resume?: {id, seat, n}},
-//                 resumeProof {proof, setup, log}, move {id, n, a}, app {open}, draft {id, n, placing}, reaction {id, icon}, ping, pong, bye
+//                 resumeProof {proof, setup, log}, move {id, n, a}, app {open}, draft {id, n, placing}, reaction {id, icon},
+//                 clockReady {id, n, ms}, ping, pong, bye
 import { boardPlayerLimit, STANDARD } from './tiles.js';
 import { playerAppearance } from './player-icons.js';
 import { VERSION } from './version.js';
@@ -33,19 +34,17 @@ const LOBBY_ASK_WAIT = 120000;
 // a phone showing another app: Android may pause Lexling there, so its pings can stop - only a closed connection counts
 export const QUIET_AWAY = 300000;
 const MOVE_WAIT = 5000;      // the log or a fresh welcome must answer a submitted move
-export const REACTION_WINDOW = 10000;
+export const REACTION_WINDOW = 5000;
 export const REACTION_ICONS = ['joy', 'wink', 'sunglasses', 'exploding-head', 'thinking', 'monocle',
   'pleading', 'rage', 'crying', 'yawning', 'clap', 'snail', 'heart', 'thumbs-up', 'partying',
   'sleeping', 'melting', 'shushing'];   // owner 2026-12-02: a sixth column, his three picks
 
 function reactionLimit() {
-  const received = new Map();
+  const last = new Map();
   return p => {
     const now = Date.now();
-    const recent = (received.get(p) || []).filter(at => now - at < REACTION_WINDOW);
-    if (recent.length >= 4) return false;
-    recent.push(now);
-    received.set(p, recent);
+    if (now - (last.get(p) ?? -Infinity) < REACTION_WINDOW) return false;
+    last.set(p, now);
     return true;
   };
 }
@@ -113,8 +112,8 @@ function verifyResume(key, proof, ...fields) {
 }
 
 // The waiting room has no game or fixed seats. A peer keeps its transport identity when the roster is reordered.
-export function createLobbyHost({ code, snapshot, canJoin, starting = () => false, onJoin, onLeave, onAsk, send, drop }) {
-  const pending = new Map(), peers = new Map();
+export function createLobbyHost({ code, snapshot, canJoin, starting = () => false, onJoin, onLeave, onAsk, onPresence, send, drop }) {
+  const pending = new Map(), peers = new Map(), reconnecting = new Map();
   const say = (id, m) => send(id, JSON.stringify(m));
   const update = () => {
     for (const [id, peer] of peers) say(id, { t: 'lobby', ...snapshot(peer.address) });
@@ -124,12 +123,16 @@ export function createLobbyHost({ code, snapshot, canJoin, starting = () => fals
     const request = [...pending].find(([, peer]) => peer.name !== undefined);
     onAsk(request ? { id: request[0], name: request[1].name } : null);
   }
-  function disconnected(id) {
+  function disconnected(id, reason = 'disconnected') {
     pending.delete(id);
     const peer = peers.get(id);
     if (peer) {
       peers.delete(id);
-      onLeave(peer);
+      if (reason === 'disconnected') {
+        reconnecting.set(peer.address, Date.now());
+        if (reconnecting.size > 16) reconnecting.delete(reconnecting.keys().next().value);
+      } else reconnecting.delete(peer.address);
+      onLeave(peer, reason);
       update();
     }
     review();
@@ -148,7 +151,7 @@ export function createLobbyHost({ code, snapshot, canJoin, starting = () => fals
     pending.delete(id);
     peer.heard = Date.now();
     peers.set(id, peer);
-    onJoin(peer);
+    onJoin(peer, { rejoined: reconnecting.delete(peer.address) });
     review();
     update();
   }
@@ -163,10 +166,22 @@ export function createLobbyHost({ code, snapshot, canJoin, starting = () => fals
       if (!m) return;
       if (peer) {
         peer.heard = Date.now();
-        if (m.t === 'app') peer.bg = !m.open;
-        if (m.t === 'hello') update();
+        if (m.t === 'app' && typeof m.open === 'boolean' && Boolean(peer.bg) !== !m.open) {
+          peer.bg = !m.open;
+          onPresence?.(peer);
+          update();
+        }
+        if (m.t === 'hello') {
+          peer.turnClock = m.turnClock === true;
+          update();
+        }
         if (m.t === 'ping') say(id, { t: 'pong' });
-        if (m.t === 'bye') { disconnected(id); drop(id); }
+        if (m.t === 'bye') { disconnected(id, 'left'); drop(id); }
+      } else if (pendingPeer && m.t === 'app' && typeof m.open === 'boolean') {
+        pendingPeer.bg = !m.open;
+      } else if (pendingPeer && m.t === 'bye') {
+        disconnected(id, 'left');
+        drop(id);
       } else if (pendingPeer && m.t === 'hello') {
         if (m.v !== PROTOCOL || m.lobby !== true || m.big !== true) return refuse(id, 'version');
         if (m.resume) return refuse(id, 'differentGame', m.resumeProof === true);
@@ -175,9 +190,13 @@ export function createLobbyHost({ code, snapshot, canJoin, starting = () => fals
         if (starting()) return refuse(id, 'started');
         if (!canJoin() || Array.from(peers.values()).some(p => p.address === pendingPeer.address)) return refuse(id, 'full');
         pendingPeer.heard = Date.now();
+        pendingPeer.turnClock = m.turnClock === true;
         Object.assign(pendingPeer, { name: seatName('', m.name), ...playerAppearance(m) });
-        if (onAsk) review();
-        else admit(id);
+        const lost = reconnecting.get(pendingPeer.address);
+        if (onAsk && (lost === undefined || Date.now() - lost > QUIET_AWAY)) {
+          reconnecting.delete(pendingPeer.address);
+          review();
+        } else admit(id);
       }
     },
     admit,
@@ -185,7 +204,7 @@ export function createLobbyHost({ code, snapshot, canJoin, starting = () => fals
     kick(address) {
       for (const [id, peer] of peers) {
         if (peer.address !== address) continue;
-        disconnected(id);
+        disconnected(id, 'removed');
         refuse(id, 'refused');
         break;
       }
@@ -229,7 +248,7 @@ export function seatOrder(players, random, rng = Math.random) {
 // onApp(seat, open): that phone shows Lexling again, or another app.
 // onDraft(seat, activity): an optional turn status, with no tiles or positions (owner, 2026-11-26).
 // reactionsOpen(): whether the round still accepts reactions. onReaction(icon, p): show one on this phone.
-export function createHost({ players, me = 0, known = [], active = [], local = [], locked = false, game, restore, take, send, drop, onChange = () => {}, onAsk = () => {}, onConflict = () => {}, usable = () => true, extra = () => ({}), onApp = () => {}, onDraft = () => {}, reactionsOpen = () => true, onReaction = () => {} }) {
+export function createHost({ players, me = 0, known = [], active = [], local = [], locked = false, game, restore, take, send, drop, onChange = () => {}, onAsk = () => {}, onConflict = () => {}, usable = () => true, extra = () => ({}), onApp = () => {}, onDraft = () => {}, onClockReady = () => {}, reactionsOpen = () => true, onReaction = () => {} }) {
   const seats = Array.from({ length: players }, (_, i) => ({
     conn: null, heard: 0, address: known[i]?.address ?? null, device: known[i]?.device ?? '',
     key: known[i]?.key ?? (restore && active[i]?.conn ? randomToken() : undefined),
@@ -250,7 +269,7 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
   });
   const allowReaction = reactionLimit();
   function reaction(p, id, icon) {
-    if (!reactionsOpen() || !REACTION_ICONS.includes(icon) || (p !== me && !allowReaction(p))) return false;
+    if (!reactionsOpen() || !REACTION_ICONS.includes(icon) || !allowReaction(p)) return false;
     // The guest that sent it already showed it locally. Take the seat from the connection.
     everyone({ t: 'reaction', id, p, icon }, p);
     onReaction(icon, p);
@@ -261,7 +280,10 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
   const welcome = (conn, seat, resumeNonce) => say(conn, { t: 'welcome', v: PROTOCOL, seat, ...game(), here: here(), paused, ...extra(),
     seatKey: seats[seat].key, resumeProof: true, resumeNonce });
   const announce = () => everyone({ t: 'here', here: here(), paused, ...extra() });
-  const heartbeat = t => ({ t, id: game().id, n: sent, paused });
+  const heartbeat = t => {
+    const { turnAnimation } = extra();
+    return { t, id: game().id, n: sent, paused, ...(turnAnimation ? { turnAnimation } : {}) };
+  };
   function restart(except = -1) {
     sent = game().log.length;
     others().forEach(i => {
@@ -276,7 +298,7 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
     const { address, key, previousKey } = seats[seat];
     const appearance = address ? {} : playerAppearance(w);
     keys ??= address === w.address && key ? { key, previousKey } : { key: restore ? randomToken() : undefined };
-    seats[seat] = { conn, heard: Date.now(), address: w.address, device: w.device, bg: false, ...keys };
+    seats[seat] = { conn, heard: Date.now(), address: w.address, device: w.device, bg: false, turnClock: w.turnClock, ...keys };
     onChange({ seat, name: w.name, ...appearance });   // the welcome carries the player's details
     welcome(conn, seat, nonce);
     announce();
@@ -396,6 +418,7 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
   }
   return {
     here,
+    clockAware: seat => seats[seat]?.turnClock === true,
     announce,
     missing: empty,
     // who sat where last - saved with the game, so they go straight back to their seats next time
@@ -419,6 +442,7 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
         if (m.v !== PROTOCOL || (locked && m.lobby !== true) || (m.big !== true && (game().setup?.board === 'big' || players > boardPlayerLimit('classic'))))
           return turnAway(conn, 'version', secure);
         if (i >= 0) {
+          seats[i].turnClock = m.turnClock === true;
           if (secure) return beginResume(conn, m.resume);
           return m.resume && restore ? resume(conn, m.resume, i) : welcome(conn, i);
         }
@@ -427,6 +451,7 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
         w.name = String(m.name ?? '').trim().slice(0, 16);
         w.iconShape = m.iconShape;
         w.iconColor = m.iconColor;
+        w.turnClock = m.turnClock === true;
         if (secure) {
           w.said = false;
           if (asking === conn) { asking = null; review(); }
@@ -445,6 +470,8 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
       else if (m.t === 'ping') say(conn, heartbeat('pong'));
       else if (m.t === 'app') { seats[i].bg = !m.open; onApp(i, !!m.open); }
       else if (m.t === 'draft' && typeof m.placing === 'boolean') onDraft(i, { id: m.id, n: m.n, placing: m.placing });
+      else if (m.t === 'clockReady' && !paused && m.id === game().id && m.n === sent
+        && Number.isFinite(m.ms) && m.ms >= 0 && m.ms <= 3600000) onClockReady(i, m.ms);
       else if (m.t === 'reaction' && m.id === game().id) reaction(i, m.id, m.icon);
       else if (m.t === 'bye') { gone(conn); drop(conn); }
     },
@@ -504,6 +531,7 @@ export function createHost({ players, me = 0, known = [], active = [], local = [
 export function createGuest({ name, iconShape, iconColor, code, saved = () => null, send, on = {} }) {
   let up = false, heard = 0, syncAt = null, paused = false, pending = null, resuming = null;
   let round = null, seat = -1, players = 0, host = 0, log = [];
+  let reactions = true;
   const allowReaction = reactionLimit();
   const say = m => { if (up) send(JSON.stringify(m)); };
   const ready = () => up && syncAt === null && round !== null && !paused;
@@ -511,7 +539,7 @@ export function createGuest({ name, iconShape, iconColor, code, saved = () => nu
     if (!up || syncAt !== null) return;
     syncAt = Date.now();
     const resume = resuming && { id: resuming.copy.id, seat: resuming.copy.seat, n: resuming.n };
-    say({ t: 'hello', v: PROTOCOL, app: VERSION, name, ...playerAppearance({ iconShape, iconColor }), big: true, lobby: true,
+    say({ t: 'hello', v: PROTOCOL, app: VERSION, name, ...playerAppearance({ iconShape, iconColor }), big: true, lobby: true, turnClock: true,
       code, resumeProof: true, ...(resume ? { resume } : {}) });
     if (on.sync) on.sync();
   };
@@ -611,6 +639,7 @@ export function createGuest({ name, iconShape, iconColor, code, saved = () => nu
         }
         round = m.id; seat = m.seat; host = m.host === undefined ? 0 : m.host;
         players = Array.isArray(m.here) ? m.here.length : 0;
+        reactions = m.reactions !== false;
         log = m.log.slice();
         paused = m.paused === true || !!(m.away && m.away[host]);
         syncAt = null;
@@ -640,16 +669,20 @@ export function createGuest({ name, iconShape, iconColor, code, saved = () => nu
       }
       if (m.t === 'ping' || m.t === 'pong' || m.t === 'here') {
         const wasPaused = paused;
+        if (m.t === 'here' && typeof m.reactions === 'boolean') reactions = m.reactions;
         if (typeof m.paused === 'boolean') paused = m.paused;
         else if (m.t === 'here' && m.away) paused = !!m.away[host];
         if (m.t === 'ping') say({ t: 'pong' });
         if (!paused && (wasPaused || (round !== null && m.n !== undefined && (m.id !== round || m.n !== log.length)))) sync();
         if (wasPaused !== paused && on.sync) on.sync();
-        if (m.t !== 'here') return;
+        if (m.t !== 'here') {
+          if (ready() && m.turnAnimation) on.turnAnimation?.(m);
+          return;
+        }
       }
       if (m.t === 'reaction') {
         const { p, id, icon } = m;
-        if (up && round != null && id === round && Number.isInteger(p) && p >= 0 && p < players && p !== seat
+        if (reactions && up && round != null && id === round && Number.isInteger(p) && p >= 0 && p < players && p !== seat
           && REACTION_ICONS.includes(icon) && allowReaction(p)) {
           on.reaction?.(icon, p);
         }
@@ -669,8 +702,10 @@ export function createGuest({ name, iconShape, iconColor, code, saved = () => nu
     // this phone shows Lexling again, or another app
     app: open => { if (!resuming) say({ t: 'app', open }); },
     draft: ({ id, n, placing }) => { if (ready()) say({ t: 'draft', id, n, placing }); },
+    clockReady: ms => { if (ready()) say({ t: 'clockReady', id: round, n: log.length, ms }); },
     react(icon) {
-      if (!ready() || !Number.isInteger(seat) || seat < 0 || seat >= players || !REACTION_ICONS.includes(icon)) return false;
+      if (!reactions || !ready() || !Number.isInteger(seat) || seat < 0 || seat >= players
+        || !REACTION_ICONS.includes(icon) || !allowReaction(seat)) return false;
       say({ t: 'reaction', id: round, icon });
       on.reaction?.(icon, seat);
       return true;
