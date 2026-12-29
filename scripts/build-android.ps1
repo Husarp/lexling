@@ -1,5 +1,5 @@
 # Builds build\Lexling-release.apk - signed with Lexling's own key - from the same app\ folder the
-# desktop build uses. The key is found through android\keystore.properties (git-ignored; README).
+# desktop build uses. The key is found through android\keystore.properties (git-ignored; docs/DEVELOPMENT.md).
 #   & "<project folder>\scripts\build-android.ps1"             signed APK, installable by sideload
 #   & "<project folder>\scripts\build-android.ps1" -DebugBuild  build\Lexling-debug.apk (debug key)
 #   & "<project folder>\scripts\build-android.ps1" -Install  …and push it to a connected phone
@@ -38,7 +38,7 @@ if ($LASTEXITCODE) { throw "Android preparation failed" }
 # 2. the APK itself
 # an unsigned APK cannot be installed at all - stop here rather than build one
 if ($Release -and -not (Test-Path "$Root\android\keystore.properties")) {
-    throw "android\keystore.properties is missing, so the APK cannot be signed - see README (Android). -DebugBuild makes a debug APK."
+    throw "android\keystore.properties is missing, so the APK cannot be signed - see docs\DEVELOPMENT.md (Android). -DebugBuild makes a debug APK."
 }
 $task = if ($Release) { "assembleRelease" } else { "assembleDebug" }
 Set-Location "$Root\android"

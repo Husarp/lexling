@@ -12,8 +12,8 @@ You may:
   - download the official releases and play the game for your own personal use.
 
 Not covered by the above - third-party material keeps its own licence:
-  - the word data in app/data/ is derived from the sources listed in README.md under "Data sources
-    & licences", and is available under their terms - the word vectors, derived from fastText by
+  - the word data in app/data/ is derived from the sources listed in docs/DEVELOPMENT.md under "Data
+    sources & licences", and is available under their terms - the word vectors, derived from fastText by
     Facebook AI Research, under CC BY-SA 3.0 (attribution + share-alike);
   - the fonts in app/fonts/, Barlow Condensed and Inter, under the SIL Open Font License 1.1 (the
     licence files are next to them).

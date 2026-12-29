@@ -1,295 +1,98 @@
+<div align="center">
+
 # Lexling
 
-*Called WordGuess until 0.18.0 — see "The rename" below.*
+**Find the secret word by what it means, not by how it is spelled.**
 
-A "guess the secret word" game based on **meaning**, not letters. The engine picks a secret
-word (randomly, or a friend types one in for you). You type guesses; every guess gets a
-**rank score** telling you how close in *meaning* it is to the secret word — 1 means it's the
-closest word there is, 6547 means there are 6546 closer ones. Your top guesses are shown as
-boxes with color-fill progress bars (red = cold, green = hot), so you can steer toward the
-answer. Win by typing the exact word (any inflected form counts).
+Four word games in one app, alone or with up to ten players.
 
-A second game, **Letters**, sits next to it in the same app: find a hidden word letter by letter,
-with green / yellow / grey feedback — like Wordle, but a new random word every game, as many games
-as you like, with the word length (3–13, or any), the number of tries (or unlimited), category,
-difficulty and Polish letters chosen by the player. Each game has its own card on the menu and its
-own list of games in progress. A third mode (a Scrabble-like game) is planned.
+[**Download for Android and Windows**](https://github.com/Husarp/lexling/releases/latest) · English and Polish
 
-Playable in **Polish and English** (both the UI and the word libraries).
+<img src="docs/img/lexling-guess.webp" width="24%" alt="Guess: words sorted by how close they are to the secret word"> <img src="docs/img/lexling-tiles.webp" width="24%" alt="Tiles: a board with crossing words and a rack of letters"> <img src="docs/img/lexling-connect.webp" width="24%" alt="Connect: a small crossword above a circle of letters"> <img src="docs/img/lexling-letters.webp" width="24%" alt="Letters: a hidden word with green, yellow and grey clues">
 
-## How it works (short version)
+</div>
 
-- Word closeness is computed from **word embeddings** (precomputed word vectors, fastText),
-  shipped with the game as a compact binary file — the game is **fully offline**.
-- The whole game is one **HTML/JS web app** (like Reckless Driving). On desktop it runs inside
-  a native window via **pywebview / WebView2**; on Android the same app is packaged with
-  **Capacitor** into an APK.
-- Windows gets the same **Setup.exe install/update system** as Lockdown and Reckless Driving:
-  run the setup, it installs/updates in place, saves live outside the program folder and are
-  never touched by an update. Update check asks GitHub for the latest release - on opening and on coming back to the
-  app; a newer one shows at the bottom of the menu (since 0.56.0) - ✕ hides it until Lexling next starts. On Android
-  Lexling downloads `Lexling-X.Y.Z.apk` itself and hands it to Android's installer (since 0.58.0): the first time,
-  Android asks to let Lexling install apps; the file is removed once the new version runs. On Windows Lexling downloads `LexlingSetup-X.Y.Z.exe` itself, starts it and closes (since 0.58.0). A failed
-  download: Try again, or GitHub. Settings → Updates: automatic checks on/off, Check now, GitHub, Get update. All as
-  in `../APP-STANDARDS.md`.
+## The games
 
-## Features
+Type any word and Lexling tells you how close you are: *sea* is warm, *island* is hot, *music* is miles away. Follow the trail until you land on the secret word. When you want something different, three more games wait on the menu.
 
-- Random secret word, or "friend mode" (a friend secretly types the word).
-- **20 categories** (animals, food, household, tools, nature, jobs, science, verbs, ...), a secret-length band (short / medium /
-  long / any, shown against a histogram of the real word lengths) and a difficulty setting.
-- **Autocomplete / suggestions** while typing, restricted to words the game knows
-  (with diacritic-insensitive matching for Polish — typing `zolw` finds `żółw`).
-- Multiple games at once: save, resume, give up (reveals the word); name a game on New game or rename it later -
-  it shows as "Name (Game 12)". Settings can remember your New game choices for next time.
-- Statistics (no achievements, since 0.23.0): a General tab (every game, the time, games by mode) and one per game,
-  each by language and by level. Since 0.60.0 every game keeps its own record from its first move - saved as it is
-  played, so leaving, giving up or deleting a game keeps its numbers; a game with no move made does not count.
-  Records and averages leave help out: Guess - hints (and a category, and a word a friend chose); Connect - words found
-  with a hinted letter; Tiles - games with undo or best-move ratings on, and moves made with a hint. Where help is
-  switched on, Lexling says so. (Numbers from before 0.60.0 cannot be split that way; they are kept, not shown.)
-- Polish + English, switchable.
-- **Letters mode**: one box per letter, its own on-screen keyboard (keys coloured by what the guesses
-  showed; tap a tile to edit it; Space leaves a tile empty, ← → move along the row; the phone's keyboard
-  as an option), no hints (since 0.34.0 - run out of tries and it is over), and its own statistics.
-- **Time** (since 0.62.0, Settings, both off by default): the current time under the Lexling name, and a reminder
-  every so often (hours and minutes of your choice) of how long you have been playing - on-screen time only.
-- **Collection** (since 0.61.0, Menu): every word you typed in a game, per game and category, against the words each
-  game can hide - found ones written out, the rest a dot each; "Only new words" on New game hides only words not collected yet.
-- **Connect mode**: drag across a circle of 4–10 letters to fill a small crossword; other real
-  words are bonus words; free hints, a random letter at a time, until half of a word shows (rounded up); a hinted
-  letter stays marked, in green, once its word is done. An option for one or two everyday two-letter words on the
-  board (since 0.60.0). Its own statistics.
-- **How to play** on every New game screen: a short card, closed until you open it.
-- **A gear in every game's top bar**: the settings that matter while playing (Sound; in Tiles also its colours).
-- **What a word means**: words in the games open their meaning in the browser - sjp.pl for Polish, Wiktionary for
-  English (no dictionary inside the app: it would be far too big).
-- **No scores anywhere** (since 0.29.0): the games are for fun; statistics show how you are doing,
-  hints used included.
-- **Tiles mode** (since 0.35.0), the classic crossword-tile game for 2–5 players - people passing
-  one device and/or the computer (six levels, Relaxed, Easy, Medium, Intermediate, Hard, Expert - Medium since 0.60.0;
-  Settings → "Better bot reasoning" makes a level only how many words the computer knows, to compare), in the order you set, the first chosen or
-  drawn. Four boards (Classic, Bonus, Diamond; Quick - 11 × 11 with about half the tiles), the
-  full 100-tile sets, sjp.pl / ENABLE word lists. **Play online** (Android, since 0.53.0): 2–5 people, a phone each,
-  over **Nearby** (since 0.63.0: Google's Nearby Connections - Bluetooth and Wi-Fi together, no pairing; needs Google
-  Play services), Bluetooth or the **internet** with a six-digit room code (Android and Windows). The host keeps
-  the game, shares its code or QR invite and approves each guest,
-  the others join, the host naming the players and choosing which one each phone takes over; while a phone is away
-  the others play on and only its own turn waits - each phone shows whether the others are in the app or without a
-  connection; a phone that drops out goes back to its own seat, and a saved game can be opened again later for any
-  phones to take the seats. The host can skip the move of whoever is on turn, make a player give up (they stay to
-  watch), or end the game for everyone. Everyone's statistics count the game. With more than two players, whoever gives up just
-  drops out - their tiles go back to the bag - and the rest play on (since 0.54.0, every Tiles game). Place tiles by dragging, by tapping, or by typing on a PC;
-  the board zooms in on a phone (and pinches). Hints in three levels (Small, Big, Master), exchange, pass, a
-  letters-left list, check any word, each player's tiles in their colour and coloured bonus squares (both
-  switchable, also mid-game), rule options
-  (bonus squares every time, challenges, exchanges always, no seven-tile bonus, a clock per move or per game,
-  hints off or limited per level, hints that cost points, undo against the computer, everyone's tiles shown between
-  friends), moves played from a hint marked on the board, each score's "+points" of the
-  last turn,
-  move ratings (a game can be set to have none; after each of your moves - with the best move there was, or the rating alone - in History for every
-  move with the best move under it, and for every player at the end: points against the best move there was),
-  raised tiles, three looks for the bonus squares and five tile colours (the 🎨 button), and its own statistics by language and level. Points stay in this one - scoring is the game.
+| | |
+|---|---|
+| **Guess** | Hunt for a secret word by its meaning. |
+| **Letters** | Find a hidden word from green, yellow and grey clues. |
+| **Connect** | Swipe letters into words and fill a small crossword. |
+| **Tiles** | Lay words on a board, against the computer or other people. |
+| **As much as you like** | A new word every game, no daily limit, no account. |
+| **Stop any time** | Games save themselves, and you can have several going at once. |
 
-## Run it (development)
+It all works without the internet. Only updates, word meanings and online games need a connection.
 
-Needs only Node.js. From the project folder:
+## Install
 
-```bash
-node tools/serve.mjs
-```
+1. Download the newest version from [Releases](https://github.com/Husarp/lexling/releases/latest): the `.apk` file for Android, `LexlingSetup` for Windows.
+2. Open it. Android asks once to allow apps from your browser. If Windows warns you about a new app, choose *More info*, then *Run anyway*.
+3. Pick your language and play. Lexling tells you when there is an update.
 
-then open http://127.0.0.1:5173. (A server is required — ES modules and `fetch()` don't work
-from `file://`.)
+---
 
-> **Current state (v0.17.0):** both games — Guess and Letters — fully playable in English and Polish
-> on the real word data (60 000 Polish + 41 158 English words), with a **Windows installer** and an
-> **Android APK**. What is still open is in [PLAN.md](PLAN.md).
+## In detail
 
-The Letters, Connect and Tiles rules have tests against the real data: `node tools/test-letters.mjs`,
-`node tools/test-connect.mjs` and `node tools/test-tiles.mjs`; the online games' protocol `node tools/test-session.mjs`.
+<details><summary><b>Everything it can do</b></summary>
 
-**Size:** Windows installer 52 MB, 65 MB installed; Android APK 34.5 MB (40 MB of it is the
-game, 39 MB word data).
+- **Guess:** 20 categories or all words, short to long secrets, four levels, hints, and suggestions while you type. A friend can also type the secret word for you.
+- **Letters:** words of 3 to 13 letters, as many tries as you choose or no limit, its own keyboard on the screen.
+- **Connect:** circles of 4 to 10 letters, four levels, bonus words that are not on the board, hints.
+- **Tiles:** five boards, from a quick one to a big one for ten players; six computer levels; a clock, hints, undo, challenges, votes and other rules to switch on or off; ratings of your moves and a replay after the game.
+- **Your progress:** statistics for every game, achievements, and a collection of the words you have used.
+- **Your look:** dark or light theme, colours, text and button size, board and tile styles, high-contrast letters and a colour-blind friendly board.
+- **Your time:** a clock on the screen and a reminder of how long you have been playing, both off until you want them.
+- **Backup:** save your data to a file and restore it on another device.
 
-## The rename (0.18.0)
+</details>
 
-The app was called **WordGuess** until 0.18.0. On Windows, installing Lexling over WordGuess is an
-ordinary update: the setup recognises the old install, removes the old program and shortcuts, and
-moves the saves folder `%LOCALAPPDATA%\WordGuess` to `%LOCALAPPDATA%\Lexling` whole (the game does
-the same on its first start, whichever comes first). On Android the app ID changed to
-`com.husarp.lexling`, so Android sees a new app: it installs next
-to the old one, and games saved in the old app do not carry over. The GitHub repository moved to
-`Husarp/lexling`; GitHub forwards the old address, so older versions' update check still works.
+<details><summary><b>How Guess knows what is close</b></summary>
 
-## Install on Windows / ship an update
+Lexling comes with a map of tens of thousands of words, made from how people use them in real texts. Words that turn up in similar company lie close together.
 
-```powershell
-& ".\scripts\build.ps1"
-```
+Every guess gets its place in the queue to the secret word. Number 1 is the closest word there is, and a number in the thousands means it is time to try something else. Forms of a word count as the word itself, so *cats* is *cat*.
 
-produces `build\LexlingSetup.exe` (~3 minutes). Run it: it installs for your account only (no
-admin prompt) into `%LOCALAPPDATA%\Programs\Lexling`, adds Start-menu and desktop shortcuts and an
-"Apps & features" entry. **The same exe is the updater**: run a newer one and it offers *Update*
-and replaces the program in place. Saved games and statistics live in
-`%LOCALAPPDATA%\Lexling` — outside the program folder — so updates never touch them; uninstalling
-keeps them unless you tick the box.
+The whole map is inside the app, so this works without the internet.
 
-During every build the script starts the freshly built game hidden and refuses to package it
-unless it boots with the right version, its fonts work, saves are writable and both languages'
-word data loads. To bump the version, change it in `app/js/version.js` only.
+</details>
 
-The build needs Python with `pywebview` and `pyinstaller`: it uses `.venv` in this folder if there
-is one, otherwise the Car Crash project's.
+<details><summary><b>How playing together works</b></summary>
 
-## Build the Android APK
+Tiles is the game for several people:
 
-```powershell
-& ".\scripts\build-android.ps1"             # build\Lexling-release.apk, signed with Lexling's key
-& ".\scripts\build-android.ps1" -Install    # …and push it to a connected phone
-& ".\scripts\build-android.ps1" -DebugBuild # build\Lexling-debug.apk, signed with the debug key
-```
+- **One device:** pass it on; your letters stay hidden until you take it.
+- **Internet:** Android and Windows. The host shares a six-digit code or a QR code and lets each player in.
+- **Nearby or Bluetooth:** Android phones close to each other, without the internet. Nearby needs Google Play services.
 
-**The release key.** The APK is signed with Lexling's own key (since 0.22.5; releases carry it),
-which lives outside the repository; `android/keystore.properties` (git-ignored, never commit it) says
-where it is and holds its password. **Back up both the key file and the password.** Android installs an update only over an app
-signed with the same key: without them no update can ever be signed again, and every player would
-have to uninstall — losing their saves — to move to a newly signed Lexling. Without the file the script
-stops (an unsigned APK cannot be installed); `-DebugBuild` still works.
+Up to five people play on most boards and up to ten on the big one (eight over Bluetooth). Everybody needs a recent version of Lexling. If you lose the connection, you come back to your own seat, and an unfinished game can be opened again another day.
 
-Needs the Android SDK (`%LOCALAPPDATA%\Android\Sdk`) and Android Studio's bundled JDK 21 — the script
-points at both, so neither has to be on PATH — plus `npm install` once for the Capacitor CLI. The APK
-wraps the same `app/` folder as the desktop build, bundled for older Android WebViews
-(`scripts/build-web.mjs`) and synced into `android/` by `scripts/ota-prepare-android.mjs`.
+</details>
 
-On Linux: `npm run android:debug` (debug APK) or `npm run android:release` (signed; release passwords from the
-environment variables named in `ota.config.json`, or the key's properties file).
+<details><summary><b>What the app stores and sends</b></summary>
 
-**Live updates (Android).** The Android app downloads only the changed files of a new Lexling version and starts
-it on the next launch, with a signed list of files (Ed25519; the private key stays outside the repository, the
-public one is `keys/public-key.b64`) and an automatic way back if a version doesn't start. App identity, update
-addresses and keys are set in `ota.config.json`; `npm run android:ota:bundle` / `android:ota:shell` prepare an
-update, `android:ota:publish` uploads it to the fixed `channel` / `shell-channel` pre-releases. Normal releases
-keep **Latest** for the Windows installer, fresh installs and older APKs. Windows keeps its installer updates.
+Your games, statistics and settings stay on your device. If your phone backs up its apps, Lexling can be part of that backup. There are no ads and no account.
 
-## Play Tiles over the internet
+Lexling goes online for these things only:
 
-Choose **Tiles → Play online → Internet → Host a game**. The room has a six-digit code,
-including any leading zero. Use the copy, QR, or share button to invite players. Guests
-choose **Join a game** and enter the code or scan the QR. The host chooses **Let in** or
-**Refuse** for each request before starting. The game rules and saved seats work the same
-way as with the other multiplayer connections.
+- **Updates:** it asks GitHub whether there is a newer version. On Android, small fixes download by themselves if you leave that on. You can change this in the settings.
+- **Word meanings:** when you tap a word to see its meaning, that word is sent to Wiktionary. A button can also open it in an online dictionary in your browser.
+- **Internet games:** they go through Lexling's server. It gets the name you play under, and may get the name of your device, and passes the moves on without keeping them. The room and the names in it are deleted within 24 hours of the host last opening it.
+- **Error reports:** off unless you turn them on. They hold an error code, the app's version, the time and how often it happened. No names, no words, no games.
 
-The Lexling Worker is deployed separately from the other AppRelay services. The public
-origin is in `app/js/online-config.js`. For local development, set
-`window.__lexlingRelay` to the loopback origin of the Worker before opening the room screen.
-The server keeps room access and delivery information for up to 24 hours. Moves and game
-history are saved on the clients. Closing the host app frees its connection; opening a recent
-save can reopen its room with the same code. A room that has expired gets a new code.
+</details>
 
-## Rebuilding the word data
+<details><summary><b>Questions</b></summary>
 
-`app/data/` is generated — never edit it by hand. It only needs rebuilding after changing
-something in `tools/` (most likely the never-secret list or the category examples in
-`tools/seeds.mjs`):
+- **Which Android do I need?** Android 8 or newer.
+- **Is there an iPhone version?** No.
+- **Can I play in one language and have the menus in another?** Yes. You choose the language of the words for each game.
+- **Will an update delete my games?** No. On Windows, uninstalling also keeps them unless you tick the box. On Android, uninstalling removes them, so make a backup first.
+- **Where do the words come from?** From open word lists and dictionaries. All of them, with their licences, are [listed here](docs/DEVELOPMENT.md#data-sources--licences).
 
-```bash
-node tools/build-data.mjs
-```
+</details>
 
-Takes ~2 minutes and prints a report (category samples, weakest category members, most generic
-words, sanity checks such as *pies (dog) → kot (cat) close, śruba (screw) far*). It needs:
-
-- `tools/raw/cc.pl.300.vec.gz` and `tools/raw/cc.en.300.vec.gz` (2.6 GB, git-ignored) from
-  https://dl.fbaipublicfiles.com/fasttext/vectors-crawl/ ;
-- LibreOffice installed with the Polish and English dictionaries (default location
-  `C:/Program Files/LibreOffice/share/extensions/`, override with the `WG_DICTS` variable).
-
-Tiles has word files of its own, `app/data/<lang>/tiles.bin` (a word graph, `app/js/dawg.js`), built from
-two word-game lists by `node tools/build-tiles-words.mjs` (~20 s). It needs, in `tools/raw/tiles/` (git-ignored):
-`slowa.txt` from sjp.pl's "słownik do gier" (word-games dictionary; https://sjp.pl/sl/growy/ - unzip `sjp-YYYYMMDD.zip`) and
-`enable1.txt` (https://raw.githubusercontent.com/dolph/dictionary/master/enable1.txt), plus the LibreOffice
-dictionaries above (to leave out every form of a slur or vulgar word).
-
-`app/data/<lang>/pool.json` - the words Letters, Connect and Guess never hide (not in the word-game list, plain English,
-abbreviations riding on a real word) and the words let back in (gra, muzyka) - is built by
-`node tools/build-pool-fix.mjs` from the same `slowa.txt`, sjp.pl's inflection list `tools/raw/tiles/odm.txt`
-(https://sjp.pl/sl/odmiany/ - unzip `sjp-odm-YYYYMMDD.zip`) and `tools/raw/cc.pl.tokens.txt`.
-
-`app/data/<lang>/spoken.txt` - the Tiles words people really say, most said first, which the computer's levels below Hard
-keep to - is built by `node tools/build-spoken.mjs` (after the Tiles word files); it downloads FrequencyWords' subtitle
-lists into `tools/raw/spoken/` itself.
-
-## Data sources & licences
-
-The shipped word data is *derived from* these sources — keep this list in the game's credits
-when it is distributed (to-do in PLAN.md M5). Not legal advice; check the terms before selling.
-
-| Source | Used for | Licence |
-|---|---|---|
-| fastText `cc.pl.300` / `cc.en.300` (Facebook AI Research) | word vectors | CC BY-SA 3.0 — attribution + share-alike |
-| sjp.pl Polish Hunspell dictionary (M. Futrega) | Polish words + inflection | GPL / LGPL / MPL / Apache 2.0 / CC SA (your choice) |
-| SCOWL `en_US` Hunspell dictionary | English words + inflection | permissive (BSD-like), attribution |
-| WordNet-based LibreOffice thesaurus | English parts of speech | WordNet licence (permissive, attribution) |
-| SJP.PL "słownik do gier" (word-games dictionary, sjp.pl) | Tiles: Polish words (`app/data/pl/tiles.bin`; changed: slurs and vulgar words left out) | GPL 2 or CC BY 4.0 — we use CC BY 4.0: attribution |
-| ENABLE word list | Tiles: English words (`app/data/en/tiles.bin`) | public domain |
-| SJP.PL "odmiany" (sjp.pl inflection list) | Letters / Connect: which words are base words (`app/data/pl/pool.json`) | GPL 2, LGPL 2.1, Apache 2.0 or CC BY 4.0 — we use CC BY 4.0: attribution |
-| FrequencyWords (Hermit Dave), from OpenSubtitles 2018 | Tiles: the words people say, for the computer's levels (`app/data/<lang>/spoken.txt`) | CC BY-SA 4.0 — attribution + share-alike |
-| Barlow Condensed, Inter | fonts | SIL OFL (licence files in `app/fonts/`) |
-| [Google Noto Emoji](https://github.com/googlefonts/noto-emoji/tree/v2.042/svg) | Tiles reactions | Apache-2.0 ([licence](app/img/reactions/LICENSE.txt)) |
-
-## Licence
-
-**All rights reserved** — © 2026 Husarp. The code is public to read, and the releases are free to
-download and play, but the game may not be copied, changed, shared, sold or built upon without
-written permission. The exceptions are the third-party parts above, which keep their own licences:
-the word data derived from fastText stays under CC BY-SA 3.0, the Polish Tiles word file derived from
-SJP.PL under CC BY 4.0, the spoken-word lists derived from FrequencyWords under CC BY-SA 4.0, and the fonts under
-the SIL OFL. Full
-terms in [LICENSE](LICENSE).
-
-## Project layout
-
-```
-app/                the game itself — single-page app, no build step, no dependencies
-  index.html        shell: no-flash boot (page colour + theme before first paint, fonts preloaded)
-  css/app.css       design tokens + shared styles (verbatim from the design) + per-screen styles
-  js/main.js        boot + hash router (#/games, #/game/<id> … so Back works on Android)
-  js/screens.js     menu, game picker, new game (both modes), statistics, settings
-  js/game.js        the Guess game screen (input, autocomplete, guess boxes, history, win / give-up)
-  js/letters-game.js  the Letters game screen (letter boxes, hidden input, reveal, win / loss, copy result)
-  js/letters.js     Letters rules: feedback, the keyboard, which words can be hidden and how hard
-  js/tiles.js       Tiles rules: the boards, letter sets, bag and racks, checking and scoring a move, the end
-  js/tiles-moves.js Tiles move finder (every legal move for a rack) and the computer player's levels
-  js/tiles-game.js  the Tiles game screen: board, rack, zoom, placing, the computer's turns, the hand-over
-                    between people, the history / letters-left / check panel, the end and the look-back
-  js/session.js     Tiles online: what the host and the joining phones say (tests: tools/test-session.mjs)
-  js/net.js         Tiles online: the Nearby and Bluetooth Android plugins, or the internet adapter
-  js/net-web.js     Internet rooms on Lexling's Cloudflare Worker using WebSockets and transport tickets
-  js/dawg.js        the word graph Tiles looks words up in (build, save to bytes, load, walk)
-  data/<lang>/tiles.bin  Tiles' word graphs (tools/build-tiles-words.mjs)
-  js/engine.js      word data loading, rank scoring, form→lemma, autocomplete, secret picking
-  js/store.js       settings, saved games, lifetime stats (localStorage)
-  js/i18n.js        every UI string in EN + PL, plural rules, number/time formatting
-  js/fit.js         text-fit guarantee (long labels shrink / wrap, never overflow)
-  js/sound.js  js/ui.js  js/version.js
-  fonts/            Barlow Condensed + Inter (bundled, OFL licences alongside)
-  data/             generated word data (build output, not hand-edited)
-design/v2/handoff/  the design agent's six screens — the visual source of truth (v1 kept in design/v1/)
-design/letters/     the Letters mode handoff (six more screens, NOTES.md, strings.json). design/ is git-ignored
-tools/              serve.mjs (dev server) and the word-data pipeline:
-  build-data.mjs    the pipeline itself — every tuning number lives at its top
-  lexicon.mjs       base words, parts of speech, inflected forms (Polish + English rules)
-  hunspell.mjs      Hunspell .aff/.dic reader · fasttext.mjs  streaming .vec.gz reader + caches
-  vecmath.mjs       normalise / centre · seeds.mjs  category examples + never-secret stoplist
-  raw/              downloaded fastText vectors + caches (2.6 GB, git-ignored, build-time only)
-desktop/main.py     the Windows app: WebView2 window + local server around app/ (saves, caching, self-test)
-installer/          setup.py (LexlingSetup.exe: install / update / uninstall), lexling.spec (PyInstaller)
-scripts/            build.ps1 (Windows installer) · build-android.ps1 (APK) — both output to build/
-android/            Capacitor project: manifest, launcher icons; app/ is copied in by `cap sync`
-assets/             lexling.ico / .png / -1024.png — the app icon, drawn by tools/make-icon.py
-                    (concept 2b "Caret" black from "WordGuess Icon Ideas.dc.html")
-PLAN.md             forward-looking backlog (what's next)
-CHANGELOG.md        full history of every change
-DESIGN.md           game & engine design — scoring, data format, OP-word handling, screens
-```
+All rights reserved, see the [licence](LICENSE). [For developers](docs/DEVELOPMENT.md)
